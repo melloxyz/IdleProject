@@ -90,7 +90,7 @@ const en = {
     'Clear cookies, cache, and site data for this account? The panel stays, but the site will see a logged-out session.',
   confirmDeleteTab: 'Remove this tab from the bar? Account sessions stay on disk unless you wipe them too.',
   archived: 'Closed tabs',
-  urlPlaceholder: 'https://gengar.com.br/',
+  urlPlaceholder: 'https://pokeidle.io/',
   duplicateNamesHint: 'Names can repeat. Isolation uses the hidden account ID.',
   collapseSidebar: 'Collapse sidebar',
   expandSidebar: 'Expand sidebar',
@@ -218,7 +218,7 @@ const pt: Record<keyof typeof en, string> = {
   confirmDeleteTab:
     'Remover esta aba da barra? As sessões das contas permanecem no disco, a menos que você também as apague.',
   archived: 'Abas fechadas',
-  urlPlaceholder: 'https://gengar.com.br/',
+  urlPlaceholder: 'https://pokeidle.io/',
   duplicateNamesHint: 'Os nomes podem se repetir. O isolamento usa o ID interno da conta.',
   collapseSidebar: 'Recolher barra lateral',
   expandSidebar: 'Expandir barra lateral',
@@ -346,7 +346,7 @@ const es: Record<keyof typeof en, string> = {
   confirmDeleteTab:
     '¿Quitar esta pestaña de la barra? Las sesiones de las cuentas permanecen en el disco a menos que también las borres.',
   archived: 'Pestañas cerradas',
-  urlPlaceholder: 'https://gengar.com.br/',
+  urlPlaceholder: 'https://pokeidle.io/',
   duplicateNamesHint: 'Los nombres pueden repetirse. El aislamiento usa el ID interno de la cuenta.',
   collapseSidebar: 'Contraer barra lateral',
   expandSidebar: 'Expandir barra lateral',
@@ -474,7 +474,7 @@ const zhHans: Record<keyof typeof en, string> = {
   confirmDeleteTab:
     '从栏中移除此标签页？账号会话仍保留在磁盘上，除非你也将其清除。',
   archived: '已关闭的标签页',
-  urlPlaceholder: 'https://gengar.com.br/',
+  urlPlaceholder: 'https://pokeidle.io/',
   duplicateNamesHint: '名称可以重复。隔离使用隐藏的账号 ID。',
   collapseSidebar: '折叠侧边栏',
   expandSidebar: '展开侧边栏',

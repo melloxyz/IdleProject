@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Button, Input, Label, TextField } from '@heroui/react'
 import { t } from '@shared/i18n'
 import { isWebUrl } from '@shared/security'
+import { defaultGameUrl } from '@shared/defaultGame'
 import { tabById } from '@shared/workspace'
 import { dispatch, runDialogCommand, useAppStore } from '../store'
 import { SettingsModal } from './Settings'
@@ -137,7 +138,7 @@ function PromptModal({
 function TabModal({ onClose }: { onClose: () => void }) {
   const locale = useAppStore((state) => state.snapshot.locale)
   const [name, setName] = useState('')
-  const [url, setUrl] = useState('https://gengar.com.br/')
+  const [url, setUrl] = useState(() => defaultGameUrl(import.meta.env.VITE_IDLEPROJECT_DEFAULT_GAME_URL))
   const valid = isWebUrl(url, true)
   return (
     <ShellModal
@@ -164,7 +165,7 @@ function TabModal({ onClose }: { onClose: () => void }) {
       <div className="flex flex-col gap-3">
         <TextField value={name} onChange={setName}>
           <Label>{t(locale, 'createTabName')}</Label>
-          <Input placeholder="Gengar" />
+          <Input placeholder="PokeIdle" />
         </TextField>
         <TextField value={url} onChange={setUrl} isInvalid={!valid}>
           <Label>{t(locale, 'createTabUrl')}</Label>

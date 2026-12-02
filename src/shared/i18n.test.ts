@@ -116,7 +116,7 @@ const frozenEn: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans'>, string>
     'Clear cookies, cache, and site data for this account? The panel stays, but the site will see a logged-out session.',
   confirmDeleteTab: 'Remove this tab from the bar? Account sessions stay on disk unless you wipe them too.',
   archived: 'Closed tabs',
-  urlPlaceholder: 'https://gengar.com.br/',
+  urlPlaceholder: 'https://pokeidle.io/',
   duplicateNamesHint: 'Names can repeat. Isolation uses the hidden account ID.',
   collapseSidebar: 'Collapse sidebar',
   expandSidebar: 'Expand sidebar',
@@ -242,7 +242,7 @@ const frozenPt: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans'>, string>
   confirmDeleteTab:
     'Remover esta aba da barra? As sessões das contas permanecem no disco, a menos que você também as apague.',
   archived: 'Abas fechadas',
-  urlPlaceholder: 'https://gengar.com.br/',
+  urlPlaceholder: 'https://pokeidle.io/',
   duplicateNamesHint: 'Os nomes podem se repetir. O isolamento usa o ID interno da conta.',
   collapseSidebar: 'Recolher barra lateral',
   expandSidebar: 'Expandir barra lateral',
