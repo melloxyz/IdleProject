@@ -16,7 +16,7 @@ IdleProject is a provisional development name. The current baseline provides a b
 
 ## Development
 
-Requirements: Node.js 20+ (Node.js 24 tested), pnpm 10.
+Requirements: Node.js 24, pnpm 10.34.0.
 
     corepack pnpm@10.34.0 install --frozen-lockfile
     corepack pnpm@10.34.0 test
@@ -36,3 +36,21 @@ The project is independent and has no configured remote update feed or published
 The initial codebase is derived from [Idle Manager by MatheusBBarni](https://github.com/MatheusBBarni/idle-manager), upstream commit c5e09fba22c64f79b5672d22dbb617cb4ea03e04 (v0.5.2), used under the MIT License. Thanks to the original author and contributors for the session-isolation foundation and browser-like UI.
 
 IdleProject is independently maintained by melloxyz and is not affiliated with the original project. The original copyright and permission notice are preserved in [LICENSE](LICENSE).
+
+
+## Windows distribution
+
+Use Node.js 24 and pnpm 10.34.0 (declared in package.json). Run the checks before packaging:
+
+    pnpm lint
+    pnpm test
+    pnpm typecheck
+    pnpm build
+    pnpm verify:isolation
+    pnpm dist:win
+
+The Windows build produces separate x64 Setup and Portable executables under dist/. Portable creates IdleProject-data/ next to the original executable, not the temporary extraction. Keep this directory with the executable and use a writable location. The installed app continues to use the OS application profile. Launch-at-startup is disabled for Portable. Workspace encryption and Chromium credentials may be bound to the Windows user/device; use workspace export/import for metadata and expect to sign in again when moving machines. If an encrypted portable workspace cannot be decrypted, startup stops rather than overwriting it.
+
+## CI and releases
+
+CI runs lint, unit tests, typecheck, build and real Electron isolation on Windows and Linux. Manual Build distribution creates artifacts on Windows, Linux and macOS Intel/ARM without publication. Release runs only for an exact version tag on main history, blocks high/critical dependency audit findings, builds all platforms, validates the expected assets, generates SHA256SUMS.txt and publishes a draft only after assets are uploaded. SBOMs describe npm source/build dependencies including Electron and bundled renderer dependencies, not a full binary inventory. Automatic app updates remain disabled. Artifacts are unsigned until signing is configured; hosted workflow execution requires an independent GitHub repository. Do not publish vulnerable builds.

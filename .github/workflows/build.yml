@@ -1,0 +1,73 @@
+name: Build distribution
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    name: Package / ${{ matrix.id }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: win-x64, os: windows-2025, target: win, arch: x64 }
+          - { id: mac-x64, os: macos-15-intel, target: mac, arch: x64 }
+          - { id: mac-arm64, os: macos-15, target: mac, arch: arm64 }
+          - { id: linux-x64, os: ubuntu-24.04, target: linux, arch: x64 }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.34.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:private
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm typecheck
+      - run: pnpm build
+      - name: Package without publishing
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm exec electron-builder "--$TARGET" "--$ARCH" --publish never
+      - name: Windows packaged application and real Portable smoke
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          node scripts/verify-isolation.mjs dist/win-unpacked/IdleProject.exe
+          node scripts/verify-isolation.mjs "$(find dist -maxdepth 1 -name '*-portable-x64.exe' -print -quit)" --portable
+      - name: Linux packaged application smoke
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node scripts/verify-isolation.mjs dist/linux-unpacked/idleproject
+      - name: macOS packaged application smoke
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app="$(find dist -type d -name IdleProject.app -print -quit)"
+          test -n "$app"
+          node scripts/verify-isolation.mjs "$app/Contents/MacOS/IdleProject"
+      - name: Collect distribution and SBOM
+        shell: bash
+        env:
+          PLATFORM_ID: ${{ matrix.id }}
+        run: |
+          node scripts/release-assets.mjs collect "$PLATFORM_ID"
+          pnpm list --depth Infinity --json | node scripts/sbom.mjs "release-assets/sbom-$PLATFORM_ID.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-${{ matrix.id }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 7

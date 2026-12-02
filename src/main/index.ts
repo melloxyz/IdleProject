@@ -1,5 +1,7 @@
 import { BrowserWindow, Menu, app, dialog, ipcMain, nativeImage, protocol, shell } from 'electron'
 import { readFile, writeFile } from 'node:fs/promises'
+import { mkdirSync } from 'node:fs'
+import { canLaunchAtStartup, portableDataPath } from '@shared/portable'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import iconPath from '../../assets/icon.png?asset'
@@ -50,6 +52,20 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 app.setName('IdleProject')
 
 const verifying = process.argv.includes('--verify-isolation')
+let portable = false
+try {
+  const portablePath = portableDataPath(process.platform, process.env.PORTABLE_EXECUTABLE_DIR)
+  portable = portablePath !== null
+  const profile = portablePath ?? (verifying ? process.env.IDLEPROJECT_VERIFY_PROFILE : undefined)
+  if (profile) {
+    mkdirSync(profile, { recursive: true })
+    app.setPath('userData', profile)
+    app.setPath('sessionData', profile)
+  }
+} catch (error) {
+  dialog.showErrorBox('IdleProject', 'Unable to initialize the portable data directory. Check write permissions.')
+  throw error
+}
 const preloadPath = fileURLToPath(new URL('../preload/index.cjs', import.meta.url))
 const gotTheLock = app.requestSingleInstanceLock()
 
@@ -94,6 +110,7 @@ function commitAll(actions: WorkspaceAction[]): WorkspaceSnapshot {
     return snapshot
   }
   for (const action of actions) {
+    if (action.type === 'prefs/launchAtStartup' && !canLaunchAtStartup(portable)) continue
     const before = snapshot
     snapshot = applyAction(snapshot, action)
     applyDispatchEffects(action, before)
@@ -302,13 +319,22 @@ function registerIpc(): void {
   })
   ipcMain.handle('idleproject:version', () => app.getVersion())
   ipcMain.handle('idleproject:platform', () => process.platform)
+  ipcMain.handle('idleproject:portable', () => portable)
   ipcMain.handle('idleproject:updateCommand', (_event, command: UpdateCommand) => handleUpdateCommand(command))
 }
 
 async function startPrimary(): Promise<void> {
   if (verifying) {
-    const code = await verifyIsolation()
-    app.exit(code)
+    try {
+      const code = await verifyIsolation()
+      if (process.env.IDLEPROJECT_VERIFY_RESULT === '1') {
+        await writeFile(join(app.getPath('userData'), 'isolation-result.json'), JSON.stringify({ ok: code === 0, portable }))
+      }
+      app.exit(code)
+    } catch (error) {
+      console.error('Isolation verification failed', error)
+      app.exit(1)
+    }
     return
   }
 
@@ -316,13 +342,14 @@ async function startPrimary(): Promise<void> {
     app.dock?.setIcon(nativeImage.createFromPath(iconPath))
   }
 
-  snapshot = await loadSnapshot()
+  snapshot = await loadSnapshot(portable)
+  if (portable && snapshot.launchAtStartup) snapshot = { ...snapshot, launchAtStartup: false }
   bindAppSession({
     getSnapshot: () => snapshot,
     iconPath
   })
   syncSleepBlock(snapshot)
-  if (snapshot.launchAtStartup) {
+  if (canLaunchAtStartup(portable) && snapshot.launchAtStartup) {
     app.setLoginItemSettings({ openAtLogin: true })
   }
 
@@ -388,7 +415,11 @@ if (!gotTheLock) {
 } else {
   app.on('second-instance', focusOrRestoreMainWindow)
   app.whenReady().then(() => {
-    void startPrimary()
+    void startPrimary().catch((error) => {
+      console.error('Startup failed', error)
+      dialog.showErrorBox('IdleProject', 'Could not open the workspace. Existing data was not overwritten.')
+      app.exit(1)
+    })
   })
   app.on('before-quit', () => {
     stopSleepBlock()

@@ -31,6 +31,7 @@ type AppStore = {
   urlFocused: boolean
   dialog: DialogKind
   platform: NodeJS.Platform
+  portable: boolean
   version: string
   sidebarCollapsed: boolean
   shortcutCapturing: ShortcutCommand | null
@@ -43,7 +44,7 @@ type AppStore = {
   setUrlDraft: (value: string) => void
   setUrlFocused: (value: boolean) => void
   setDialog: (dialog: DialogKind) => void
-  setMeta: (meta: { platform: NodeJS.Platform; version: string }) => void
+  setMeta: (meta: { platform: NodeJS.Platform; version: string; portable: boolean }) => void
   setSidebarCollapsed: (value: boolean) => void
   setShortcutCapturing: (value: ShortcutCommand | null) => void
   setPopoverOpen: (popoverOpen: boolean) => void
@@ -57,6 +58,7 @@ export const useAppStore = create<AppStore>((set) => ({
   urlFocused: false,
   dialog: { id: 'none' },
   platform: 'darwin',
+  portable: false,
   version: '0.1.0',
   sidebarCollapsed: false,
   shortcutCapturing: null,

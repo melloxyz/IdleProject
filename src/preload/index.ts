@@ -20,6 +20,7 @@ const api: IdleProjectAPI = {
   importGameList: () => ipcRenderer.invoke('idleproject:importGames'),
   getVersion: () => ipcRenderer.invoke('idleproject:version'),
   getPlatform: () => ipcRenderer.invoke('idleproject:platform'),
+  isPortable: () => ipcRenderer.invoke('idleproject:portable'),
   onState: (handler) => {
     const listen = (_event: unknown, snapshot: WorkspaceSnapshot) => handler(snapshot)
     ipcRenderer.on('idleproject:state', listen)

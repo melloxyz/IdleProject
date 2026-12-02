@@ -25,6 +25,7 @@ export type IdleProjectAPI = {
   importGameList: () => Promise<boolean>
   getVersion: () => Promise<string>
   getPlatform: () => Promise<NodeJS.Platform>
+  isPortable: () => Promise<boolean>
   onState: (handler: (snapshot: WorkspaceSnapshot) => void) => () => void
   onMetrics: (handler: (metrics: MetricsPayload) => void) => () => void
   onNavigation: (handler: (nav: NavigationState) => void) => () => void

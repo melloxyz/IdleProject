@@ -21,13 +21,13 @@ export function App() {
   useEffect(() => {
     let cancelled = false
     const store = useAppStore.getState()
-    void Promise.all([window.idleproject.getState(), window.idleproject.getPlatform(), window.idleproject.getVersion()]).then(
-      ([snapshot, platform, version]) => {
+    void Promise.all([window.idleproject.getState(), window.idleproject.getPlatform(), window.idleproject.getVersion(), window.idleproject.isPortable()]).then(
+      ([snapshot, platform, version, portable]) => {
         if (cancelled) {
           return
         }
         store.setSnapshot(snapshot)
-        store.setMeta({ platform, version })
+        store.setMeta({ platform, version, portable })
         const account = activeAccount(snapshot)
         if (account) {
           store.setUrlDraft(account.url)

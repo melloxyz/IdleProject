@@ -12,14 +12,17 @@ function encryptedPath(): string {
   return join(app.getPath('userData'), 'workspace.enc')
 }
 
-export async function loadSnapshot(): Promise<WorkspaceSnapshot> {
+export async function loadSnapshot(portable = false): Promise<WorkspaceSnapshot> {
   try {
     const encrypted = await readFile(encryptedPath())
     if (safeStorage.isEncryptionAvailable()) {
       const json = safeStorage.decryptString(encrypted)
       return parseSnapshot(JSON.parse(json))
     }
-  } catch {
+    if (portable) throw new Error('Encrypted workspace is unavailable on this device')
+  } catch (error) {
+    // Do not overwrite an unreadable encrypted portable workspace after moving devices.
+    if (portable && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     // fall through to plaintext
   }
   try {

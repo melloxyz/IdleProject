@@ -88,6 +88,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 }
 
 function GeneralSettings() {
+  const portable = useAppStore((state) => state.portable)
   const snapshot = useAppStore((state) => state.snapshot)
   const locale = snapshot.locale
   return (
@@ -130,6 +131,7 @@ function GeneralSettings() {
         <input
           type="checkbox"
           checked={snapshot.launchAtStartup}
+          disabled={portable}
           onChange={(event) =>
             void dispatch({ type: 'prefs/launchAtStartup', value: event.target.checked })
           }

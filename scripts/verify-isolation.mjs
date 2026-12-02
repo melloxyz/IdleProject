@@ -1,0 +1,44 @@
+import { spawn } from 'node:child_process'
+import { mkdtemp, mkdir, copyFile, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve, basename } from 'node:path'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
+const temp = await mkdtemp(join(tmpdir(), 'idleproject-isolation-'))
+const artifact = process.argv[2]
+const portable = process.argv.includes('--portable')
+const profile = portable ? join(temp, 'IdleProject-data') : join(temp, 'profile')
+try {
+  let executable = artifact ? resolve(artifact) : require('electron')
+  if (portable) {
+    if (!artifact || process.platform !== 'win32') throw new Error('Expected a Windows portable artifact')
+    const copy = join(temp, basename(executable))
+    await copyFile(executable, copy)
+    executable = copy
+  } else {
+    await mkdir(profile, { recursive: true })
+  }
+  const args = [...(artifact ? [] : [resolve('.')]), '--verify-isolation']
+  const env = { ...process.env, IDLEPROJECT_VERIFY_RESULT: '1' }
+  delete env.ELECTRON_RUN_AS_NODE
+  delete env.PORTABLE_EXECUTABLE_DIR
+  delete env.IDLEPROJECT_VERIFY_PROFILE
+  if (!portable) env.IDLEPROJECT_VERIFY_PROFILE = profile
+  const child = spawn(executable, args, { env, stdio: 'inherit', windowsHide: true })
+  const timeout = setTimeout(() => child.kill(), 120_000)
+  try {
+    const code = await new Promise((ok, reject) => {
+      child.once('error', reject)
+      child.once('exit', ok)
+    })
+    if (code !== 0) throw new Error('Electron smoke exit: ' + code)
+    const result = JSON.parse(await readFile(join(profile, 'isolation-result.json'), 'utf8'))
+    if (!result.ok || result.portable !== portable) throw new Error('Incorrect profile or isolation result')
+    console.log('Verified real session isolation; portable=' + result.portable)
+  } finally {
+    clearTimeout(timeout)
+  }
+} finally {
+  await rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
+}
