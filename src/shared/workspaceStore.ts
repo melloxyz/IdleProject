@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, open, rename, rm } from 'node:fs/promises'
+import { mkdir, open, rename, rm, readdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { decodeWorkspace, MAX_DOCUMENT_BYTES, WorkspaceDocumentError } from './workspaceDocument'
 import { emptySnapshot } from './workspace'
@@ -15,7 +15,7 @@ export type WorkspaceCrypto = {
   encrypt: (text: string) => Promise<Buffer>
   decrypt: (bytes: Buffer) => Promise<string | { text: string; shouldReEncrypt: boolean }>
 }
-type Source = 'new' | 'primary' | 'backup' | 'legacy-encrypted' | 'legacy-plain'
+type Source = 'new' | 'primary' | 'backup' | 'legacy-encrypted' | 'legacy-plain' | 'legacy-empty'
 export type LoadResult = { snapshot: WorkspaceSnapshot; source: Source }
 type Stored = { snapshot: WorkspaceSnapshot; encrypted: boolean; envelope?: Buffer; shouldReEncrypt?: boolean }
 const digest = (value: Buffer): string => createHash('sha256').update(value).digest('hex')
@@ -125,7 +125,18 @@ export class WorkspaceStore {
       this.primaryCurrent = source === 'primary'
     } else {
       const legacyEncrypted = await optionalFile(this.path('workspace.enc'))
-      if (legacyEncrypted) {
+      if (legacyEncrypted?.length === 0) {
+        // Only the exact legacy zero-byte case in an unused profile is recoverable
+        // without user intervention. Never reset a profile with other recovery evidence.
+        const entries = await readdir(this.root)
+        const hasEvidence = entries.some(name => {
+          const lower = name.toLowerCase()
+          return lower === 'partitions' || (lower.startsWith('workspace.') && lower !== 'workspace.enc')
+        })
+        if (hasEvidence) throw new Error('Empty legacy workspace with existing recovery evidence')
+        // Retain the original zero-byte file. The caller persists a new canonical store.
+        source = 'legacy-empty'
+      } else if (legacyEncrypted) {
         if (!await this.crypto.available()) throw new Error('Legacy workspace encryption unavailable')
         const decoded = await this.crypto.decrypt(legacyEncrypted)
         const json = typeof decoded === 'string' ? decoded : decoded.text
@@ -149,6 +160,7 @@ export class WorkspaceStore {
     const json = JSON.stringify(snapshot)
     if (Buffer.byteLength(json) > MAX_DOCUMENT_BYTES) throw new Error('Workspace exceeds supported size')
     const payload = encrypted ? await this.crypto.encrypt(json) : Buffer.from(json)
+    if (payload.length === 0) throw new Error('Workspace encryption returned an empty payload')
     const envelope: Envelope = { format: 1, encoding: encrypted ? 'encrypted' : 'plain', payload: payload.toString('base64'), sha256: digest(payload) }
     const bytes = Buffer.from(JSON.stringify(envelope))
     if (bytes.length > MAX_STORE_BYTES) throw new Error('Workspace exceeds supported size')

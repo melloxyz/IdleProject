@@ -21,6 +21,36 @@ afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
 const light = () => ({ ...emptySnapshot(), theme: 'light' as const })
 
 describe('atomic workspace store', () => {
+  it('recovers a zero-byte legacy file in an unused profile without deleting it', async () => {
+    await writeFile(join(dir, 'workspace.enc'), Buffer.alloc(0))
+    const store = new WorkspaceStore(dir, codec)
+    const loaded = await store.load()
+    expect(loaded.source).toBe('legacy-empty')
+    expect(loaded.snapshot).toEqual(emptySnapshot())
+    await store.save(loaded.snapshot)
+    expect((await readFile(join(dir, 'workspace.enc'))).length).toBe(0)
+    expect((await new WorkspaceStore(dir, codec).load()).source).toBe('primary')
+  })
+  it('does not reset an empty legacy file when account partitions exist', async () => {
+    await writeFile(join(dir, 'workspace.enc'), Buffer.alloc(0))
+    await mkdir(join(dir, 'Partitions', 'account-a'), { recursive: true })
+    await expect(new WorkspaceStore(dir, codec).load()).rejects.toThrow()
+  })
+  it('does not silently fall back to plaintext beside an empty encrypted legacy file', async () => {
+    await writeFile(join(dir, 'workspace.enc'), Buffer.alloc(0))
+    await writeFile(join(dir, 'workspace.json'), JSON.stringify(light()))
+    await expect(new WorkspaceStore(dir, codec).load()).rejects.toThrow()
+  })
+  it('does not accept an empty canonical store as a fresh profile', async () => {
+    await writeFile(join(dir, STORE_FILE), Buffer.alloc(0))
+    await expect(new WorkspaceStore(dir, codec).load()).rejects.toThrow()
+  })
+  it('rejects empty ciphertext from an encryption provider before replacing the store', async () => {
+    const store = new WorkspaceStore(dir, { ...codec, encrypt: async () => Buffer.alloc(0) })
+    await store.load()
+    await expect(store.save(light())).rejects.toThrow()
+    expect((await readdir(dir)).includes(STORE_FILE)).toBe(false)
+  })
   it('starts empty only if no workspace files exist', async () => {
     expect((await new WorkspaceStore(dir, codec).load()).source).toBe('new')
   })

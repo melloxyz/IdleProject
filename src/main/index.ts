@@ -485,7 +485,7 @@ async function startPrimary(): Promise<void> {
     dialog.showErrorBox('IdleProject', 'The main workspace could not be read. The last valid backup was recovered. The damaged file will be preserved.')
   }
   // Persist a validated legacy migration before running views; original files remain intact.
-  if (loaded.source === 'legacy-encrypted' || loaded.source === 'legacy-plain' || loaded.source === 'backup') await saveSnapshot(snapshot)
+  if (loaded.source === 'legacy-encrypted' || loaded.source === 'legacy-plain' || loaded.source === 'legacy-empty' || loaded.source === 'backup') await saveSnapshot(snapshot)
   workspaceReady = true
   if (portable && snapshot.launchAtStartup) snapshot = { ...snapshot, launchAtStartup: false }
   bindAppSession({

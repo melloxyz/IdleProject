@@ -8,6 +8,14 @@ import { workspaceCrypto } from './persistence'
 export async function verifyPersistence(): Promise<void> {
   const dir = await mkdtemp(join(app.getPath('userData'), 'persistence-probe-'))
   try {
+    const emptyLegacyDir = await mkdtemp(join(dir, 'empty-legacy-'))
+    await writeFile(join(emptyLegacyDir, 'workspace.enc'), Buffer.alloc(0))
+    const emptyLegacy = new WorkspaceStore(emptyLegacyDir, workspaceCrypto)
+    const emptyLoaded = await emptyLegacy.load()
+    if (emptyLoaded.source !== 'legacy-empty') throw new Error('Empty legacy recovery failed')
+    await emptyLegacy.save(emptyLoaded.snapshot)
+    if ((await new WorkspaceStore(emptyLegacyDir, workspaceCrypto).load()).source !== 'primary') throw new Error('Empty legacy migration failed')
+    console.log('Verified empty legacy profile recovery')
     const first = emptySnapshot()
     const next = { ...first, theme: 'light' as const }
     if (await workspaceCrypto.available()) {
