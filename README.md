@@ -29,7 +29,7 @@ Electron provides native WebContentsView instances and persistent partitions per
 
 ## Distribution and privacy
 
-The project is independent and has no configured remote update feed or published installer. Core operation is local-first; game websites communicate with their own services. Automatic updates and release publishing are disabled until an independent distribution channel is configured.
+The project is independent and has no configured remote update feed or published installer. Core operation is local-first; game websites communicate with their own services. Automatic updates are disabled. A release workflow exists but requires an explicit matching Git tag and a configured repository.
 
 ## Credits and license
 
@@ -53,4 +53,10 @@ The Windows build produces separate x64 Setup and Portable executables under dis
 
 ## CI and releases
 
-CI runs lint, unit tests, typecheck, build and real Electron isolation on Windows and Linux. Manual Build distribution creates artifacts on Windows, Linux and macOS Intel/ARM without publication. Release runs only for an exact version tag on main history, blocks high/critical dependency audit findings, builds all platforms, validates the expected assets, generates SHA256SUMS.txt and publishes a draft only after assets are uploaded. SBOMs describe npm source/build dependencies including Electron and bundled renderer dependencies, not a full binary inventory. Automatic app updates remain disabled. Artifacts are unsigned until signing is configured; hosted workflow execution requires an independent GitHub repository. Do not publish vulnerable builds.
+CI runs lint, unit tests, typecheck, build and real Electron UI integration, isolation, persistence and recovery on Windows and Linux. Manual Build distribution creates artifacts on Windows, Linux and macOS Intel/ARM without publication. Release runs only for an exact version tag on main history, blocks high/critical dependency audit findings, builds all platforms, validates the expected assets, generates SHA256SUMS.txt and publishes a draft only after assets are uploaded. SBOMs describe npm source/build dependencies including Electron and bundled renderer dependencies, not a full binary inventory. Automatic app updates remain disabled. Artifacts are unsigned until signing is configured; hosted workflow execution requires an independent GitHub repository. Do not publish vulnerable builds.
+
+## Versioning
+
+The app follows semantic versioning (MAJOR.MINOR.PATCH). The canonical version is the version field in package.json; Electron reports that same version to the interface and the distribution filenames derive from it. The first internal baseline is 0.1.0. During initial development, 0.x versions are not stable public releases. Increment PATCH for fixes and MINOR for feature milestones. The first stable public release will be 1.0.0 only after explicit approval. Optional alpha, beta or rc suffixes identify test candidates. Git tags use v followed by the exact package version. All 0.x and suffixed releases are marked as prereleases by CI. See CHANGELOG.md for recorded milestones.
+
+Run pnpm verify:isolation after building to exercise the real UI and core in a temporary isolated profile. Run pnpm verify:performance after building for the synthetic multi-session benchmark. Neither command requires real game credentials. Keep the repository private until the owner approves general testing.

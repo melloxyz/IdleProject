@@ -33,7 +33,7 @@ type AppStore = {
   dialog: DialogKind
   platform: NodeJS.Platform
   portable: boolean
-  version: string
+  version: string | null
   sidebarCollapsed: boolean
   shortcutCapturing: ShortcutCommand | null
   updateStatus: UpdateStatus
@@ -62,7 +62,7 @@ export const useAppStore = create<AppStore>((set) => ({
   dialog: { id: 'none' },
   platform: 'darwin',
   portable: false,
-  version: '0.1.0',
+  version: null,
   sidebarCollapsed: false,
   shortcutCapturing: null,
   updateStatus: { phase: 'idle' },

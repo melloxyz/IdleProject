@@ -85,10 +85,7 @@ export function StatusBar() {
         </>
       ) : null}
       <button className="text-muted hover:text-foreground" onClick={() => void window.idleproject.openDiagnostics().then(ok => { if (!ok) useAppStore.getState().setRuntimeIssue('renderer-operation') }).catch(() => useAppStore.getState().setRuntimeIssue('renderer-operation'))}>{t(locale, 'runtimeDiagnostics')}</button>
-      <span>
-        {t(locale, 'version')}
-        {version}
-      </span>
+      {version ? <span title={version} aria-label={'Version ' + version}>v{version}</span> : null}
     </footer>
   )
 }

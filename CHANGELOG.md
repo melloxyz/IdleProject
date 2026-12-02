@@ -1,0 +1,26 @@
+# Changelog
+
+All notable project changes are recorded here. Versioning follows semantic versioning, with 0.x reserved for pre-stable development.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-02
+
+Initial independent internal baseline. Not a public stable release.
+
+### Added
+- Windows Setup and Portable distribution, pinned toolchain and CI/release quality gates.
+- Runtime IPC and remote content security boundaries.
+- Atomic encrypted workspace storage, rotating backup, safe import and legacy recovery.
+- Bounded renderer crash recovery and local privacy-conscious diagnostics.
+- Reproducible synthetic multi-session benchmarks and reduced redundant native view operations.
+- Real Electron UI integration covering game/account creation, starting sessions, layouts, theme, workspace import/export and runtime version.
+
+### Changed
+- Updated Electron and build dependencies; known dependency audit findings addressed.
+- PokeIdle is the default game suggestion; custom game URLs remain supported.
+- Adopted a single app version from package.json with 0.x releases treated as prereleases.
+
+### Pending
+- Community extensions, SDK and game discovery hub are not implemented.
+- Hosted CI, code signing and public release approval remain outstanding.

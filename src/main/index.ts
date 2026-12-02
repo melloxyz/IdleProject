@@ -18,6 +18,7 @@ import { accountIdsToWipe, applyAction, emptySnapshot, exportGameList, exportMet
 import { attachAccountLoop, bindAccountLoop } from './accountLoop'
 import { verifyIsolation } from './isolationVerify'
 import { verifyCoreSecurity } from './securityVerify'
+import { verifyUi } from './uiVerify'
 import { verifyPerformance } from './performanceVerify'
 import { collectMetrics } from './metrics'
 import { shouldSampleMetrics } from '@shared/performance'
@@ -612,6 +613,7 @@ async function startPrimary(): Promise<void> {
           beginQuit()
           return
         }
+        await verifyUi(mainWindow)
         await verifyCoreSecurity(mainWindow, preloadPath)
       }
       const code = await verifyIsolation()
@@ -724,7 +726,7 @@ if (!gotTheLock) {
           await persistCurrent()
           await flushAll()
           if (verifying) {
-            await writeFile(join(app.getPath('userData'), 'isolation-result.json'), JSON.stringify({ ok: true, portable, shutdown: true }))
+            await writeFile(join(app.getPath('userData'), 'isolation-result.json'), JSON.stringify({ ok: true, portable, shutdown: true, version: app.getVersion() }))
           }
           break
         } catch {

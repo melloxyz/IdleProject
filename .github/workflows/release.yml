@@ -64,6 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           args=(--draft --verify-tag --generate-notes --title "$TAG")
-          if [[ "$TAG" == *-* ]]; then args+=(--prerelease); fi
+          channel="$(node scripts/release-assets.mjs channel "${TAG#v}")"
+          if [[ "$channel" == prerelease ]]; then args+=(--prerelease); fi
           gh release create "$TAG" release-assets/* "${args[@]}"
           gh release edit "$TAG" --draft=false

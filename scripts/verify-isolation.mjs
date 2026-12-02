@@ -35,7 +35,8 @@ try {
     })
     if (code !== 0) throw new Error('Electron smoke exit: ' + code)
     const result = JSON.parse(await readFile(join(profile, 'isolation-result.json'), 'utf8'))
-    if (!result.ok || result.portable !== portable || !result.shutdown) throw new Error('Incorrect profile, isolation or shutdown result')
+    const expectedVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version
+    if (!result.ok || result.portable !== portable || !result.shutdown || result.version !== expectedVersion) throw new Error('Incorrect profile, isolation, shutdown or runtime version')
     const stored = JSON.parse(await readFile(join(profile, 'workspace.store.json'), 'utf8'))
     if (stored.format !== 1 || createHash('sha256').update(Buffer.from(stored.payload, 'base64')).digest('hex') !== stored.sha256) throw new Error('Workspace not saved on graceful shutdown')
     console.log('Verified real session isolation and graceful shutdown; portable=' + result.portable)

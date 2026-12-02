@@ -10,8 +10,17 @@ const platforms = {
   'mac-arm64': [prefix + '-mac-arm64.dmg'],
   'linux-x64': [prefix + '-linux-x64.AppImage']
 }
+// Release version policy: no build metadata in distributed filenames or tags.
+function releaseChannel(value) {
+  const parsed = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/.exec(value ?? '')
+  if (!parsed || parsed[4]?.split('.').some(id => /^0\d+$/.test(id))) throw new Error('Invalid release version')
+  return parsed[1] === '0' || parsed[4] ? 'prerelease' : 'stable'
+}
+releaseChannel(version)
 const [mode, arg] = process.argv.slice(2)
-if (mode === 'tag') {
+if (mode === 'channel') {
+  console.log(releaseChannel(arg))
+} else if (mode === 'tag') {
   if (!/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(arg ?? '') || arg !== 'v' + version) {
     throw new Error('Tag must exactly match package.json version')
   }
@@ -44,4 +53,4 @@ if (mode === 'tag') {
   }
   writeFileSync(join('release-assets', 'SHA256SUMS.txt'), sums.join('\n') + '\n')
   console.log('All expected release assets verified and checksummed')
-} else throw new Error('Expected tag, collect or finalize')
+} else throw new Error('Expected channel, tag, collect or finalize')
