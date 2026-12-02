@@ -1,0 +1,46 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { IdleProjectAPI } from '@shared/ipc'
+import type { NavCommand, WindowCommand } from '@shared/ipc'
+import type { MetricsPayload, NavigationState, StageReport, WorkspaceSnapshot } from '@shared/types'
+import type { UpdateCommand, UpdateStatus } from '@shared/updateStatus'
+import type { WorkspaceAction } from '@shared/workspace'
+
+const api: IdleProjectAPI = {
+  getState: () => ipcRenderer.invoke('idleproject:getState'),
+  dispatch: (action: WorkspaceAction) => ipcRenderer.invoke('idleproject:dispatch', action),
+  navigate: (command: NavCommand) => ipcRenderer.invoke('idleproject:navigate', command),
+  clearSession: (accountId: string) => ipcRenderer.invoke('idleproject:clearSession', accountId),
+  reportStage: (report: StageReport) => {
+    ipcRenderer.send('idleproject:reportStage', report)
+  },
+  windowControl: (command: WindowCommand) => ipcRenderer.invoke('idleproject:window', command),
+  exportWorkspace: () => ipcRenderer.invoke('idleproject:export'),
+  importWorkspace: () => ipcRenderer.invoke('idleproject:import'),
+  exportGameList: () => ipcRenderer.invoke('idleproject:exportGames'),
+  importGameList: () => ipcRenderer.invoke('idleproject:importGames'),
+  getVersion: () => ipcRenderer.invoke('idleproject:version'),
+  getPlatform: () => ipcRenderer.invoke('idleproject:platform'),
+  onState: (handler) => {
+    const listen = (_event: unknown, snapshot: WorkspaceSnapshot) => handler(snapshot)
+    ipcRenderer.on('idleproject:state', listen)
+    return () => ipcRenderer.removeListener('idleproject:state', listen)
+  },
+  onMetrics: (handler) => {
+    const listen = (_event: unknown, metrics: MetricsPayload) => handler(metrics)
+    ipcRenderer.on('idleproject:metrics', listen)
+    return () => ipcRenderer.removeListener('idleproject:metrics', listen)
+  },
+  onNavigation: (handler) => {
+    const listen = (_event: unknown, nav: NavigationState) => handler(nav)
+    ipcRenderer.on('idleproject:navigation', listen)
+    return () => ipcRenderer.removeListener('idleproject:navigation', listen)
+  },
+  onUpdate: (handler) => {
+    const listen = (_event: unknown, status: UpdateStatus) => handler(status)
+    ipcRenderer.on('idleproject:update', listen)
+    return () => ipcRenderer.removeListener('idleproject:update', listen)
+  },
+  updateCommand: (command: UpdateCommand) => ipcRenderer.invoke('idleproject:updateCommand', command)
+}
+
+contextBridge.exposeInMainWorld('idleproject', api)
