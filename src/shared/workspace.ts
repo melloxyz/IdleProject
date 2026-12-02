@@ -233,6 +233,8 @@ function nextAccountName(existing: Account[], locale: Locale): string {
 }
 
 function replaceTab(snapshot: WorkspaceSnapshot, tabId: string, patch: Partial<GameTab>): WorkspaceSnapshot {
+  const current = snapshot.tabs.find(tab => tab.id === tabId)
+  if (!current || Object.entries(patch).every(([key, value]) => Object.is(current[key as keyof GameTab], value))) return snapshot
   return {
     ...snapshot,
     tabs: snapshot.tabs.map((tab) => (tab.id === tabId ? { ...tab, ...patch } : tab))
@@ -245,7 +247,7 @@ function replaceAccount(
   patch: Partial<Account>
 ): WorkspaceSnapshot {
   const current = snapshot.accounts[accountId]
-  if (!current) {
+  if (!current || Object.entries(patch).every(([key, value]) => Object.is(current[key as keyof Account], value))) {
     return snapshot
   }
   return {
@@ -482,10 +484,8 @@ function reduceWorkspace(snapshot: WorkspaceSnapshot, action: WorkspaceAction): 
       if (!account) {
         return snapshot
       }
-      return {
-        ...replaceTab(snapshot, account.tabId, { activeAccountId: account.id }),
-        activeTabId: account.tabId
-      }
+      const next = replaceTab(snapshot, account.tabId, { activeAccountId: account.id })
+      return next.activeTabId === account.tabId ? next : { ...next, activeTabId: account.tabId }
     }
     case 'account/setStatus': {
       const poppedOut = action.status === 'closed' ? false : snapshot.accounts[action.id]?.poppedOut ?? false

@@ -18,7 +18,9 @@ import { accountIdsToWipe, applyAction, emptySnapshot, exportGameList, exportMet
 import { attachAccountLoop, bindAccountLoop } from './accountLoop'
 import { verifyIsolation } from './isolationVerify'
 import { verifyCoreSecurity } from './securityVerify'
+import { verifyPerformance } from './performanceVerify'
 import { collectMetrics } from './metrics'
+import { shouldSampleMetrics } from '@shared/performance'
 import { checkpointSnapshot, loadSnapshot, saveSnapshot } from './persistence'
 import { decodeWorkspace, decodeGameList } from '@shared/workspaceDocument'
 import { atomicWrite, readBounded, STORE_FILE, BACKUP_FILE } from '@shared/workspaceStore'
@@ -257,13 +259,19 @@ function commitAll(actions: WorkspaceAction[]): WorkspaceSnapshot {
   if (actions.length === 0 || importing || quitPending) {
     return snapshot
   }
+  const initial = snapshot
+  let needsNativeSync = false
   for (const action of actions) {
     if (action.type === 'prefs/launchAtStartup' && !canLaunchAtStartup(portable)) continue
     const before = snapshot
     snapshot = applyAction(snapshot, action)
+    if (snapshot === before) continue
     applyDispatchEffects(action, before)
+    if (action.type !== 'account/touch' && action.type !== 'window/bounds') needsNativeSync = true
   }
-  afterSnapshotWrite()
+  if (snapshot === initial) return snapshot
+  if (needsNativeSync) afterSnapshotWrite()
+  else { broadcast(); scheduleSave() }
   return snapshot
 }
 
@@ -599,6 +607,11 @@ async function startPrimary(): Promise<void> {
         registerIpc()
         createWindow(false)
         if (!mainWindow) throw new Error('Verification shell unavailable')
+        if (process.env.IDLEPROJECT_VERIFY_PERFORMANCE === '1') {
+          await verifyPerformance(mainWindow)
+          beginQuit()
+          return
+        }
         await verifyCoreSecurity(mainWindow, preloadPath)
       }
       const code = await verifyIsolation()
@@ -662,7 +675,7 @@ async function startPrimary(): Promise<void> {
   })
 
   setInterval(() => {
-    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isCrashed()) return
+    if (!mainWindow || mainWindow.isDestroyed() || !shouldSampleMetrics(mainWindow.isVisible(), mainWindow.isMinimized(), mainWindow.webContents.isCrashed())) return
     try {
       const payload = collectMetrics(liveViews())
       mainWindow.webContents.send('idleproject:metrics', payload)

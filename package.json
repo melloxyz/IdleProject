@@ -24,7 +24,8 @@
     "dist:win": "pnpm build && electron-builder --win --publish never",
     "dist:linux": "pnpm build && electron-builder --linux --publish never",
     "lint": "eslint src scripts *.ts *.mjs",
-    "check:private": "node scripts/check-private.mjs"
+    "check:private": "node scripts/check-private.mjs",
+    "verify:performance": "node scripts/verify-performance.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"

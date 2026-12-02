@@ -10,8 +10,9 @@ import {
 } from 'lucide-react'
 import { Button } from '@heroui/react'
 import { layoutPanels } from '@shared/layout'
+import { sameRect, sameStageReport } from '@shared/performance'
 import { t } from '@shared/i18n'
-import type { Rect } from '@shared/types'
+import type { Rect, StageReport } from '@shared/types'
 import { accountsForTab, visibleTabs } from '@shared/workspace'
 import { dispatch, useAppStore } from '../store'
 
@@ -23,6 +24,7 @@ export function Stage() {
   const popoverOpen = useAppStore((state) => state.popoverOpen)
   const urlFocused = useAppStore((state) => state.urlFocused)
   const ref = useRef<HTMLDivElement>(null)
+  const lastReport = useRef<StageReport | null>(null)
   const [stage, setStage] = useState<Rect>(emptyRect)
   const locale = snapshot.locale
   const tab = visibleTabs(snapshot).find((item) => item.id === snapshot.activeTabId) ?? null
@@ -39,14 +41,14 @@ export function Stage() {
     const report = () => {
       const box = node.getBoundingClientRect()
       const nextStage = { x: box.x, y: box.y, width: box.width, height: box.height }
-      setStage(nextStage)
+      setStage(previous => sameRect(previous, nextStage) ? previous : nextStage)
       const nextPanels = tab ? layoutPanels(nextStage, tab, snapshot.accounts) : []
-      window.idleproject.reportStage({
-        stage: nextStage,
-        overlayOpen: dialog.id !== 'none' || popoverOpen,
-        chromeEditable: urlFocused,
-        panels: nextPanels
-      })
+      const nextReport = { stage: nextStage, overlayOpen: dialog.id !== 'none' || popoverOpen,
+        chromeEditable: urlFocused, panels: nextPanels }
+      if (!sameStageReport(lastReport.current, nextReport)) {
+        window.idleproject.reportStage(nextReport)
+        lastReport.current = nextReport
+      }
     }
     const observer = new ResizeObserver(report)
     observer.observe(node)

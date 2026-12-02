@@ -3,6 +3,7 @@ import iconPath from '../../assets/icon.png?asset'
 import { partitionForAccount } from '@shared/partition'
 import { isWebUrl } from '@shared/security'
 import { isNavigationFailure } from '@shared/resilience'
+import { sameRect, sameOrder } from '@shared/performance'
 import { recordDiagnostic } from './diagnostics'
 import { configureGameContents, configureSessionPolicy } from './securityPolicy'
 import type { Account, NavigationState, Rect, StageReport, WorkspaceSnapshot } from '@shared/types'
@@ -15,6 +16,9 @@ type LiveView = {
   lastActivityAt: number | null
   lastBounds: Rect | null
   crashed: boolean
+  visible: boolean
+  muted: boolean
+  zoomFactor: number
 }
 
 const live = new Map<string, LiveView>()
@@ -38,11 +42,16 @@ function loadGame(accountId: string, contents: WebContents, url: string): void {
   })
 }
 
-function sameRect(a: Rect | null, b: Rect): boolean {
-  if (!a) {
-    return false
-  }
-  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+function setVisible(item: LiveView, visible: boolean): void {
+  if (item.visible === visible) return
+  item.view.setVisible(visible)
+  item.visible = visible
+}
+
+function setBounds(item: LiveView, bounds: Rect): void {
+  if (sameRect(item.lastBounds, bounds)) return
+  item.view.setBounds(bounds)
+  item.lastBounds = bounds
 }
 
 function emitNav(accountId: string, contents: WebContents): void {
@@ -72,7 +81,10 @@ function attachSessionHandlers(account: Account, contents: WebContents): void {
   contents.on('did-navigate-in-page', () => emitNav(account.id, contents))
   contents.on('page-title-updated', () => emitNav(account.id, contents))
   contents.on('did-finish-load', () => {
-    if (live.get(account.id)?.view.webContents !== contents) return
+    const item = live.get(account.id)
+    if (!item || item.view.webContents !== contents) return
+    // Chromium can change its origin-scoped zoom on navigation.
+    if (Math.abs(contents.getZoomFactor() - item.zoomFactor) > 0.001) contents.setZoomFactor(item.zoomFactor)
     emitNav(account.id, contents)
     onLoadSuccess?.(account.id)
   })
@@ -86,7 +98,7 @@ function attachSessionHandlers(account: Account, contents: WebContents): void {
     const item = live.get(account.id)
     if (!item || item.view.webContents !== contents || item.crashed) return
     item.crashed = true
-    item.view.setVisible(false)
+    setVisible(item, false)
     recordDiagnostic('game-crash', details.exitCode)
     onCrash?.(account.id)
   })
@@ -120,7 +132,10 @@ function createView(account: Account): LiveView {
     poppedOut: null,
     lastActivityAt: null,
     lastBounds: null,
-    crashed: false
+    crashed: false,
+    visible: false,
+    muted: account.muted,
+    zoomFactor: account.zoomFactor
   }
   live.set(account.id, item)
   if (isWebUrl(account.url)) loadGame(account.id, view.webContents, account.url)
@@ -178,34 +193,30 @@ export function stageChromeEditable(): boolean {
 export function hideEmbeddedViews(): void {
   latestStage = null
   for (const item of live.values()) {
-    if (!item.poppedOut) item.view.setVisible(false)
+    if (!item.poppedOut) setVisible(item, false)
   }
 }
 
 export function applyStage(report: StageReport): void {
   latestStage = report
+  const panels = new Map(report.panels.map(panel => [panel.accountId, panel]))
+  const ordered: WebContentsView[] = []
+  const parent = chromeWindow && !chromeWindow.isDestroyed() ? chromeWindow.contentView : null
   for (const [accountId, item] of live) {
-    if (item.crashed) { item.view.setVisible(false); continue }
-    if (item.poppedOut) {
-      item.view.setVisible(true)
-      continue
-    }
-    const panel = report.panels.find((entry) => entry.accountId === accountId)
-    const visible = Boolean(panel) && !report.overlayOpen
-    item.view.setVisible(visible)
-    if (!panel || !chromeWindow || chromeWindow.isDestroyed()) {
-      continue
-    }
-    const bounds = panel.contents
-    if (bounds.width < 8 || bounds.height < 8) {
-      item.view.setVisible(false)
-      continue
-    }
-    if (!sameRect(item.lastBounds, bounds)) {
-      item.view.setBounds(bounds)
-      item.lastBounds = bounds
-    }
-    chromeWindow.contentView.addChildView(item.view)
+    if (item.crashed) { setVisible(item, false); continue }
+    if (item.poppedOut) { setVisible(item, true); continue }
+    const panel = panels.get(accountId)
+    const bounds = panel?.contents
+    const valid = Boolean(parent && bounds && bounds.width >= 8 && bounds.height >= 8)
+    setVisible(item, valid && !report.overlayOpen)
+    if (!valid || !bounds) continue
+    setBounds(item, bounds)
+    ordered.push(item.view)
+  }
+  // addChildView on an already attached child changes its stacking order. Only do this
+  // when the desired suffix differs; preserve the previous live-map stacking policy.
+  if (parent && ordered.length && !sameOrder(parent.children.slice(-ordered.length), ordered)) {
+    for (const view of ordered) parent.addChildView(view)
   }
 }
 
@@ -236,8 +247,14 @@ export function syncViews(snapshot: WorkspaceSnapshot): void {
     }
     if (item.crashed) continue
     if (!item.view.webContents.isDestroyed()) {
-      item.view.webContents.setAudioMuted(account.muted)
-      item.view.webContents.setZoomFactor(account.zoomFactor)
+      if (item.muted !== account.muted) {
+        item.view.webContents.setAudioMuted(account.muted)
+        item.muted = account.muted
+      }
+      if (item.zoomFactor !== account.zoomFactor) {
+        item.view.webContents.setZoomFactor(account.zoomFactor)
+        item.zoomFactor = account.zoomFactor
+      }
     }
     if (account.poppedOut && !item.poppedOut) {
       popOut(account)
@@ -316,18 +333,19 @@ export function popOut(account: Account): void {
   })
   pop.contentView.addChildView(item.view)
   const bounds = pop.getContentBounds()
-  item.view.setBounds({ x: 0, y: 0, width: bounds.width, height: bounds.height })
-  item.view.setVisible(true)
+  setBounds(item, { x: 0, y: 0, width: bounds.width, height: bounds.height })
+  setVisible(item, !item.crashed)
   item.poppedOut = pop
   pop.on('resize', () => {
     if (pop.isDestroyed()) {
       return
     }
     const next = pop.getContentBounds()
-    item.view.setBounds({ x: 0, y: 0, width: next.width, height: next.height })
+    setBounds(item, { x: 0, y: 0, width: next.width, height: next.height })
   })
   pop.on('closed', () => {
     item.poppedOut = null
+    item.lastBounds = null
   })
 }
 
@@ -338,6 +356,7 @@ export function popIn(accountId: string): void {
   }
   const pop = item.poppedOut
   item.poppedOut = null
+  item.lastBounds = null
   if (!pop.isDestroyed()) {
     pop.contentView.removeChildView(item.view)
     pop.destroy()

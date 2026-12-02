@@ -1,7 +1,7 @@
 import { BrowserWindow, type WebContents } from 'electron'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { liveViews } from './views'
+import { applyStage, liveViews } from './views'
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error('Security verification: ' + message)
@@ -54,6 +54,28 @@ export async function verifyCoreSecurity(chrome: BrowserWindow, preload: string)
     const game = liveViews().get(accountId)?.view.webContents
     assert(game, 'real game view missing')
     await waitFor(() => game.getURL() === url && !game.isLoadingMainFrame(), 'game view load')
+    const item = liveViews().get(accountId)!
+    const frame = { x: 250, y: 100, width: 600, height: 400 }
+    const panel = { accountId, frame, marquee: { ...frame, height: 30 }, contents: { ...frame, y: 130, height: 370 } }
+    const stageReport = { stage: frame, overlayOpen: false, chromeEditable: false, panels: [panel] }
+    applyStage(stageReport)
+    assert(item.view.getVisible() && item.view.getBounds().height === 370, 'native layout not applied')
+    applyStage({ ...stageReport, overlayOpen: true })
+    assert(!item.view.getVisible(), 'overlay failed to hide game')
+    applyStage(stageReport)
+    assert(item.view.getVisible(), 'overlay close failed to restore game')
+    const action = (value: unknown) => contents.executeJavaScript('window.idleproject.dispatch(' + JSON.stringify(value) + ')')
+    await action({ type: 'account/setMuted', id: accountId, muted: true })
+    await action({ type: 'account/setZoom', id: accountId, zoomFactor: 1.2 })
+    assert(game.isAudioMuted() && Math.abs(game.getZoomFactor() - 1.2) < 0.01, 'native mute or zoom not updated')
+    await action({ type: 'account/setPoppedOut', id: accountId, poppedOut: true })
+    assert(item.poppedOut && !chrome.contentView.children.includes(item.view), 'pop-out failed')
+    await action({ type: 'account/setPoppedOut', id: accountId, poppedOut: false })
+    applyStage(stageReport)
+    assert(!item.poppedOut && chrome.contentView.children.includes(item.view) && item.view.getVisible() && item.view.getBounds().height === 370, 'pop-in did not restore native view bounds')
+    await action({ type: 'account/setMuted', id: accountId, muted: false })
+    await action({ type: 'account/setZoom', id: accountId, zoomFactor: 1 })
+    console.log('Verified real native layout, overlays, mute, zoom and pop-out/pop-in')
     assert(await game.executeJavaScript('typeof window.idleproject === "undefined" && typeof require === "undefined"'), 'privileged bridge leaked into game')
     assert(await game.executeJavaScript('navigator.permissions.query({name:"geolocation"}).then(p=>p.state==="denied")'), 'geolocation not denied')
     assert(await game.executeJavaScript('Notification.requestPermission().then(p=>p==="denied")', true), 'notification permission not denied')
