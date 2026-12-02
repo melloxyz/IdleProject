@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, copyFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, basename } from 'node:path'
 import { createRequire } from 'node:module'
+import { createHash } from 'node:crypto'
 
 const require = createRequire(import.meta.url)
 const temp = await mkdtemp(join(tmpdir(), 'idleproject-isolation-'))
@@ -34,8 +35,10 @@ try {
     })
     if (code !== 0) throw new Error('Electron smoke exit: ' + code)
     const result = JSON.parse(await readFile(join(profile, 'isolation-result.json'), 'utf8'))
-    if (!result.ok || result.portable !== portable) throw new Error('Incorrect profile or isolation result')
-    console.log('Verified real session isolation; portable=' + result.portable)
+    if (!result.ok || result.portable !== portable || !result.shutdown) throw new Error('Incorrect profile, isolation or shutdown result')
+    const stored = JSON.parse(await readFile(join(profile, 'workspace.store.json'), 'utf8'))
+    if (stored.format !== 1 || createHash('sha256').update(Buffer.from(stored.payload, 'base64')).digest('hex') !== stored.sha256) throw new Error('Workspace not saved on graceful shutdown')
+    console.log('Verified real session isolation and graceful shutdown; portable=' + result.portable)
   } finally {
     clearTimeout(timeout)
   }

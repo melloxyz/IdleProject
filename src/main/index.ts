@@ -1,8 +1,8 @@
 import { BrowserWindow, Menu, app, dialog, ipcMain, nativeImage, protocol, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
-import { readFile, writeFile } from 'node:fs/promises'
+import { realpath, writeFile } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
 import { canLaunchAtStartup, portableDataPath } from '@shared/portable'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isTrustedShell, isWebUrl } from '@shared/security'
 import { validateAccountId, validateAction, validateCommand, validateNavigation, validateStage } from '@shared/ipcValidation'
@@ -12,12 +12,15 @@ import type { WindowCommand } from '@shared/ipc'
 import type { UpdateCommand } from '@shared/updateStatus'
 import type { WorkspaceSnapshot } from '@shared/types'
 import { normalizeUrl } from '@shared/urls'
-import { accountIdsToWipe, applyAction, emptySnapshot, exportGameList, exportMetadata, gameListImportActions, parseGameList, snapshotFromImport, type WorkspaceAction } from '@shared/workspace'
+import { accountIdsToWipe, applyAction, emptySnapshot, exportGameList, exportMetadata, gameListImportActions, type WorkspaceAction } from '@shared/workspace'
 import { attachAccountLoop, bindAccountLoop } from './accountLoop'
 import { verifyIsolation } from './isolationVerify'
 import { verifyCoreSecurity } from './securityVerify'
 import { collectMetrics } from './metrics'
-import { loadSnapshot, saveSnapshot } from './persistence'
+import { checkpointSnapshot, loadSnapshot, saveSnapshot } from './persistence'
+import { decodeWorkspace, decodeGameList } from '@shared/workspaceDocument'
+import { atomicWrite, readBounded, STORE_FILE, BACKUP_FILE } from '@shared/workspaceStore'
+import { verifyPersistence } from './persistenceVerify'
 import {
   attachMainWindow,
   beginQuit,
@@ -97,6 +100,7 @@ function trustedSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
 function trustedHandle(channel: string, handler: (...args: unknown[]) => unknown, count = 0): void {
   ipcMain.handle(channel, (event, ...args: unknown[]) => {
     if (!trustedSender(event) || args.length !== count) throw new Error('IPC request rejected')
+    if ((importing || quitPending) && !['idleproject:getState', 'idleproject:version', 'idleproject:platform', 'idleproject:portable'].includes(channel)) throw new Error('Workspace is busy')
     return handler(...args)
   })
 }
@@ -104,13 +108,38 @@ function trustedHandle(channel: string, handler: (...args: unknown[]) => unknown
 function rejectPayload(): never { throw new Error('Invalid IPC payload') }
 let snapshot: WorkspaceSnapshot = emptySnapshot()
 let saveTimer: NodeJS.Timeout | null = null
+let workspaceReady = false
+let importing = false
+let quitAfterImport = false
+let quitPending = false
+let quitFlushed = false
+let saveWarningShown = false
+
+function cancelSaveTimer(): void {
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = null
+}
+
+function reportSaveFailure(): void {
+  console.error('Workspace save failed')
+  if (!saveWarningShown && !verifying && !quitPending) {
+    saveWarningShown = true
+    dialog.showErrorBox('IdleProject', 'Workspace could not be saved. The previous saved version was preserved. Check disk space and permissions.')
+  }
+}
+
+async function persistCurrent(): Promise<void> {
+  cancelSaveTimer()
+  await saveSnapshot(snapshot)
+  saveWarningShown = false
+}
 
 function scheduleSave(): void {
-  if (saveTimer) {
-    clearTimeout(saveTimer)
-  }
+  if (!workspaceReady || quitPending || importing) return
+  cancelSaveTimer()
   saveTimer = setTimeout(() => {
-    saveSnapshot(snapshot).catch((error) => console.error('persist failed', error))
+    saveTimer = null
+    saveSnapshot(snapshot).then(() => { saveWarningShown = false }, reportSaveFailure)
   }, 250)
 }
 
@@ -138,7 +167,7 @@ function afterSnapshotWrite(): void {
 }
 
 function commitAll(actions: WorkspaceAction[]): WorkspaceSnapshot {
-  if (actions.length === 0) {
+  if (actions.length === 0 || importing || quitPending) {
     return snapshot
   }
   for (const action of actions) {
@@ -224,6 +253,18 @@ function persistBounds(): void {
 }
 
 const JSON_FILE_FILTER = [{ name: 'JSON', extensions: ['json'] }]
+
+async function protectWorkspaceFiles(file: string): Promise<void> {
+  const profile = await realpath(app.getPath('userData'))
+  const parent = await realpath(dirname(file))
+  const compare = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value
+  if (compare(profile) !== compare(parent)) return
+  const name = basename(file).toLowerCase()
+  if ([STORE_FILE, BACKUP_FILE, 'workspace.enc', 'workspace.json'].includes(name) ||
+      name.startsWith('workspace.pre-import-') || name.startsWith('workspace.corrupt-')) {
+    throw new Error('Reserved internal workspace path')
+  }
+}
 
 async function chooseJsonSavePath(title: string, defaultPath: string): Promise<string | null> {
   if (!mainWindow) {
@@ -325,17 +366,48 @@ function registerIpc(): void {
     if (!filePath) {
       return false
     }
-    await writeFile(filePath, JSON.stringify(exportMetadata(snapshot), null, 2), 'utf8')
-    return true
+    try {
+      await protectWorkspaceFiles(filePath)
+      await atomicWrite(filePath, JSON.stringify(exportMetadata(snapshot), null, 2))
+      return true
+    } catch {
+      dialog.showErrorBox('IdleProject', 'Workspace export failed. Select a writable destination outside the internal workspace files.')
+      return false
+    }
   })
   trustedHandle('idleproject:import', async () => {
     const file = await chooseJsonOpenPath('Import workspace')
     if (!file) {
       return false
     }
-    snapshot = snapshotFromImport(JSON.parse(await readFile(file, 'utf8')))
-    afterSnapshotWrite()
-    return true
+    try {
+      const next = decodeWorkspace(JSON.parse((await readBounded(file)).toString('utf8').replace(/^\uFEFF/, '')), 'import')
+      const response = await dialog.showMessageBox(mainWindow!, {
+        type: 'warning', title: 'IdleProject', message: 'Replace the current workspace?',
+        detail: 'A backup of the current workspace will be saved. Imported accounts start closed. Existing browser session data is not deleted.',
+        buttons: ['Cancel', 'Import'], defaultId: 0, cancelId: 0
+      })
+      if (response.response !== 1 || importing || quitPending) return false
+      importing = true
+      try {
+        cancelSaveTimer()
+        // Retain local machine preferences; an imported document cannot change OS startup settings.
+        const replacement = { ...next, launchAtStartup: snapshot.launchAtStartup, windowBounds: snapshot.windowBounds, blockSleepWhileRunning: snapshot.blockSleepWhileRunning }
+        await saveSnapshot(snapshot)
+        await checkpointSnapshot(snapshot)
+        await saveSnapshot(replacement)
+        snapshot = replacement
+        // Disk commit succeeded; do not report an import failure if view refresh fails.
+        try { afterSnapshotWrite() } catch { dialog.showErrorBox('IdleProject', 'Workspace imported and saved. Restart the application to refresh the views.') }
+        return true
+      } finally {
+        importing = false
+        if (quitAfterImport) { quitAfterImport = false; app.quit() }
+      }
+    } catch {
+      dialog.showErrorBox('IdleProject', 'Workspace import failed. The current workspace was not replaced. Check the file format, version and disk permissions.')
+      return false
+    }
   })
   trustedHandle('idleproject:exportGames', async () => {
     try {
@@ -343,7 +415,8 @@ function registerIpc(): void {
       if (!filePath) {
         return false
       }
-      await writeFile(filePath, JSON.stringify(exportGameList(snapshot)), 'utf8')
+      await protectWorkspaceFiles(filePath)
+      await atomicWrite(filePath, JSON.stringify(exportGameList(snapshot)))
       return true
     } catch {
       return false
@@ -355,13 +428,15 @@ function registerIpc(): void {
       if (!file) {
         return false
       }
-      const tabs = parseGameList(JSON.parse(await readFile(file, 'utf8')))
+      const tabs = decodeGameList(JSON.parse((await readBounded(file)).toString('utf8').replace(/^\uFEFF/, '')))
       if (tabs.length === 0) {
         return false
       }
+      if (snapshot.tabs.length + tabs.length > 4096 || importing || quitPending) return false
       commitAll(gameListImportActions(snapshot, tabs))
       return true
     } catch {
+      dialog.showErrorBox('IdleProject', 'Game list import failed. No invalid entries were imported.')
       return false
     }
   })
@@ -377,18 +452,22 @@ function registerIpc(): void {
 async function startPrimary(): Promise<void> {
   if (verifying) {
     try {
+      await verifyPersistence()
+      const loaded = await loadSnapshot()
+      snapshot = loaded.snapshot
+      workspaceReady = true
       // The launcher always supplies an isolated profile. Never probe the user's active workspace.
       if (process.env.IDLEPROJECT_VERIFY_RESULT === '1' && (portable || process.env.IDLEPROJECT_VERIFY_PROFILE)) {
+        bindAppSession({ getSnapshot: () => snapshot, iconPath })
         registerIpc()
         createWindow(false)
         if (!mainWindow) throw new Error('Verification shell unavailable')
         await verifyCoreSecurity(mainWindow, preloadPath)
       }
       const code = await verifyIsolation()
-      if (process.env.IDLEPROJECT_VERIFY_RESULT === '1') {
-        await writeFile(join(app.getPath('userData'), 'isolation-result.json'), JSON.stringify({ ok: code === 0, portable }))
-      }
-      app.exit(code)
+      if (code === 0) {
+        beginQuit()
+      } else app.exit(code)
     } catch (error) {
       console.error('Isolation verification failed', error)
       app.exit(1)
@@ -400,7 +479,14 @@ async function startPrimary(): Promise<void> {
     app.dock?.setIcon(nativeImage.createFromPath(iconPath))
   }
 
-  snapshot = await loadSnapshot(portable)
+  const loaded = await loadSnapshot()
+  snapshot = loaded.snapshot
+  if (loaded.source === 'backup') {
+    dialog.showErrorBox('IdleProject', 'The main workspace could not be read. The last valid backup was recovered. The damaged file will be preserved.')
+  }
+  // Persist a validated legacy migration before running views; original files remain intact.
+  if (loaded.source === 'legacy-encrypted' || loaded.source === 'legacy-plain' || loaded.source === 'backup') await saveSnapshot(snapshot)
+  workspaceReady = true
   if (portable && snapshot.launchAtStartup) snapshot = { ...snapshot, launchAtStartup: false }
   bindAppSession({
     getSnapshot: () => snapshot,
@@ -450,11 +536,7 @@ async function startPrimary(): Promise<void> {
         }
       },
       persist: async () => {
-        if (saveTimer) {
-          clearTimeout(saveTimer)
-          saveTimer = null
-        }
-        await Promise.all([saveSnapshot(snapshot), flushAll()])
+        await Promise.all([persistCurrent(), flushAll()])
       }
     })
   })
@@ -474,21 +556,48 @@ if (!gotTheLock) {
   app.on('second-instance', focusOrRestoreMainWindow)
   app.whenReady().then(() => {
     void startPrimary().catch((error) => {
-      console.error('Startup failed', error)
-      dialog.showErrorBox('IdleProject', 'Could not open the workspace. Existing data was not overwritten.')
+      console.error('Startup failed', error instanceof Error ? error.name : 'Unknown error')
+      dialog.showErrorBox('IdleProject', 'Could not open the workspace or its backup. Existing data was not overwritten. Check the profile directory, file version and encryption availability.')
       app.exit(1)
     })
   })
-  app.on('before-quit', () => {
-    stopSleepBlock()
-    if (verifying) return
-    void flushAll()
-    void saveSnapshot(snapshot)
+  app.on('before-quit', (event) => {
+    if (quitFlushed || !workspaceReady) return
+    event.preventDefault()
+    if (importing) { quitAfterImport = true; return }
+    if (quitPending) return
+    quitPending = true
+    cancelSaveTimer()
+    void (async () => {
+      for (;;) {
+        try {
+          await persistCurrent()
+          await flushAll()
+          if (verifying) {
+            await writeFile(join(app.getPath('userData'), 'isolation-result.json'), JSON.stringify({ ok: true, portable, shutdown: true }))
+          }
+          break
+        } catch {
+          if (verifying) { app.exit(1); return }
+          const result = await dialog.showMessageBox({ type: 'error', title: 'IdleProject',
+            message: 'Unable to finish saving the workspace.', detail: 'Retry saving, or explicitly exit with the last saved data.',
+            buttons: ['Retry', 'Exit without saving'], defaultId: 0, cancelId: 0 })
+          if (result.response === 1) break
+        }
+      }
+      stopSleepBlock()
+      quitFlushed = true
+      app.quit()
+    })().catch(() => {
+      quitPending = false
+      dialog.showErrorBox('IdleProject', 'Unable to complete shutdown. Please retry.')
+    })
   })
   app.on('window-all-closed', () => {
-    destroyAllViews()
     if (process.platform !== 'darwin') {
       app.quit()
+    } else {
+      destroyAllViews()
     }
   })
   app.on('activate', () => {

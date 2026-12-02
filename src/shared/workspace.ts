@@ -401,7 +401,7 @@ function reduceWorkspace(snapshot: WorkspaceSnapshot, action: WorkspaceAction): 
         ? Object.fromEntries(
             Object.entries(snapshot.accounts).filter(([, account]) => account.tabId !== action.id)
           )
-        : snapshot.accounts
+        : Object.fromEntries(Object.entries(snapshot.accounts).map(([id, account]) => [id, account.tabId === action.id ? { ...account, status: 'closed' as const, poppedOut: false } : account]))
       const tabs = snapshot.tabs.filter((tab) => tab.id !== action.id)
       return {
         ...snapshot,
