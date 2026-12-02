@@ -2,3 +2,16 @@ allowBuilds:
   electron: true
   electron-winstaller: true
   esbuild: true
+
+# Temporary security overrides; remove when upstream dependency ranges are patched.
+overrides:
+  'node-gyp>undici': 6.29.1
+  'ajv>fast-uri': 3.1.9
+  'brace-expansion@1': 1.1.21
+  'brace-expansion@2': 2.1.7
+  'source-map-js@1': 1.2.2
+  'cross-spawn@7': 7.1.0
+  'app-builder-lib>tar': 8.0.2
+  'app-builder-lib>minimatch': 11.0.8
+  '@electron/universal>minimatch': 11.0.8
+  'node-gyp>tar': 8.0.2
