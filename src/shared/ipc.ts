@@ -1,6 +1,7 @@
 import type { WorkspaceAction } from './workspace'
 import type { MetricsPayload, NavigationState, StageReport, WorkspaceSnapshot } from './types'
 import type { UpdateCommand, UpdateStatus } from './updateStatus'
+import type { RuntimeIssue } from './resilience'
 
 export type NavCommand =
   | { kind: 'back'; accountId: string }
@@ -26,6 +27,9 @@ export type IdleProjectAPI = {
   getVersion: () => Promise<string>
   getPlatform: () => Promise<NodeJS.Platform>
   isPortable: () => Promise<boolean>
+  openDiagnostics: () => Promise<boolean>
+  reportRuntimeIssue: (issue: 'renderer-boundary' | 'renderer-operation') => Promise<void>
+  onRuntimeIssue: (handler: (issue: RuntimeIssue) => void) => () => void
   onState: (handler: (snapshot: WorkspaceSnapshot) => void) => () => void
   onMetrics: (handler: (metrics: MetricsPayload) => void) => () => void
   onNavigation: (handler: (nav: NavigationState) => void) => () => void

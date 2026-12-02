@@ -70,11 +70,49 @@ export async function verifyCoreSecurity(chrome: BrowserWindow, preload: string)
     assert(await child.executeJavaScript('typeof window.idleproject === "undefined" && window.open("data:text/html,blocked","_blank") === null', true), 'nested popup policy missing')
     popup.destroy()
     popup = undefined
+    // Real renderer crash, isolated loopback game. Recovery must retain its Chromium partition.
+    await game.executeJavaScript('localStorage.setItem("h3-probe","retained")')
+    let recoveredGame = game
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const previous = recoveredGame
+      previous.forcefullyCrashRenderer()
+      await waitFor(() => {
+        const candidate = liveViews().get(accountId)?.view.webContents
+        return Boolean(candidate && candidate !== previous && !candidate.isDestroyed() && candidate.getURL() === url && !candidate.isLoadingMainFrame())
+      }, 'bounded game recovery')
+      recoveredGame = liveViews().get(accountId)!.view.webContents
+      assert(await recoveredGame.executeJavaScript('localStorage.getItem("h3-probe")==="retained"'), 'recovery lost partition storage')
+    }
+    recoveredGame.forcefullyCrashRenderer()
+    await waitFor(() => !liveViews().has(accountId), 'circuit breaker stops repeated crashes')
+    assert(await contents.executeJavaScript('window.idleproject.getState().then(s => s.accounts[' + JSON.stringify(accountId) + '].status==="closed")'), 'circuit breaker did not close account')
+    console.log('Verified real game renderer recovery, retained session storage and circuit breaker')
+    // A manual restart must reset the circuit; closing during backoff cancels the retry.
+    await contents.executeJavaScript('window.idleproject.dispatch({type:"account/setStatus",id:' + JSON.stringify(accountId) + ',status:"running"})')
+    await waitFor(() => {
+      const candidate = liveViews().get(accountId)?.view.webContents
+      return Boolean(candidate && candidate.getURL() === url && !candidate.isLoadingMainFrame())
+    }, 'manual restart after circuit opens')
+    const manual = liveViews().get(accountId)!.view.webContents
+    assert(await manual.executeJavaScript('localStorage.getItem("h3-probe")==="retained"'), 'manual restart lost storage')
+    const gone = once(manual, 'render-process-gone')
+    manual.forcefullyCrashRenderer()
+    await gone
+    await contents.executeJavaScript('window.idleproject.dispatch({type:"account/setStatus",id:' + JSON.stringify(accountId) + ',status:"closed"})')
+    await new Promise(resolve => setTimeout(resolve, 1300))
+    assert(!liveViews().has(accountId), 'cancelled retry resurrected a stopped account')
+    console.log('Verified explicit restart and cancellation of pending recovery')
     await contents.executeJavaScript('window.idleproject.dispatch({type:"account/setStatus",id:' + JSON.stringify(accountId) + ',status:"closed"})')
     const before = contents.getURL()
     await contents.executeJavaScript('void (location.href=' + JSON.stringify(url) + ')')
     await new Promise(resolve => setTimeout(resolve, 200))
     assert(contents.getURL() === before, 'shell navigation escaped trusted document')
+    const shellReload = once(contents, 'did-finish-load')
+    contents.forcefullyCrashRenderer()
+    await shellReload
+    await waitFor(() => !contents.isCrashed() && !contents.isLoadingMainFrame(), 'shell renderer recovery')
+    assert(await contents.executeJavaScript('window.idleproject.getState().then(s=>s.accounts[' + JSON.stringify(accountId) + '].status==="closed")'), 'shell recovery lost workspace state')
+    console.log('Verified shell renderer recovery and retained workspace state')
     console.log('Verified core security: trusted IPC, malformed payloads, foreign sender, remote bridge isolation, permissions, popup partition and recursive policy, shell navigation')
   } finally {
     if (foreign && !foreign.isDestroyed()) foreign.destroy()

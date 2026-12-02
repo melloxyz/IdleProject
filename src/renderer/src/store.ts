@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { ShortcutCommand } from '@shared/shortcuts'
 import type { MetricsPayload, NavigationState, WorkspaceSnapshot } from '@shared/types'
 import type { UpdateStatus } from '@shared/updateStatus'
+import type { RuntimeIssue } from '@shared/resilience'
 import { activeAccount, emptySnapshot, type WorkspaceAction } from '@shared/workspace'
 
 export type DialogCommand =
@@ -37,6 +38,8 @@ type AppStore = {
   shortcutCapturing: ShortcutCommand | null
   updateStatus: UpdateStatus
   popoverOpen: boolean
+  runtimeIssue: RuntimeIssue | null
+  setRuntimeIssue: (issue: RuntimeIssue | null) => void
   setSnapshot: (snapshot: WorkspaceSnapshot) => void
   setMetrics: (metrics: MetricsPayload) => void
   setUpdateStatus: (updateStatus: UpdateStatus) => void
@@ -64,6 +67,8 @@ export const useAppStore = create<AppStore>((set) => ({
   shortcutCapturing: null,
   updateStatus: { phase: 'idle' },
   popoverOpen: false,
+  runtimeIssue: null,
+  setRuntimeIssue: runtimeIssue => set({ runtimeIssue }),
   setSnapshot: (snapshot) => set({ snapshot }),
   setMetrics: (metrics) => set({ metrics }),
   setUpdateStatus: (updateStatus) => set({ updateStatus }),

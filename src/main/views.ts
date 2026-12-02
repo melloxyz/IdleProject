@@ -2,6 +2,8 @@ import { BrowserWindow, WebContentsView, session, type WebContents } from 'elect
 import iconPath from '../../assets/icon.png?asset'
 import { partitionForAccount } from '@shared/partition'
 import { isWebUrl } from '@shared/security'
+import { isNavigationFailure } from '@shared/resilience'
+import { recordDiagnostic } from './diagnostics'
 import { configureGameContents, configureSessionPolicy } from './securityPolicy'
 import type { Account, NavigationState, Rect, StageReport, WorkspaceSnapshot } from '@shared/types'
 import { attachAccountLoop } from './accountLoop'
@@ -12,6 +14,7 @@ type LiveView = {
   poppedOut: BrowserWindow | null
   lastActivityAt: number | null
   lastBounds: Rect | null
+  crashed: boolean
 }
 
 const live = new Map<string, LiveView>()
@@ -21,6 +24,19 @@ let latestStage: StageReport | null = null
 let onNavigation: ((nav: NavigationState) => void) | null = null
 let onActivity: ((accountId: string, at: number) => void) | null = null
 let onCrash: ((accountId: string) => void) | null = null
+let onLoadFailure: ((accountId: string) => void) | null = null
+let onLoadSuccess: ((accountId: string) => void) | null = null
+
+function loadFailed(accountId: string, code?: number): void {
+  recordDiagnostic('game-load-failed', code)
+  onLoadFailure?.(accountId)
+}
+
+function loadGame(accountId: string, contents: WebContents, url: string): void {
+  void contents.loadURL(url).catch((error: unknown) => {
+    if (!contents.isDestroyed() && typeof (error as { errno?: unknown })?.errno !== 'number') loadFailed(accountId)
+  })
+}
 
 function sameRect(a: Rect | null, b: Rect): boolean {
   if (!a) {
@@ -55,11 +71,23 @@ function attachSessionHandlers(account: Account, contents: WebContents): void {
   contents.on('did-navigate', () => emitNav(account.id, contents))
   contents.on('did-navigate-in-page', () => emitNav(account.id, contents))
   contents.on('page-title-updated', () => emitNav(account.id, contents))
-  contents.on('did-finish-load', () => emitNav(account.id, contents))
+  contents.on('did-finish-load', () => {
+    if (live.get(account.id)?.view.webContents !== contents) return
+    emitNav(account.id, contents)
+    onLoadSuccess?.(account.id)
+  })
   contents.on('before-input-event', () => touch(account.id))
   attachAccountLoop(contents, 'game')
   contents.on('media-started-playing', () => touch(account.id))
-  contents.on('render-process-gone', () => {
+  contents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => {
+    if (isNavigationFailure(code, isMainFrame) && live.get(account.id)?.view.webContents === contents) loadFailed(account.id, code)
+  })
+  contents.on('render-process-gone', (_event, details) => {
+    const item = live.get(account.id)
+    if (!item || item.view.webContents !== contents || item.crashed) return
+    item.crashed = true
+    item.view.setVisible(false)
+    recordDiagnostic('game-crash', details.exitCode)
     onCrash?.(account.id)
   })
 }
@@ -81,6 +109,7 @@ function createView(account: Account): LiveView {
       spellcheck: false
     }
   })
+  view.setVisible(false)
   view.webContents.setBackgroundThrottling(false)
   view.webContents.setAudioMuted(account.muted)
   view.webContents.setZoomFactor(account.zoomFactor)
@@ -90,10 +119,11 @@ function createView(account: Account): LiveView {
     view,
     poppedOut: null,
     lastActivityAt: null,
-    lastBounds: null
+    lastBounds: null,
+    crashed: false
   }
   live.set(account.id, item)
-  if (isWebUrl(account.url)) view.webContents.loadURL(account.url).catch(() => undefined)
+  if (isWebUrl(account.url)) loadGame(account.id, view.webContents, account.url)
   return item
 }
 
@@ -102,14 +132,17 @@ function destroyView(accountId: string): void {
   if (!item) {
     return
   }
-  item.poppedOut?.destroy()
+  live.delete(accountId)
+  if (item.poppedOut && !item.poppedOut.isDestroyed()) {
+    item.poppedOut.contentView.removeChildView(item.view)
+    item.poppedOut.destroy()
+  }
   if (chromeWindow && !chromeWindow.isDestroyed()) {
     chromeWindow.contentView.removeChildView(item.view)
   }
   if (!item.view.webContents.isDestroyed()) {
     item.view.webContents.close({ waitForBeforeUnload: false })
   }
-  live.delete(accountId)
 }
 
 export function setChromeWindow(win: BrowserWindow | null): void {
@@ -120,10 +153,14 @@ export function setViewCallbacks(callbacks: {
   navigation?: (nav: NavigationState) => void
   activity?: (accountId: string, at: number) => void
   crash?: (accountId: string) => void
+  loadFailure?: (accountId: string) => void
+  loadSuccess?: (accountId: string) => void
 }): void {
   onNavigation = callbacks.navigation ?? null
   onActivity = callbacks.activity ?? null
   onCrash = callbacks.crash ?? null
+  onLoadFailure = callbacks.loadFailure ?? null
+  onLoadSuccess = callbacks.loadSuccess ?? null
 }
 
 export function liveViews(): Map<string, LiveView> {
@@ -138,9 +175,17 @@ export function stageChromeEditable(): boolean {
   return latestStage?.chromeEditable === true
 }
 
+export function hideEmbeddedViews(): void {
+  latestStage = null
+  for (const item of live.values()) {
+    if (!item.poppedOut) item.view.setVisible(false)
+  }
+}
+
 export function applyStage(report: StageReport): void {
   latestStage = report
   for (const [accountId, item] of live) {
+    if (item.crashed) { item.view.setVisible(false); continue }
     if (item.poppedOut) {
       item.view.setVisible(true)
       continue
@@ -189,6 +234,7 @@ export function syncViews(snapshot: WorkspaceSnapshot): void {
       item = createView(account)
       chromeWindow.contentView.addChildView(item.view)
     }
+    if (item.crashed) continue
     if (!item.view.webContents.isDestroyed()) {
       item.view.webContents.setAudioMuted(account.muted)
       item.view.webContents.setZoomFactor(account.zoomFactor)
@@ -213,14 +259,13 @@ export function restartView(account: Account): void {
   }
   const item = createView(account)
   chromeWindow.contentView.addChildView(item.view)
-  if (latestStage) {
-    applyStage(latestStage)
-  }
+  if (account.poppedOut) popOut(account)
+  if (latestStage) applyStage(latestStage)
 }
 
 export function navigate(accountId: string, command: 'back' | 'forward' | 'reload' | 'home' | 'load', url?: string): void {
   const item = live.get(accountId)
-  if (!item || item.view.webContents.isDestroyed()) {
+  if (!item || item.crashed || item.view.webContents.isDestroyed()) {
     return
   }
   const contents = item.view.webContents
@@ -238,7 +283,7 @@ export function navigate(accountId: string, command: 'back' | 'forward' | 'reloa
   }
   if (command === 'home' || command === 'load') {
     if (url && isWebUrl(url)) {
-      contents.loadURL(url).catch(() => undefined)
+      loadGame(accountId, contents, url)
     }
   }
 }
@@ -310,7 +355,7 @@ export async function clearAccountSession(accountId: string): Promise<void> {
   const ses = item?.view.webContents.session ?? session.fromPartition(partitionForAccount(accountId))
   await ses.clearCache()
   await ses.clearStorageData()
-  if (item && !item.view.webContents.isDestroyed()) {
+  if (item && !item.crashed && !item.view.webContents.isDestroyed()) {
     item.view.webContents.reload()
   }
 }

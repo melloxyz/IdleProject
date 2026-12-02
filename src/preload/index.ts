@@ -4,6 +4,7 @@ import type { NavCommand, WindowCommand } from '@shared/ipc'
 import type { MetricsPayload, NavigationState, StageReport, WorkspaceSnapshot } from '@shared/types'
 import type { UpdateCommand, UpdateStatus } from '@shared/updateStatus'
 import type { WorkspaceAction } from '@shared/workspace'
+import type { RuntimeIssue } from '@shared/resilience'
 
 const api: IdleProjectAPI = {
   getState: () => ipcRenderer.invoke('idleproject:getState'),
@@ -21,6 +22,13 @@ const api: IdleProjectAPI = {
   getVersion: () => ipcRenderer.invoke('idleproject:version'),
   getPlatform: () => ipcRenderer.invoke('idleproject:platform'),
   isPortable: () => ipcRenderer.invoke('idleproject:portable'),
+  openDiagnostics: () => ipcRenderer.invoke('idleproject:openDiagnostics'),
+  reportRuntimeIssue: issue => ipcRenderer.invoke('idleproject:reportRuntimeIssue', issue),
+  onRuntimeIssue: handler => {
+    const listen = (_event: unknown, issue: RuntimeIssue) => handler(issue)
+    ipcRenderer.on('idleproject:runtimeIssue', listen)
+    return () => ipcRenderer.removeListener('idleproject:runtimeIssue', listen)
+  },
   onState: (handler) => {
     const listen = (_event: unknown, snapshot: WorkspaceSnapshot) => handler(snapshot)
     ipcRenderer.on('idleproject:state', listen)

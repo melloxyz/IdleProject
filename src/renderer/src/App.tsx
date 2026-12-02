@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { I18nProvider } from '@heroui/react'
 import { chromeAriaLocale, chromeHtmlLang } from '@shared/i18n'
 import { activeAccount, visibleTabs } from '@shared/workspace'
@@ -6,6 +6,7 @@ import { Shell } from './components/Shell'
 import { useAppStore } from './store'
 
 export function App() {
+  const [bootFailed, setBootFailed] = useState(false)
   const locale = useAppStore((state) => state.snapshot.locale)
   const theme = useAppStore((state) => state.snapshot.theme)
 
@@ -36,13 +37,23 @@ export function App() {
           store.setDialog({ id: 'tab-create' })
         }
       }
-    )
+    ).catch(() => { if (!cancelled) setBootFailed(true) })
+    const onError = () => {
+      useAppStore.getState().setRuntimeIssue('renderer-operation')
+      void window.idleproject.reportRuntimeIssue('renderer-operation').catch(() => undefined)
+    }
+    window.addEventListener('unhandledrejection', onError)
+    window.addEventListener('error', onError)
+    const offIssue = window.idleproject.onRuntimeIssue(issue => useAppStore.getState().setRuntimeIssue(issue))
     const offState = window.idleproject.onState((snapshot) => useAppStore.getState().setSnapshot(snapshot))
     const offMetrics = window.idleproject.onMetrics((metrics) => useAppStore.getState().setMetrics(metrics))
     const offNav = window.idleproject.onNavigation((nav) => useAppStore.getState().setNav(nav))
     const offUpdate = window.idleproject.onUpdate((status) => useAppStore.getState().setUpdateStatus(status))
     return () => {
       cancelled = true
+      window.removeEventListener('unhandledrejection', onError)
+      window.removeEventListener('error', onError)
+      offIssue()
       offState()
       offMetrics()
       offNav()
@@ -50,6 +61,7 @@ export function App() {
     }
   }, [])
 
+  if (bootFailed) throw new Error('Interface initialization failed')
   return (
     <I18nProvider locale={chromeAriaLocale(locale)}>
       <Shell />

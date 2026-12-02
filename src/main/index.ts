@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url'
 import { isTrustedShell, isWebUrl } from '@shared/security'
 import { validateAccountId, validateAction, validateCommand, validateNavigation, validateStage } from '@shared/ipcValidation'
 import { configureSessionPolicy } from './securityPolicy'
+import { recordDiagnostic, flushDiagnostics, openDiagnostics } from './diagnostics'
+import { RecoveryBudget, isNavigationFailure, type RuntimeIssue } from '@shared/resilience'
 import iconPath from '../../assets/icon.png?asset'
 import type { WindowCommand } from '@shared/ipc'
 import type { UpdateCommand } from '@shared/updateStatus'
@@ -36,6 +38,7 @@ import {
   clearAccountSession,
   destroyAllViews,
   flushAll,
+  hideEmbeddedViews,
   liveViews,
   navigate,
   restartView,
@@ -99,13 +102,13 @@ function trustedSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
 
 function trustedHandle(channel: string, handler: (...args: unknown[]) => unknown, count = 0): void {
   ipcMain.handle(channel, (event, ...args: unknown[]) => {
-    if (!trustedSender(event) || args.length !== count) throw new Error('IPC request rejected')
+    if (!trustedSender(event) || args.length !== count) { recordDiagnostic('ipc-rejected'); throw new Error('IPC request rejected') }
     if ((importing || quitPending) && !['idleproject:getState', 'idleproject:version', 'idleproject:platform', 'idleproject:portable'].includes(channel)) throw new Error('Workspace is busy')
     return handler(...args)
   })
 }
 
-function rejectPayload(): never { throw new Error('Invalid IPC payload') }
+function rejectPayload(): never { recordDiagnostic('ipc-rejected'); throw new Error('Invalid IPC payload') }
 let snapshot: WorkspaceSnapshot = emptySnapshot()
 let saveTimer: NodeJS.Timeout | null = null
 let workspaceReady = false
@@ -114,6 +117,88 @@ let quitAfterImport = false
 let quitPending = false
 let quitFlushed = false
 let saveWarningShown = false
+const recoveryBudget = new RecoveryBudget()
+const shellBudget = new RecoveryBudget()
+const gameTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const trackedRecovery = new Set<string>()
+const awaitingRecovery = new Set<string>()
+
+function sendIssue(issue: RuntimeIssue): void {
+  const contents = mainWindow?.webContents
+  if (contents && !contents.isDestroyed() && !contents.isCrashed()) {
+    try { contents.send('idleproject:runtimeIssue', issue) } catch { /* shell may be closing */ }
+  }
+}
+
+function pruneRecovery(): void {
+  for (const id of trackedRecovery) {
+    if (snapshot.accounts[id]?.status === 'running') continue
+    const timer = gameTimers.get(id)
+    if (timer) clearTimeout(timer)
+    gameTimers.delete(id)
+    recoveryBudget.reset(id)
+    trackedRecovery.delete(id)
+    awaitingRecovery.delete(id)
+  }
+}
+function cancelRecovery(): void {
+  for (const timer of gameTimers.values()) clearTimeout(timer)
+  gameTimers.clear()
+}
+
+function recoverGame(id: string): void {
+  if (quitPending || gameTimers.has(id) || snapshot.accounts[id]?.status !== 'running') return
+  if (importing) {
+    gameTimers.set(id, setTimeout(() => { gameTimers.delete(id); recoverGame(id) }, 250))
+    trackedRecovery.add(id)
+    return
+  }
+  trackedRecovery.add(id)
+  const delay = recoveryBudget.failure(id)
+  if (delay === null) {
+    recordDiagnostic('game-retry-exhausted')
+    commit({ type: 'account/setStatus', id, status: 'closed' })
+    sendIssue('game-retry-exhausted')
+    return
+  }
+  const failed = liveViews().get(id)
+  recordDiagnostic('game-retry', delay)
+  sendIssue('game-retry')
+  awaitingRecovery.add(id)
+  const retry = () => {
+    gameTimers.delete(id)
+    const account = snapshot.accounts[id]
+    if (quitPending || account?.status !== 'running' || liveViews().get(id) !== failed) return
+    if (importing) { gameTimers.set(id, setTimeout(retry, 250)); return }
+    try { restartView(account) } catch {
+      recordDiagnostic('game-retry-exhausted')
+      commit({ type: 'account/setStatus', id, status: 'closed' })
+      sendIssue('game-retry-exhausted')
+    }
+  }
+  gameTimers.set(id, setTimeout(retry, delay))
+}
+
+function installViewCallbacks(): void {
+  const lastTouch = new Map<string, number>()
+  setViewCallbacks({
+    navigation: nav => {
+      const contents = mainWindow?.webContents
+      if (contents && !contents.isDestroyed() && !contents.isCrashed()) contents.send('idleproject:navigation', nav)
+    },
+    activity: (accountId, at) => {
+      const previous = lastTouch.get(accountId) ?? 0
+      if (at - previous < 4000) return
+      lastTouch.set(accountId, at)
+      commit({ type: 'account/touch', id: accountId, at })
+    },
+    crash: recoverGame,
+    loadFailure: () => sendIssue('game-load-failed'),
+    loadSuccess: id => {
+      if (awaitingRecovery.delete(id)) { recordDiagnostic('game-recovered'); sendIssue('game-recovered') }
+    }
+  })
+}
 
 function cancelSaveTimer(): void {
   if (saveTimer) clearTimeout(saveTimer)
@@ -121,7 +206,7 @@ function cancelSaveTimer(): void {
 }
 
 function reportSaveFailure(): void {
-  console.error('Workspace save failed')
+  recordDiagnostic('workspace-save-failed')
   if (!saveWarningShown && !verifying && !quitPending) {
     saveWarningShown = true
     dialog.showErrorBox('IdleProject', 'Workspace could not be saved. The previous saved version was preserved. Check disk space and permissions.')
@@ -144,8 +229,9 @@ function scheduleSave(): void {
 }
 
 function broadcast(): void {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('idleproject:state', snapshot)
+  const contents = mainWindow?.webContents
+  if (contents && !contents.isDestroyed() && !contents.isCrashed()) {
+    try { contents.send('idleproject:state', snapshot) } catch { /* shell may be closing */ }
   }
 }
 
@@ -154,11 +240,12 @@ function applyDispatchEffects(action: WorkspaceAction, before: WorkspaceSnapshot
     app.setLoginItemSettings({ openAtLogin: action.value })
   }
   for (const id of accountIdsToWipe(before, action)) {
-    void clearAccountSession(id)
+    void clearAccountSession(id).catch(() => { recordDiagnostic('session-clear-failed'); sendIssue('session-clear-failed') })
   }
 }
 
 function afterSnapshotWrite(): void {
+  pruneRecovery()
   syncViews(snapshot)
   syncSleepBlock(snapshot)
   syncDismissedSession(snapshot)
@@ -222,6 +309,7 @@ function createWindow(reveal = true): void {
   mainWindow.on('resized', persistBounds)
   mainWindow.on('moved', persistBounds)
   mainWindow.on('closed', () => {
+    cancelRecovery()
     detachMainWindow()
     setChromeWindow(null)
     mainWindow = null
@@ -237,11 +325,48 @@ function createWindow(reveal = true): void {
   })
   contents.on('will-attach-webview', (event) => event.preventDefault())
   contents.setWindowOpenHandler((details) => {
-    if (isWebUrl(details.url)) shell.openExternal(details.url).catch(() => undefined)
+    if (isWebUrl(details.url)) shell.openExternal(details.url).catch(() => recordDiagnostic('external-open-failed'))
     return { action: 'deny' }
   })
 
-  mainWindow.loadURL(shellUrl).catch(() => undefined)
+  let shellTimer: ReturnType<typeof setTimeout> | undefined
+  const recoverShell = () => {
+    if (shellTimer || quitPending || contents.isDestroyed()) return
+    hideEmbeddedViews()
+    const delay = shellBudget.failure('shell')
+    if (delay === null) {
+      recordDiagnostic('shell-retry-exhausted')
+      if (!verifying) dialog.showErrorBox('IdleProject', 'The interface could not recover. Close and reopen the application. Your saved workspace is preserved.')
+      beginQuit()
+      return
+    }
+    recordDiagnostic('shell-retry', delay)
+    shellTimer = setTimeout(() => {
+      shellTimer = undefined
+      if (!quitPending && !contents.isDestroyed()) loadShell()
+    }, delay)
+  }
+  const loadShell = () => {
+    void contents.loadURL(shellUrl).catch((error: unknown) => {
+      if (contents.isDestroyed()) return
+      const code = (error as { errno?: number })?.errno
+      if (code === -3) return
+      recordDiagnostic('shell-load-failed', code)
+      recoverShell()
+    })
+  }
+  contents.on('did-fail-load', (_event, code, _description, _url, mainFrame) => {
+    if (isNavigationFailure(code, mainFrame)) {
+      recordDiagnostic('shell-load-failed', code)
+      recoverShell()
+    }
+  })
+  contents.on('render-process-gone', (_event, details) => {
+    recordDiagnostic('shell-crash', details.exitCode)
+    recoverShell()
+  })
+  contents.on('destroyed', () => { if (shellTimer) clearTimeout(shellTimer) })
+  loadShell()
 }
 
 function persistBounds(): void {
@@ -299,6 +424,13 @@ async function chooseJsonOpenPath(title: string): Promise<string | null> {
 
 function registerIpc(): void {
   trustedHandle('idleproject:getState', () => snapshot)
+  trustedHandle('idleproject:openDiagnostics', () => openDiagnostics())
+  trustedHandle('idleproject:reportRuntimeIssue', (issue) => {
+    if (issue !== 'renderer-boundary' && issue !== 'renderer-operation') rejectPayload()
+    recordDiagnostic(issue)
+    if (issue === 'renderer-boundary') hideEmbeddedViews()
+    else sendIssue('renderer-operation')
+  }, 1)
   trustedHandle('idleproject:dispatch', (action) => {
     if (!validateAction(action, snapshot)) rejectPayload()
     return commit(action)
@@ -331,7 +463,7 @@ function registerIpc(): void {
   }, 1)
   trustedHandle('idleproject:clearSession', async (accountId) => {
     if (!validateAccountId(accountId, snapshot)) rejectPayload()
-    await clearAccountSession(accountId)
+    try { await clearAccountSession(accountId) } catch { recordDiagnostic('session-clear-failed'); sendIssue('session-clear-failed'); throw new Error('Session clear failed') }
   }, 1)
   ipcMain.on('idleproject:reportStage', (event, ...args: unknown[]) => {
     if (trustedSender(event) && args.length === 1 && validateStage(args[0])) applyStage(args[0])
@@ -371,6 +503,7 @@ function registerIpc(): void {
       await atomicWrite(filePath, JSON.stringify(exportMetadata(snapshot), null, 2))
       return true
     } catch {
+      recordDiagnostic('workspace-export-failed')
       dialog.showErrorBox('IdleProject', 'Workspace export failed. Select a writable destination outside the internal workspace files.')
       return false
     }
@@ -405,6 +538,7 @@ function registerIpc(): void {
         if (quitAfterImport) { quitAfterImport = false; app.quit() }
       }
     } catch {
+      recordDiagnostic('workspace-import-failed')
       dialog.showErrorBox('IdleProject', 'Workspace import failed. The current workspace was not replaced. Check the file format, version and disk permissions.')
       return false
     }
@@ -436,6 +570,7 @@ function registerIpc(): void {
       commitAll(gameListImportActions(snapshot, tabs))
       return true
     } catch {
+      recordDiagnostic('workspace-import-failed')
       dialog.showErrorBox('IdleProject', 'Game list import failed. No invalid entries were imported.')
       return false
     }
@@ -450,6 +585,7 @@ function registerIpc(): void {
 }
 
 async function startPrimary(): Promise<void> {
+  recordDiagnostic('startup')
   if (verifying) {
     try {
       await verifyPersistence()
@@ -459,6 +595,7 @@ async function startPrimary(): Promise<void> {
       // The launcher always supplies an isolated profile. Never probe the user's active workspace.
       if (process.env.IDLEPROJECT_VERIFY_RESULT === '1' && (portable || process.env.IDLEPROJECT_VERIFY_PROFILE)) {
         bindAppSession({ getSnapshot: () => snapshot, iconPath })
+        installViewCallbacks()
         registerIpc()
         createWindow(false)
         if (!mainWindow) throw new Error('Verification shell unavailable')
@@ -497,24 +634,7 @@ async function startPrimary(): Promise<void> {
     app.setLoginItemSettings({ openAtLogin: true })
   }
 
-  const lastTouch = new Map<string, number>()
-  setViewCallbacks({
-    navigation: (nav) => mainWindow?.webContents.send('idleproject:navigation', nav),
-    activity: (accountId, at) => {
-      const previous = lastTouch.get(accountId) ?? 0
-      if (at - previous < 4000) {
-        return
-      }
-      lastTouch.set(accountId, at)
-      commit({ type: 'account/touch', id: accountId, at })
-    },
-    crash: (accountId) => {
-      const account = snapshot.accounts[accountId]
-      if (account?.status === 'running') {
-        restartView(account)
-      }
-    }
-  })
+  installViewCallbacks()
 
   bindAccountLoop({
     commitAll,
@@ -542,23 +662,39 @@ async function startPrimary(): Promise<void> {
   })
 
   setInterval(() => {
-    if (!mainWindow || mainWindow.isDestroyed()) {
-      return
-    }
-    const payload = collectMetrics(liveViews())
-    mainWindow.webContents.send('idleproject:metrics', payload)
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isCrashed()) return
+    try {
+      const payload = collectMetrics(liveViews())
+      mainWindow.webContents.send('idleproject:metrics', payload)
+    } catch { recordDiagnostic('metrics-failed') }
   }, 1000)
 }
 
 if (!gotTheLock) {
   app.quit()
 } else {
+  let fatalPending = false
+  process.on('uncaughtException', () => {
+    if (fatalPending) return
+    fatalPending = true
+    quitPending = true
+    cancelRecovery()
+    cancelSaveTimer()
+    recordDiagnostic('main-fatal')
+    // Unknown main-process state is not safe to persist. Keep the last valid disk snapshot.
+    void Promise.race([flushDiagnostics(), new Promise(resolve => setTimeout(resolve, 1500))]).finally(() => {
+      if (!verifying) dialog.showErrorBox('IdleProject', 'An unexpected application error occurred. Restart IdleProject. The last saved workspace was preserved.')
+      app.exit(1)
+    })
+  })
+  process.on('unhandledRejection', () => { recordDiagnostic('main-rejection'); sendIssue('renderer-operation') })
   app.on('second-instance', focusOrRestoreMainWindow)
   app.whenReady().then(() => {
     void startPrimary().catch((error) => {
+      recordDiagnostic('startup-failed')
       console.error('Startup failed', error instanceof Error ? error.name : 'Unknown error')
       dialog.showErrorBox('IdleProject', 'Could not open the workspace or its backup. Existing data was not overwritten. Check the profile directory, file version and encryption availability.')
-      app.exit(1)
+      void flushDiagnostics().finally(() => app.exit(1))
     })
   })
   app.on('before-quit', (event) => {
@@ -567,6 +703,7 @@ if (!gotTheLock) {
     if (importing) { quitAfterImport = true; return }
     if (quitPending) return
     quitPending = true
+    cancelRecovery()
     cancelSaveTimer()
     void (async () => {
       for (;;) {
@@ -578,6 +715,7 @@ if (!gotTheLock) {
           }
           break
         } catch {
+          recordDiagnostic('shutdown-failed')
           if (verifying) { app.exit(1); return }
           const result = await dialog.showMessageBox({ type: 'error', title: 'IdleProject',
             message: 'Unable to finish saving the workspace.', detail: 'Retry saving, or explicitly exit with the last saved data.',
@@ -585,10 +723,13 @@ if (!gotTheLock) {
           if (result.response === 1) break
         }
       }
+      recordDiagnostic('shutdown')
+      await Promise.race([flushDiagnostics(), new Promise(resolve => setTimeout(resolve, 1500))])
       stopSleepBlock()
       quitFlushed = true
       app.quit()
     })().catch(() => {
+      recordDiagnostic('shutdown-failed')
       quitPending = false
       dialog.showErrorBox('IdleProject', 'Unable to complete shutdown. Please retry.')
     })
