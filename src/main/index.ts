@@ -1,17 +1,21 @@
-import { BrowserWindow, Menu, app, dialog, ipcMain, nativeImage, protocol, shell } from 'electron'
+import { BrowserWindow, Menu, app, dialog, ipcMain, nativeImage, protocol, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { readFile, writeFile } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
 import { canLaunchAtStartup, portableDataPath } from '@shared/portable'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isTrustedShell, isWebUrl } from '@shared/security'
+import { validateAccountId, validateAction, validateCommand, validateNavigation, validateStage } from '@shared/ipcValidation'
+import { configureSessionPolicy } from './securityPolicy'
 import iconPath from '../../assets/icon.png?asset'
-import type { NavCommand, WindowCommand } from '@shared/ipc'
+import type { WindowCommand } from '@shared/ipc'
 import type { UpdateCommand } from '@shared/updateStatus'
-import type { StageReport, WorkspaceSnapshot } from '@shared/types'
+import type { WorkspaceSnapshot } from '@shared/types'
 import { normalizeUrl } from '@shared/urls'
 import { accountIdsToWipe, applyAction, emptySnapshot, exportGameList, exportMetadata, gameListImportActions, parseGameList, snapshotFromImport, type WorkspaceAction } from '@shared/workspace'
 import { attachAccountLoop, bindAccountLoop } from './accountLoop'
 import { verifyIsolation } from './isolationVerify'
+import { verifyCoreSecurity } from './securityVerify'
 import { collectMetrics } from './metrics'
 import { loadSnapshot, saveSnapshot } from './persistence'
 import {
@@ -52,6 +56,12 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 app.setName('IdleProject')
 
 const verifying = process.argv.includes('--verify-isolation')
+if (verifying && (process.env.IDLEPROJECT_VERIFY_RESULT !== '1' ||
+    (!process.env.PORTABLE_EXECUTABLE_DIR && !process.env.IDLEPROJECT_VERIFY_PROFILE))) {
+  console.error('Verification requires an isolated test profile; use pnpm verify:isolation')
+  app.exit(1)
+}
+
 let portable = false
 try {
   const portablePath = portableDataPath(process.platform, process.env.PORTABLE_EXECUTABLE_DIR)
@@ -70,6 +80,28 @@ const preloadPath = fileURLToPath(new URL('../preload/index.cjs', import.meta.ur
 const gotTheLock = app.requestSingleInstanceLock()
 
 let mainWindow: BrowserWindow | null = null
+const shellFile = new URL('../renderer/index.html', import.meta.url).href
+const shellUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL ? process.env.ELECTRON_RENDERER_URL : shellFile
+
+function trustedSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+  try {
+    const contents = mainWindow?.webContents
+    const frame = event.senderFrame
+    return Boolean(contents && !contents.isDestroyed() && frame &&
+      isTrustedShell(frame.url, shellUrl, frame === contents.mainFrame, event.sender === contents))
+  } catch {
+    return false
+  }
+}
+
+function trustedHandle(channel: string, handler: (...args: unknown[]) => unknown, count = 0): void {
+  ipcMain.handle(channel, (event, ...args: unknown[]) => {
+    if (!trustedSender(event) || args.length !== count) throw new Error('IPC request rejected')
+    return handler(...args)
+  })
+}
+
+function rejectPayload(): never { throw new Error('Invalid IPC payload') }
 let snapshot: WorkspaceSnapshot = emptySnapshot()
 let saveTimer: NodeJS.Timeout | null = null
 
@@ -123,7 +155,7 @@ function commit(action: WorkspaceAction): WorkspaceSnapshot {
   return commitAll([action])
 }
 
-function createWindow(): void {
+function createWindow(reveal = true): void {
   const bounds = snapshot.windowBounds
   mainWindow = new BrowserWindow({
     width: bounds?.width ?? 1440,
@@ -144,6 +176,10 @@ function createWindow(): void {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
       backgroundThrottling: false
     }
   })
@@ -153,7 +189,7 @@ function createWindow(): void {
   Menu.setApplicationMenu(null)
   attachAccountLoop(mainWindow.webContents, 'chrome')
 
-  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('ready-to-show', () => { if (reveal) mainWindow?.show() })
   mainWindow.on('resized', persistBounds)
   mainWindow.on('moved', persistBounds)
   mainWindow.on('closed', () => {
@@ -162,16 +198,21 @@ function createWindow(): void {
     mainWindow = null
   })
 
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url).catch(() => undefined)
+  const contents = mainWindow.webContents
+  configureSessionPolicy(contents.session, false)
+  contents.on('will-frame-navigate', (event) => {
+    if (!isTrustedShell(event.url, shellUrl, event.isMainFrame, true)) event.preventDefault()
+  })
+  contents.on('will-redirect', (event) => {
+    if (!isTrustedShell(event.url, shellUrl, event.isMainFrame, true)) event.preventDefault()
+  })
+  contents.on('will-attach-webview', (event) => event.preventDefault())
+  contents.setWindowOpenHandler((details) => {
+    if (isWebUrl(details.url)) shell.openExternal(details.url).catch(() => undefined)
     return { action: 'deny' }
   })
 
-  if (process.env.ELECTRON_RENDERER_URL) {
-    mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL).catch(() => undefined)
-  } else {
-    mainWindow.loadFile(join(fileURLToPath(new URL('../renderer/index.html', import.meta.url)))).catch(() => undefined)
-  }
+  mainWindow.loadURL(shellUrl).catch(() => undefined)
 }
 
 function persistBounds(): void {
@@ -216,9 +257,13 @@ async function chooseJsonOpenPath(title: string): Promise<string | null> {
 }
 
 function registerIpc(): void {
-  ipcMain.handle('idleproject:getState', () => snapshot)
-  ipcMain.handle('idleproject:dispatch', (_event, action: WorkspaceAction) => commit(action))
-  ipcMain.handle('idleproject:navigate', (_event, command: NavCommand) => {
+  trustedHandle('idleproject:getState', () => snapshot)
+  trustedHandle('idleproject:dispatch', (action) => {
+    if (!validateAction(action, snapshot)) rejectPayload()
+    return commit(action)
+  }, 1)
+  trustedHandle('idleproject:navigate', (command) => {
+    if (!validateNavigation(command, snapshot)) rejectPayload()
     if (command.kind === 'reload-tab') {
       const ids = Object.values(snapshot.accounts)
         .filter((account) => account.tabId === command.tabId && account.status === 'running')
@@ -242,14 +287,17 @@ function registerIpc(): void {
       return
     }
     navigate(command.accountId, command.kind)
-  })
-  ipcMain.handle('idleproject:clearSession', async (_event, accountId: string) => {
+  }, 1)
+  trustedHandle('idleproject:clearSession', async (accountId) => {
+    if (!validateAccountId(accountId, snapshot)) rejectPayload()
     await clearAccountSession(accountId)
+  }, 1)
+  ipcMain.on('idleproject:reportStage', (event, ...args: unknown[]) => {
+    if (trustedSender(event) && args.length === 1 && validateStage(args[0])) applyStage(args[0])
   })
-  ipcMain.on('idleproject:reportStage', (_event, report: StageReport) => {
-    applyStage(report)
-  })
-  ipcMain.handle('idleproject:window', (_event, command: WindowCommand) => {
+  trustedHandle('idleproject:window', (value) => {
+    if (!validateCommand('window', value)) rejectPayload()
+    const command = value as WindowCommand
     if (command === 'quit') {
       beginQuit()
       return false
@@ -271,8 +319,8 @@ function registerIpc(): void {
       mainWindow.close()
     }
     return mainWindow.isMaximized()
-  })
-  ipcMain.handle('idleproject:export', async () => {
+  }, 1)
+  trustedHandle('idleproject:export', async () => {
     const filePath = await chooseJsonSavePath('Export workspace', 'idleproject-workspace.json')
     if (!filePath) {
       return false
@@ -280,7 +328,7 @@ function registerIpc(): void {
     await writeFile(filePath, JSON.stringify(exportMetadata(snapshot), null, 2), 'utf8')
     return true
   })
-  ipcMain.handle('idleproject:import', async () => {
+  trustedHandle('idleproject:import', async () => {
     const file = await chooseJsonOpenPath('Import workspace')
     if (!file) {
       return false
@@ -289,7 +337,7 @@ function registerIpc(): void {
     afterSnapshotWrite()
     return true
   })
-  ipcMain.handle('idleproject:exportGames', async () => {
+  trustedHandle('idleproject:exportGames', async () => {
     try {
       const filePath = await chooseJsonSavePath('Export game list', 'idleproject-games.json')
       if (!filePath) {
@@ -301,7 +349,7 @@ function registerIpc(): void {
       return false
     }
   })
-  ipcMain.handle('idleproject:importGames', async () => {
+  trustedHandle('idleproject:importGames', async () => {
     try {
       const file = await chooseJsonOpenPath('Import game list')
       if (!file) {
@@ -317,15 +365,25 @@ function registerIpc(): void {
       return false
     }
   })
-  ipcMain.handle('idleproject:version', () => app.getVersion())
-  ipcMain.handle('idleproject:platform', () => process.platform)
-  ipcMain.handle('idleproject:portable', () => portable)
-  ipcMain.handle('idleproject:updateCommand', (_event, command: UpdateCommand) => handleUpdateCommand(command))
+  trustedHandle('idleproject:version', () => app.getVersion())
+  trustedHandle('idleproject:platform', () => process.platform)
+  trustedHandle('idleproject:portable', () => portable)
+  trustedHandle('idleproject:updateCommand', (command) => {
+    if (!validateCommand('update', command)) rejectPayload()
+    return handleUpdateCommand(command as UpdateCommand)
+  }, 1)
 }
 
 async function startPrimary(): Promise<void> {
   if (verifying) {
     try {
+      // The launcher always supplies an isolated profile. Never probe the user's active workspace.
+      if (process.env.IDLEPROJECT_VERIFY_RESULT === '1' && (portable || process.env.IDLEPROJECT_VERIFY_PROFILE)) {
+        registerIpc()
+        createWindow(false)
+        if (!mainWindow) throw new Error('Verification shell unavailable')
+        await verifyCoreSecurity(mainWindow, preloadPath)
+      }
       const code = await verifyIsolation()
       if (process.env.IDLEPROJECT_VERIFY_RESULT === '1') {
         await writeFile(join(app.getPath('userData'), 'isolation-result.json'), JSON.stringify({ ok: code === 0, portable }))
@@ -423,6 +481,7 @@ if (!gotTheLock) {
   })
   app.on('before-quit', () => {
     stopSleepBlock()
+    if (verifying) return
     void flushAll()
     void saveSnapshot(snapshot)
   })

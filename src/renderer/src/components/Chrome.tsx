@@ -1,3 +1,4 @@
+import { isWebUrl } from '@shared/security'
 import type { ReactNode } from 'react'
 import {
   ArrowLeft,
@@ -191,7 +192,7 @@ export function Chrome() {
           onBlur={() => useAppStore.getState().setUrlFocused(false)}
           onChange={(event) => useAppStore.getState().setUrlDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && account) {
+            if (event.key === 'Enter' && account && isWebUrl(urlDraft, true)) {
               void window.idleproject.navigate({ kind: 'load', accountId: account.id, url: urlDraft })
             }
           }}

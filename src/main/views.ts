@@ -1,6 +1,8 @@
 import { BrowserWindow, WebContentsView, session, type WebContents } from 'electron'
 import iconPath from '../../assets/icon.png?asset'
 import { partitionForAccount } from '@shared/partition'
+import { isWebUrl } from '@shared/security'
+import { configureGameContents, configureSessionPolicy } from './securityPolicy'
 import type { Account, NavigationState, Rect, StageReport, WorkspaceSnapshot } from '@shared/types'
 import { attachAccountLoop } from './accountLoop'
 
@@ -48,22 +50,7 @@ function touch(accountId: string): void {
 }
 
 function attachSessionHandlers(account: Account, contents: WebContents): void {
-  contents.setWindowOpenHandler((details) => {
-    return {
-      action: 'allow',
-      overrideBrowserWindowOptions: {
-        parent: chromeWindow ?? undefined,
-        webPreferences: {
-          session: contents.session,
-          sandbox: true,
-          nodeIntegration: false,
-          contextIsolation: true,
-          backgroundThrottling: false
-        },
-        title: details.frameName || account.name
-      }
-    }
-  })
+  configureGameContents(contents, account.name, () => chromeWindow)
 
   contents.on('did-navigate', () => emitNav(account.id, contents))
   contents.on('did-navigate-in-page', () => emitNav(account.id, contents))
@@ -79,12 +66,17 @@ function attachSessionHandlers(account: Account, contents: WebContents): void {
 
 function createView(account: Account): LiveView {
   const ses = session.fromPartition(partitionForAccount(account.id), { cache: true })
+  configureSessionPolicy(ses, true)
   const view = new WebContentsView({
     webPreferences: {
       session: ses,
       sandbox: true,
       nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
       contextIsolation: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
       backgroundThrottling: false,
       spellcheck: false
     }
@@ -101,7 +93,7 @@ function createView(account: Account): LiveView {
     lastBounds: null
   }
   live.set(account.id, item)
-  view.webContents.loadURL(account.url).catch(() => undefined)
+  if (isWebUrl(account.url)) view.webContents.loadURL(account.url).catch(() => undefined)
   return item
 }
 
@@ -245,7 +237,7 @@ export function navigate(accountId: string, command: 'back' | 'forward' | 'reloa
     return
   }
   if (command === 'home' || command === 'load') {
-    if (url) {
+    if (url && isWebUrl(url)) {
       contents.loadURL(url).catch(() => undefined)
     }
   }
@@ -269,7 +261,11 @@ export function popOut(account: Account): void {
       session: item.view.webContents.session,
       sandbox: true,
       nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
       contextIsolation: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
       backgroundThrottling: false
     }
   })

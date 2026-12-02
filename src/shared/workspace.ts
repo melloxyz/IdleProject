@@ -25,7 +25,8 @@ import {
   type ShortcutCommand,
   type ShortcutMap
 } from './shortcuts'
-import { hostnameOf, isValidHttpUrl, normalizeUrl } from './urls'
+import { hostnameOf, normalizeUrl } from './urls'
+import { isSafeId, isWebUrl } from './security'
 
 export type WorkspaceAction =
   | { type: 'tab/create'; name: string; baseUrl: string; id?: string }
@@ -597,7 +598,7 @@ function asGameListTab(value: unknown): GameListTab | null {
   if (!isRecord(value) || typeof value.name !== 'string' || typeof value.baseUrl !== 'string') {
     return null
   }
-  if (!isValidHttpUrl(value.baseUrl)) {
+  if (!isWebUrl(value.baseUrl, true)) {
     return null
   }
   return { name: value.name, baseUrl: value.baseUrl }
@@ -610,18 +611,18 @@ function asTab(value: unknown): GameTab | null {
   const id = asString(value.id)
   const name = asString(value.name)
   const baseUrl = asString(value.baseUrl)
-  if (!id || !name || !baseUrl) {
+  if (!isSafeId(id) || !name || !baseUrl || !isWebUrl(baseUrl, true)) {
     return null
   }
   const layout = LAYOUT_MODES.has(value.layout as LayoutMode) ? (value.layout as LayoutMode) : 'grid'
   const accountOrder = Array.isArray(value.accountOrder)
-    ? value.accountOrder.filter((item): item is string => typeof item === 'string')
+    ? value.accountOrder.filter(isSafeId)
     : []
-  const activeAccountId = asString(value.activeAccountId)
+  const activeAccountId = isSafeId(value.activeAccountId) ? value.activeAccountId : null
   return {
     id,
     name,
-    baseUrl,
+    baseUrl: normalizeUrl(baseUrl),
     layout,
     accountOrder,
     activeAccountId,
@@ -652,7 +653,7 @@ function asAccount(value: unknown): Account | null {
   const name = asString(value.name)
   const color = asString(value.color)
   const url = asString(value.url)
-  if (!id || !tabId || !name || !color || !url) {
+  if (!isSafeId(id) || !isSafeId(tabId) || !name || !color || !url || !isWebUrl(url, true)) {
     return null
   }
   const zoom = asFinite(value.zoomFactor)
@@ -661,8 +662,8 @@ function asAccount(value: unknown): Account | null {
     tabId,
     name,
     color,
-    url,
-    homeUrl: asString(value.homeUrl) ?? url,
+    url: normalizeUrl(url),
+    homeUrl: isWebUrl(value.homeUrl, true) ? normalizeUrl(value.homeUrl) : normalizeUrl(url),
     status: value.status === 'running' ? 'running' : 'closed',
     muted: value.muted === true,
     zoomFactor: zoom === null ? 1 : zoom,

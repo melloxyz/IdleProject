@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, Input, Label, TextField } from '@heroui/react'
 import { t } from '@shared/i18n'
-import { isValidHttpUrl } from '@shared/urls'
+import { isWebUrl } from '@shared/security'
 import { tabById } from '@shared/workspace'
 import { dispatch, runDialogCommand, useAppStore } from '../store'
 import { SettingsModal } from './Settings'
@@ -138,7 +138,7 @@ function TabModal({ onClose }: { onClose: () => void }) {
   const locale = useAppStore((state) => state.snapshot.locale)
   const [name, setName] = useState('')
   const [url, setUrl] = useState('https://gengar.com.br/')
-  const valid = isValidHttpUrl(url)
+  const valid = isWebUrl(url, true)
   return (
     <ShellModal
       title={t(locale, 'createTabTitle')}
