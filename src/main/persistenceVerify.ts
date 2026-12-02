@@ -18,13 +18,21 @@ export async function verifyPersistence(): Promise<void> {
     console.log('Verified empty legacy profile recovery')
     const first = emptySnapshot()
     const next = { ...first, theme: 'light' as const }
-    if (await workspaceCrypto.available()) {
+    // The legacy and asynchronous providers have separate availability contracts.
+    // Headless Linux can support the new provider without a legacy OS keyring.
+    const asyncAvailable = await workspaceCrypto.available()
+    const legacyAvailable = typeof safeStorage.isEncryptionAvailable === 'function' &&
+      typeof safeStorage.encryptString === 'function' && safeStorage.isEncryptionAvailable()
+    if (asyncAvailable && legacyAvailable) {
       // A synthetic legacy fixture verifies the documented compatibility path.
       // The deprecated synchronous method is used only here, never for production saves.
       await writeFile(join(dir, 'workspace.enc'), safeStorage.encryptString(JSON.stringify(first)))
       const legacy = new WorkspaceStore(dir, workspaceCrypto)
       if ((await legacy.load()).source !== 'legacy-encrypted') throw new Error('Legacy migration failed')
       await legacy.save(first)
+      console.log('Verified legacy synchronous encryption migration')
+    } else {
+      console.log('Legacy encryption migration fixture unavailable (async=' + asyncAvailable + ', sync=' + legacyAvailable + '); current store and backup tests still required')
     }
     const store = new WorkspaceStore(dir, workspaceCrypto)
     await store.load()
@@ -37,7 +45,7 @@ export async function verifyPersistence(): Promise<void> {
     const loaded = await recovered.load()
     if (loaded.source !== 'backup' || loaded.snapshot.theme !== 'dark') throw new Error('Backup recovery failed')
     await recovered.save(loaded.snapshot)
-    console.log('Verified real persistence: async safeStorage, legacy compatibility (when available), atomic saves and reload, backup recovery')
+    console.log('Verified real persistence: current provider, atomic saves and reload, backup recovery')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

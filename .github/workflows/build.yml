@@ -48,6 +48,15 @@ jobs:
         run: |
           node scripts/verify-isolation.mjs dist/win-unpacked/IdleProject.exe
           node scripts/verify-isolation.mjs "$(find dist -maxdepth 1 -name '*-portable-x64.exe' -print -quit)" --portable
+      - name: Configure packaged Electron sandbox on Linux runner
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          helper="dist/linux-unpacked/chrome-sandbox"
+          test -f "$helper"
+          sudo chown root:root "$helper"
+          sudo chmod 4755 "$helper"
+          test "$(stat -c '%u:%g:%a' "$helper")" = "0:0:4755"
       - name: Linux packaged application smoke
         if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/verify-isolation.mjs dist/linux-unpacked/idleproject
