@@ -15,10 +15,10 @@ describe('Linux release asset contract', () => {
     try {
       writeFileSync(join(cwd, 'package.json'), JSON.stringify({ version }))
       mkdirSync(join(cwd, 'dist'))
-      const payload = Buffer.alloc(1_000_000)
+      const payload = Buffer.alloc(1_000_000, 0x5a)
       writeFileSync(join(cwd, 'dist', linux), payload)
       execFileSync(process.execPath, [script, 'collect', 'linux-x64'], { cwd, stdio: 'pipe' })
-      expect(readFileSync(join(cwd, 'release-assets', linux))).toEqual(payload)
+      expect(readFileSync(join(cwd, 'release-assets', linux)).equals(payload)).toBe(true)
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }
