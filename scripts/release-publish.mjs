@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { releaseChannel } from './release-policy.mjs'
 import { parseChecksumManifest, verifyAttestation } from './release-trust.mjs'
-import { executePublication, verifyRun, verifyJobs } from './release-gate.mjs'
+import { confirmCreatedDraft, executePublication, verifyRun, verifyJobs } from './release-gate.mjs'
 
 const [mode, repo, sha, tag] = process.argv.slice(2)
 if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo ?? '') || !/^[a-f0-9]{40}$/.test(sha ?? '')) throw new Error('Expected repository and exact commit SHA')
@@ -69,17 +69,19 @@ if (mode === 'checks') {
     findRelease,
     listAssets: id => pages(base + '/releases/' + id + '/assets?per_page=100'),
     createDraft: () => {
-      const args = ['release', 'create', tag, '--repo', repo, '--draft', '--verify-tag', '--notes-file', 'release-assets/release-notes.txt', '--title', tag]
-      if (prerelease) args.push('--prerelease')
-      gh(...args)
-      return findRelease()
+      verifyTag()
+      const created = api('-X', 'POST', base + '/releases', '-f', 'tag_name=' + tag, '-f', 'target_commitish=' + sha,
+        '-f', 'name=' + tag, '-F', 'body=@release-assets/release-notes.txt', '-F', 'draft=true',
+        '-F', 'prerelease=' + prerelease, '-f', 'make_latest=false')
+      return confirmCreatedDraft(created, tag, prerelease, findRelease,
+        () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000))
     },
     upload: (id, name) => {
       const current = findRelease()
       if (current?.id !== id || !current.draft) throw new Error('Draft changed before upload')
       gh('release', 'upload', tag, join('release-assets', name), '--repo', repo)
     },
-    publish: id => api('-X', 'PATCH', base + '/releases/' + id, '-F', 'draft=false')
+    publish: id => api('-X', 'PATCH', base + '/releases/' + id, '-F', 'draft=false', '-f', 'make_latest=' + (prerelease ? 'false' : 'legacy'))
   }
   console.log(executePublication(adapter, files, tag, prerelease))
 } else throw new Error('Expected checks or publish')

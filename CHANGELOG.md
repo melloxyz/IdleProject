@@ -4,6 +4,12 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-03
+
+### Fixed
+- Confirm the exact new release draft with bounded retries before uploading verified artifacts.
+- Publish ordinary development versions on the normal GitHub release channel.
+
 ## [0.1.2-beta.1] - 2026-12-03
 
 ### Changed

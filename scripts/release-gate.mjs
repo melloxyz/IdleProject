@@ -4,6 +4,21 @@ export function verifyRun(name, sha, runs) {
     throw new Error('Required main push check not successful: ' + name)
   }
 }
+export function confirmCreatedDraft(created, tag, prerelease, find, wait) {
+  const matches = value => value && Number.isSafeInteger(value.id) && value.id > 0 &&
+    value.tag_name === tag && value.draft === true && value.prerelease === prerelease
+  if (!matches(created)) throw new Error('Unexpected draft creation response')
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const current = find()
+    if (current) {
+      if (!matches(current) || current.id !== created.id) throw new Error('Draft changed after creation')
+      return current
+    }
+    if (attempt < 5) wait()
+  }
+  throw new Error('Draft not visible after bounded confirmation; rerun publication')
+}
+
 export function publicationPlan(release, assets, files, tag, prerelease) {
   const expected = new Map(files.map(file => [file.name, file]))
   if (!release) {
