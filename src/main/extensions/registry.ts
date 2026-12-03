@@ -61,6 +61,8 @@ function encodeRegistry(entries: readonly Installed[]): Buffer {
 // Persisted consent is configuration intent, NEVER a runtime capability grant.
 export class ExtensionRegistry {
   private tail: Promise<void> = Promise.resolve()
+  private revision = 1
+  private pendingChanges = 0
   private constructor(private readonly path: string, private readonly version: string,
     private readonly resolveAccountOrigin: AccountOrigin, private entries: Installed[]) {}
 
@@ -83,11 +85,14 @@ export class ExtensionRegistry {
     return this.entries.map(e => e === entry ? { pkg: e.pkg, consents } : e)
   }
   private change(build: () => Installed[] | Promise<Installed[]>): Promise<void> {
+    // Invalidate active leases synchronously, including while the write is pending.
+    this.revision++
+    this.pendingChanges++
     const task = this.tail.then(async () => {
       const next = await build()
       await atomicWrite(this.path, encodeRegistry(next))
       this.entries = next
-    })
+    }).finally(() => { this.pendingChanges-- })
     this.tail = task.catch(() => undefined)
     return task
   }
@@ -133,6 +138,13 @@ export class ExtensionRegistry {
     if (!e || !extensionCompatible(e.pkg.manifest, this.version)) return null
     const c = e.consents.find(c => c.accountId === accountId)
     return c && this.resolveAccountOrigin(accountId) === c.origin ? structuredClone(c) : null
+  }
+  // A main-only authority snapshot, never an authorization by itself.
+  authority(id: string, accountId: string) {
+    if (this.pendingChanges) return null
+    const e = this.find(id), consent = this.consent(id, accountId)
+    return e && consent ? Object.freeze({ digest: e.pkg.digest, origin: consent.origin,
+      revision: this.revision, permissions: Object.freeze(consent.permissions) }) : null
   }
   disable(id: string, accountId: string): Promise<void> {
     return this.change(() => {
