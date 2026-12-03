@@ -6,8 +6,11 @@ describe('update action contract', () => {
   it.each(['idle', 'current'] as const)('allows check from %s', phase => {
     expect(updateActions({ phase })).toEqual(['check'])
   })
-  it.each<UpdateStatus>([{ phase: 'disabled', reason: 'manual-package' }, { phase: 'checking' }, { phase: 'downloading', ...details, percent: 30 }, { phase: 'installing', ...details }])('blocks actions during disabled/busy phase $phase', status => {
+  it.each<UpdateStatus>([{ phase: 'disabled', reason: 'manual-package' }, { phase: 'checking' }, { phase: 'cancelling', ...details }, { phase: 'installing', ...details }])('blocks actions during disabled/busy phase $phase', status => {
     expect(updateActions(status)).toEqual([])
+  })
+  it('allows only cancellation during download', () => {
+    expect(updateActions({ phase: 'downloading', ...details, percent: 30 })).toEqual(['cancel'])
   })
   it('allows only download or defer before bytes are ready', () => {
     expect(updateActions({ phase: 'available', ...details })).toEqual(['download', 'later'])

@@ -10,6 +10,7 @@ All notable project changes are recorded here. Versioning follows semantic versi
 - Added platform and channel metadata, release notes and NSIS blockmap validation.
 - Added user-controlled Windows updater flow and an Updates settings tab; production activation remains gated.
 - Require verified GitHub build provenance before release publication and provide safe manual artifact verification and Portable staging.
+- Add explicit download cancellation and isolated Windows upgrade verification.
 
 ## [0.1.0] - 2026-12-02
 

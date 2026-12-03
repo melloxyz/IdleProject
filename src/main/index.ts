@@ -17,6 +17,7 @@ import { normalizeUrl } from '@shared/urls'
 import { accountIdsToWipe, applyAction, emptySnapshot, exportGameList, exportMetadata, gameListImportActions, type WorkspaceAction } from '@shared/workspace'
 import { attachAccountLoop, bindAccountLoop } from './accountLoop'
 import { verifyIsolation } from './isolationVerify'
+import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
 import { verifyCoreSecurity } from './securityVerify'
 import { verifyUi } from './uiVerify'
 import { verifyPerformance } from './performanceVerify'
@@ -65,6 +66,10 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 app.setName('IdleProject')
 
 const verifying = process.argv.includes('--verify-isolation')
+const upgradeArgs = process.argv.filter(arg => arg.startsWith('--verify-upgrade-'))
+const upgradePhase: UpgradePhase | undefined = upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-seed' ? 'seed' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-check' ? 'check' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-rollback' ? 'rollback' : undefined
+if (upgradeArgs.length && (!verifying || !upgradePhase || process.env.IDLEPROJECT_VERIFY_RESULT !== '1')) throw new Error('Invalid isolated upgrade invocation')
+let upgradeFixture: ReturnType<typeof guardUpgradeProfile> | undefined
 if (verifying && (process.env.IDLEPROJECT_VERIFY_RESULT !== '1' ||
     (!process.env.PORTABLE_EXECUTABLE_DIR && !process.env.IDLEPROJECT_VERIFY_PROFILE))) {
   console.error('Verification requires an isolated test profile; use pnpm verify:isolation')
@@ -76,6 +81,7 @@ try {
   const portablePath = portableDataPath(process.platform, process.env.PORTABLE_EXECUTABLE_DIR)
   portable = portablePath !== null
   const profile = portablePath ?? (verifying ? process.env.IDLEPROJECT_VERIFY_PROFILE : undefined)
+  if (upgradePhase) upgradeFixture = guardUpgradeProfile(profile, portable, upgradePhase)
   if (profile) {
     mkdirSync(profile, { recursive: true })
     app.setPath('userData', profile)
@@ -599,6 +605,12 @@ async function startPrimary(): Promise<void> {
   recordDiagnostic('startup')
   if (verifying) {
     try {
+      if (upgradePhase && upgradeFixture) {
+        snapshot = await verifyUpgrade(upgradePhase, upgradeFixture)
+        workspaceReady = true
+        beginQuit()
+        return
+      }
       await verifyPersistence()
       const loaded = await loadSnapshot()
       snapshot = loaded.snapshot

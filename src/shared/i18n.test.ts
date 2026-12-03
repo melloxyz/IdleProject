@@ -26,7 +26,7 @@ const shared = new Set<MessageKey>([
   'localeZhHans'
 ])
 
-const frozenEn: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans' | 'updates' | 'updateCheck' | 'updateDownload' | 'updateInstall' | 'updateRetry' | 'updateChecking' | 'updateCurrent' | 'updateAvailable' | 'updateDownloaded' | 'updateDeferred' | 'updateInstalling' | 'updateDevelopment' | 'updateManualPackage' | 'updateNotConfigured' | 'updateIdle' | 'updateCheckError' | 'updateDownloadError' | 'updateInstallError' | 'updateInstalledVersion' | 'updateNotes' | 'updateConsent'>, string> = {
+const frozenEn: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans' | 'updates' | 'updateCheck' | 'updateDownload' | 'updateInstall' | 'updateRetry' | 'updateCancelling' | 'updateChecking' | 'updateCurrent' | 'updateAvailable' | 'updateDownloaded' | 'updateDeferred' | 'updateInstalling' | 'updateDevelopment' | 'updateManualPackage' | 'updateNotConfigured' | 'updateIdle' | 'updateCheckError' | 'updateDownloadError' | 'updateInstallError' | 'updateInstalledVersion' | 'updateNotes' | 'updateConsent'>, string> = {
   appName: 'IdleProject',
   newTab: 'New tab',
   closeTab: 'Close tab',
@@ -151,7 +151,7 @@ const frozenEn: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans' | 'update
   updateLater: 'Later'
 }
 
-const frozenPt: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans' | 'updates' | 'updateCheck' | 'updateDownload' | 'updateInstall' | 'updateRetry' | 'updateChecking' | 'updateCurrent' | 'updateAvailable' | 'updateDownloaded' | 'updateDeferred' | 'updateInstalling' | 'updateDevelopment' | 'updateManualPackage' | 'updateNotConfigured' | 'updateIdle' | 'updateCheckError' | 'updateDownloadError' | 'updateInstallError' | 'updateInstalledVersion' | 'updateNotes' | 'updateConsent'>, string> = {
+const frozenPt: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans' | 'updates' | 'updateCheck' | 'updateDownload' | 'updateInstall' | 'updateRetry' | 'updateCancelling' | 'updateChecking' | 'updateCurrent' | 'updateAvailable' | 'updateDownloaded' | 'updateDeferred' | 'updateInstalling' | 'updateDevelopment' | 'updateManualPackage' | 'updateNotConfigured' | 'updateIdle' | 'updateCheckError' | 'updateDownloadError' | 'updateInstallError' | 'updateInstalledVersion' | 'updateNotes' | 'updateConsent'>, string> = {
   appName: 'IdleProject',
   newTab: 'Nova aba',
   closeTab: 'Fechar aba',
