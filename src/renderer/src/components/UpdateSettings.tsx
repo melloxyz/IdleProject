@@ -5,7 +5,7 @@ import { useAppStore } from '../store'
 
 const labels: Record<UpdateCommand, MessageKey> = {
   check: 'updateCheck', download: 'updateDownload', apply: 'updateInstall',
-  later: 'updateLater', retry: 'updateRetry'
+  later: 'updateLater', retry: 'updateRetry', cancel: 'cancel'
 }
 export function updateLabel(status: UpdateStatus): MessageKey {
   switch (status.phase) {
@@ -15,6 +15,7 @@ export function updateLabel(status: UpdateStatus): MessageKey {
     case 'current': return 'updateCurrent'
     case 'available': return 'updateAvailable'
     case 'downloading': return 'updateGetting'
+    case 'cancelling': return 'updateCancelling'
     case 'ready': return 'updateDownloaded'
     case 'later': return 'updateDeferred'
     case 'installing': return 'updateInstalling'

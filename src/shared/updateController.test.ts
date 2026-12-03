@@ -30,6 +30,44 @@ describe('updater authorization', () => {
     expect(vi.mocked(transport.prepare).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(transport.install).mock.invocationCallOrder[0])
     expect(controller.status.phase).toBe('installing')
   })
+  it('cancels an active download, rejects late success and permits a new explicit download', async () => {
+    let finish!: () => void
+    let signal!: AbortSignal
+    const download = vi.fn<UpdateTransport['download']>().mockImplementationOnce((_c, progress, abort) => {
+      signal = abort
+      progress(15)
+      return new Promise<void>(resolve => { finish = resolve })
+    }).mockResolvedValueOnce(undefined)
+    const { controller, transport } = fixture({ download })
+    await controller.command('check')
+    const pending = controller.command('download')
+    expect(controller.status.phase).toBe('downloading')
+    await controller.command('cancel')
+    expect(signal.aborted).toBe(true)
+    expect(controller.status.phase).toBe('cancelling')
+    await controller.command('download')
+    await controller.command('apply')
+    expect(download).toHaveBeenCalledTimes(1)
+    finish()
+    await pending
+    expect(controller.status.phase).toBe('available')
+    expect(transport.install).not.toHaveBeenCalled()
+    await controller.command('download')
+    expect(controller.status.phase).toBe('ready')
+    expect(download).toHaveBeenCalledTimes(2)
+  })
+  it('treats an aborted rejection as cancellation, not a download error', async () => {
+    const { controller, transport } = fixture({ download: vi.fn((_c, _p, signal) => new Promise<void>((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true })
+    })) })
+    await controller.command('check')
+    const pending = controller.command('download')
+    await controller.command('cancel')
+    await pending
+    expect(controller.status.phase).toBe('available')
+    expect(transport.install).not.toHaveBeenCalled()
+  })
+
   it('blocks duplicate operations and ignores checks while downloaded', async () => {
     let resolve!: (c: UpdateCandidate) => void
     const { controller, transport } = fixture({ check: vi.fn(() => new Promise<UpdateCandidate>(r => { resolve = r })) })
@@ -79,7 +117,7 @@ describe('updater authorization', () => {
     const base = { isPackaged: true, platform: 'win32', arch: 'x64', portable: false, verifying: false, configured: true }
     expect(updaterDisabledReason(base)).toBeNull()
     for (const override of [{ portable: true }, { platform: 'linux' }, { arch: 'arm64' }, { isPackaged: false }, { verifying: true }, { configured: false }]) expect(updaterDisabledReason({ ...base, ...override })).not.toBeNull()
-    for (const command of ['check', 'download', 'apply', 'later', 'retry']) expect(validateCommand('update', command)).toBe(true)
+    for (const command of ['check', 'download', 'apply', 'later', 'retry', 'cancel']) expect(validateCommand('update', command)).toBe(true)
     expect(validateCommand('update', { url: 'https://example.com' })).toBe(false)
   })
 })
