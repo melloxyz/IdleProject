@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-03
+
+### Added
+- Add the internal hybrid Games Hub catalog engine with offline fallback, validated remote refresh, bounded image caching and restricted shell IPC. The Hub interface and game listings remain disabled.
+
 ## [0.1.3] - 2026-12-03
 
 ### Added
