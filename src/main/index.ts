@@ -466,7 +466,7 @@ function registerIpc(): void {
     if (!plan) rejectPayload()
     // One synchronous commit; the first URL is consumed by the newly created native view only.
     // Canonical URLs remain in the persisted workspace and all subsequent starts.
-    return commitAll(plan.actions,new Map([[plan.accountId,plan.initialUrl]]))
+    return commitAll(plan.actions,plan.accountId===null?undefined:new Map([[plan.accountId,plan.initialUrl]]))
   },1)
   trustedHandle('idleproject:getState', () => snapshot)
   trustedHandle('idleproject:openDiagnostics', () => openDiagnostics())
