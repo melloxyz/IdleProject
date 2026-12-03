@@ -46,6 +46,8 @@ jobs:
       - run: pnpm check:private
       - run: pnpm lint
       - run: pnpm test
+        env:
+          CATALOG_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
       - run: pnpm typecheck
       - run: pnpm build
       - name: Configure Electron sandbox on Linux runner

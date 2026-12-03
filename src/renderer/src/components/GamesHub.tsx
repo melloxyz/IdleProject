@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react'
 import { Button } from '@heroui/react'
-import { Gamepad2, Search, Plus, RefreshCw, ArrowLeft, X, Globe, Star, Library, Handshake, HeartHandshake, Play, Info, Leaf, Swords, Castle, Compass, Sprout, Timer } from 'lucide-react'
+import { Gamepad2, Search, Plus, RefreshCw, ArrowLeft, X, Globe, Star, Library, Handshake, HeartHandshake, Play, Info, Leaf, Swords, Castle, Compass, Sprout, Timer, ArrowUpRight } from 'lucide-react'
+import { COMMUNITY_LINKS } from '@shared/catalog/community'
 import { coverTheme } from '@shared/catalog/coverTheme'
 import { ArtworkQueue } from '@shared/catalog/artworkQueue'
 import { catalogSections, hubCategoryKeys, hubText, categoryLabel } from '@shared/catalog/hubView'
@@ -226,9 +227,32 @@ export function GamesHub() {
               <p className="text-xs text-muted">{h('manualHint')}</p><Button size="sm" variant="secondary" onPress={manual}><Plus className="size-4" />{h('manual')}</Button>
             </div>}
         </section>
+        <CommunityPanel locale={locale}/>
       </>}
     </div>
   </div>
+}
+
+function CommunityPanel({locale}:{locale:Locale}) {
+  const h=(key:Parameters<typeof hubText>[1])=>hubText(locale,key)
+  const [feedback,setFeedback]=useState('')
+  const copy=async(url:string)=>{
+    try{await navigator.clipboard.writeText(url);setFeedback(h('communityCopied'))}
+    catch{setFeedback(h('communityCopyFailed'))}
+  }
+  return <section data-community-panel className="rounded-xl border border-hairline bg-canvas-soft p-4 space-y-3">
+    <h2 className="flex items-center gap-2 text-sm font-semibold"><Handshake className="size-4" aria-hidden="true"/>{h('communityTitle')}</h2>
+    <p className="text-xs leading-relaxed text-muted">{h('communityInfo')}</p>
+    <p className="text-xs leading-relaxed text-muted">{h('communityPublic')}</p>
+    <div className="flex flex-wrap gap-2">
+      <a data-community-link="suggest" href={COMMUNITY_LINKS.suggest} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg border border-hairline bg-canvas px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ink">{h('communitySuggest')}<ArrowUpRight className="size-4" aria-hidden="true"/></a>
+      <a data-community-link="partner" href={COMMUNITY_LINKS.partner} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg border border-hairline bg-canvas px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ink">{h('communityPartner')}<ArrowUpRight className="size-4" aria-hidden="true"/></a>
+    </div>
+    <details className="text-xs"><summary className="cursor-pointer text-muted">{h('communityLinks')}</summary>
+      {(['suggest','partner'] as const).map(kind=><div key={kind} className="mt-2 flex flex-wrap items-center gap-2"><span className="min-w-0 flex-1 break-all select-text text-muted">{COMMUNITY_LINKS[kind]}</span><Button size="sm" variant="ghost" onPress={()=>void copy(COMMUNITY_LINKS[kind])}>{h('communityCopy')}</Button></div>)}
+      <p role="status" aria-live="polite" className="mt-2 text-muted">{feedback}</p>
+    </details>
+  </section>
 }
 
 function GameCard({entry,locale,match,onOpen}:{entry:CatalogEntry;locale:Locale;match:ReturnType<typeof matchCatalogTabs>;onOpen:()=>void}) {
