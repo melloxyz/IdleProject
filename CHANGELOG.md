@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-03
+
+### Added
+- Add a main-only experimental read capability broker with account-generation leases and revocable registry authority; no public extension execution or game adapter.
+
 ## [0.4.3] - 2026-12-03
 
 ### Added
