@@ -25,6 +25,8 @@
     "dist:linux": "pnpm build && electron-builder --linux --publish never",
     "lint": "eslint src scripts *.ts *.mjs",
     "check:private": "node scripts/check-private.mjs",
+    "release:prepare": "node scripts/release-version.mjs prepare",
+    "release:check": "node scripts/release-version.mjs check",
     "verify:performance": "node scripts/verify-performance.mjs"
   },
   "dependencies": {

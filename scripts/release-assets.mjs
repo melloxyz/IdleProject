@@ -1,3 +1,4 @@
+import { releaseChannel } from './release-policy.mjs'
 import { readFileSync, readdirSync, mkdirSync, copyFileSync, statSync, writeFileSync, createReadStream } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -9,12 +10,6 @@ const platforms = {
   'mac-x64': [prefix + '-mac-x64.dmg'],
   'mac-arm64': [prefix + '-mac-arm64.dmg'],
   'linux-x64': [prefix + '-linux-x86_64.AppImage']
-}
-// Release version policy: no build metadata in distributed filenames or tags.
-function releaseChannel(value) {
-  const parsed = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/.exec(value ?? '')
-  if (!parsed || parsed[4]?.split('.').some(id => /^0\d+$/.test(id))) throw new Error('Invalid release version')
-  return parsed[1] === '0' || parsed[4] ? 'prerelease' : 'stable'
 }
 releaseChannel(version)
 const [mode, arg] = process.argv.slice(2)
