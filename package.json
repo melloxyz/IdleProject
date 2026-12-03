@@ -1,7 +1,7 @@
 {
   "name": "idleproject",
   "productName": "IdleProject",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Independent desktop workspace for multiple idle-game sessions",
   "private": true,
   "type": "module",
