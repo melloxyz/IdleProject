@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Trilhos</title>
+  <desc id="desc">Três sessões paralelas alinhadas a uma borda.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M6 6H26L23 10H6Z M6 14H22L19 18H6Z M6 22H18L15 26H6Z"/>
+</svg>
