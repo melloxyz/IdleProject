@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-03
+
+### Added
+- Add the internal Games Hub catalog foundation with versioned validation, safe URL and referral metadata, and deterministic search and matching. The Hub interface and game listings are not enabled yet.
+
 ## [0.1.2] - 2026-12-03
 
 ### Fixed
