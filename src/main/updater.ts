@@ -1,18 +1,20 @@
-import { app, autoUpdater as electronAutoUpdater } from 'electron'
+import { app, shell, autoUpdater as electronAutoUpdater } from 'electron'
 import electronUpdater from 'electron-updater'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { allowClose } from './appSession'
 import { UpdateController } from '@shared/updateController'
-import { updaterDisabledReason, validateNativeManifest, type UpdateCandidate } from '@shared/updatePolicy'
+import { ManualUpdateController } from '@shared/manualUpdateController'
+import { manualArtifact, updaterDisabledReason, validateNativeManifest, type UpdateCandidate } from '@shared/updatePolicy'
 import type { UpdateCommand, UpdateStatus } from '@shared/updateStatus'
-import { discoverUpdate, verifyDownloadedInstaller } from './updateFeed'
+import { discoverManualUpdate, discoverUpdate, verifyDownloadedInstaller } from './updateFeed'
 import { recordDiagnostic } from './diagnostics'
 
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000
-// R5 must explicitly approve a production trust policy before network activation.
+// Native installation requires separately approved publisher trust; read-only discovery is independent.
 const productionTrustApproved: boolean = false
 let controller: UpdateController | null = null
+let manual: ManualUpdateController | null = null
 let status: UpdateStatus = { phase: 'disabled', reason: 'development' }
 let started = false
 let interval: ReturnType<typeof setInterval> | undefined
@@ -51,7 +53,24 @@ export function startUpdater(options: {
     if (next.phase === 'error') recordDiagnostic('update-failed')
   }
   const reason = updaterDisabledReason({ ...options, configured: hasApprovedConfig() })
-  if (reason) { publish({ phase: 'disabled', reason }); return }
+  if (reason) {
+    const target = manualArtifact(options)
+    if (reason === 'development' || !target) { publish({ phase: 'disabled', reason }); return }
+    const service = new ManualUpdateController(
+      () => discoverManualUpdate(app.getVersion(), target),
+      url => shell.openExternal(url),
+      publish
+    )
+    manual = service
+    publish(service.status)
+    void service.command('check')
+    interval = setInterval(() => {
+      if (['idle', 'current', 'manual-available', 'error'].includes(service.status.phase)) void service.command('check')
+    }, CHECK_INTERVAL)
+    interval.unref()
+    app.once('will-quit', () => { if (interval) clearInterval(interval) })
+    return
+  }
 
   const updater = electronUpdater.autoUpdater
   updater.autoDownload = false
@@ -143,5 +162,6 @@ export function startUpdater(options: {
 }
 
 export async function handleUpdateCommand(command: UpdateCommand): Promise<void> {
-  await controller?.command(command)
+  if (manual) await manual.command(command)
+  else await controller?.command(command)
 }

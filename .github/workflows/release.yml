@@ -2,6 +2,7 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -9,6 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   validate:
+    if: github.repository == 'melloxyz/IdleProject' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

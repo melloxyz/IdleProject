@@ -96,3 +96,32 @@ export function updaterDisabledReason(options: { isPackaged: boolean; platform: 
   if (options.portable || options.platform !== 'win32' || options.arch !== 'x64') return 'manual-package'
   return options.configured ? null : 'not-configured'
 }
+
+
+// Manual discovery is independent of native publisher-signature approval.
+export type ManualTarget = { platform: 'win-x64' | 'mac-x64' | 'mac-arm64' | 'linux-x64'; suffix: string }
+export type ManualUpdateCandidate = { version: string; notes: string; artifact: string; url: string }
+export function manualArtifact(options: { platform: string; arch: string; portable: boolean }): ManualTarget | null {
+  if (options.platform === 'win32' && options.arch === 'x64') return { platform: 'win-x64', suffix: options.portable ? '-portable-x64.exe' : '-setup-x64.exe' }
+  if (options.portable) return null
+  if (options.platform === 'darwin' && (options.arch === 'x64' || options.arch === 'arm64')) return { platform: options.arch === 'x64' ? 'mac-x64' : 'mac-arm64', suffix: '-mac-' + options.arch + '.dmg' }
+  if (options.platform === 'linux' && options.arch === 'x64') return { platform: 'linux-x64', suffix: '-linux-x86_64.AppImage' }
+  return null
+}
+export function readManualCandidate(release: SelectedRelease, metadata: unknown, notes: string, target: ManualTarget): ManualUpdateCandidate {
+  const doc = record(metadata)
+  const artifact = 'IdleProject-' + release.version + target.suffix
+  if (!doc || doc.schemaVersion !== 1 || doc.version !== release.version || doc.channel !== release.channel ||
+      doc.platform !== target.platform || doc.notes !== 'release-notes.json') throw new Error('Invalid manual platform manifest')
+  if (target.platform === 'win-x64') {
+    readUpdateCandidate(release, metadata, notes)
+  } else {
+    if (doc.updateMode !== 'manual' || !Array.isArray(doc.assets) || doc.assets.length !== 1) throw new Error('Invalid manual package inventory')
+    const item = record(doc.assets[0])
+    const remote = releaseAsset(release, artifact)
+    if (!item || item.name !== artifact || item.role !== 'manual-package' || item.size !== remote.size ||
+        item.sha256 !== remote.sha256 || typeof item.sha512 !== 'string' || !/^[A-Za-z0-9+/]{86}==$/.test(item.sha512)) throw new Error('Invalid manual package digest')
+  }
+  if (releaseAsset(release, artifact).size < 1_000_000) throw new Error('Invalid package size')
+  return { version: release.version, notes: safeNotes(notes), artifact, url: 'https://github.com/' + RELEASE_REPOSITORY + '/releases/tag/' + release.tag }
+}
