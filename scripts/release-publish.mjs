@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync, createReadStream } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { releaseChannel } from './release-policy.mjs'
+import { parseChecksumManifest, verifyAttestation } from './release-trust.mjs'
 import { executePublication, verifyRun, verifyJobs } from './release-gate.mjs'
 
 const [mode, repo, sha, tag] = process.argv.slice(2)
@@ -41,12 +42,8 @@ if (mode === 'checks') {
     for (let i = 0; ref.type === 'tag' && i < 5; i++) ref = api(base + '/git/tags/' + ref.sha).object
     if (ref.type !== 'commit' || ref.sha !== sha) throw new Error('Remote tag no longer targets the validated commit')
   }
-  const expected = new Map()
-  for (const line of readFileSync('release-assets/SHA256SUMS.txt', 'utf8').trim().split(/\r?\n/)) {
-    const match = /^([a-f0-9]{64}) {2}([A-Za-z0-9._-]+)$/.exec(line)
-    if (!match || expected.has(match[2]) || match[2] === 'SHA256SUMS.txt') throw new Error('Malformed checksum manifest')
-    expected.set(match[2], match[1])
-  }
+  if (repo !== 'melloxyz/IdleProject') throw new Error('Unexpected release repository')
+  const expected = parseChecksumManifest(readFileSync('release-assets/SHA256SUMS.txt'))
   const names = readdirSync('release-assets').sort()
   if (JSON.stringify(names) !== JSON.stringify([...expected.keys(), 'SHA256SUMS.txt'].sort())) throw new Error('Checksum inventory mismatch')
   const files = []
@@ -60,6 +57,8 @@ if (mode === 'checks') {
     if (expected.has(name) && expected.get(name) !== digest) throw new Error('Local checksum mismatch: ' + name)
     files.push({ name, size: stat.size, digest: 'sha256:' + digest })
   }
+  // Do not create or mutate any draft without verified provenance for the exact inventory.
+  verifyAttestation('release-assets/SHA256SUMS.txt', { tag, sha })
   const findRelease = () => {
     const matches = pages(base + '/releases?per_page=100').filter(release => release.tag_name === tag)
     if (matches.length > 1) throw new Error('Multiple releases for tag')
