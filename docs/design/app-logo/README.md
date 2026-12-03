@@ -1,5 +1,18 @@
 # Exploração de símbolo do IdleProject
 
+## Conceitos a partir do produto
+
+![Aba de jogo, Sessões isoladas e Painel de sessões](produto.png)
+
+- **Aba de jogo** reúne três contas sob a mesma aba. É a leitura mais fiel à relação jogo–contas do IdleProject, mas a aba pode lembrar uma pasta.
+- **Sessões isoladas** usa dois contornos independentes para representar perfis persistentes. A silhueta é mais marcante, mas o agrupamento por jogo fica implícito.
+- **Painel de sessões** dispõe uma sessão maior ao lado de duas menores, como numa visão em colunas. A composição remete ao uso diário, mas pode lembrar um seletor de layout.
+
+**Recomendação: Aba de jogo.** A aba e os três módulos permanecem separados a 16 px, e a composição mostra como o produto organiza as contas.
+
+A [prancha comparativa](produto.html) contém 18 amostras renderizadas a 1× no Chromium e inspecionadas nos dois fundos.
+
+
 ## Partições em escala reduzida
 
 ![Partições refinado e otimizado em fundos claro e escuro](particoes-escala.png)

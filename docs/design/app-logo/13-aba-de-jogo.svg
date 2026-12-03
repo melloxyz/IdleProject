@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Aba de jogo</title>
+  <desc id="desc">Uma aba de jogo organiza três sessões persistentes.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M2 6H12L16 10H30V14H2Z M2 18H10V26H2Z M12 18H20V26H12Z M22 18H30V26H22Z"/>
+</svg>

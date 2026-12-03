@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Sessões isoladas</title>
+  <desc id="desc">Dois perfis ocupam contornos separados, com orientações opostas.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M2 4H14V24L10 28H2Z M6 8V24H8L10 22V8Z M18 8L22 4H30V28H18Z M22 10V24H26V8H24Z"/>
+</svg>

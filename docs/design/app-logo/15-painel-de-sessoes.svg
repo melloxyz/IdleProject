@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Painel de sessões</title>
+  <desc id="desc">Uma sessão em destaque e duas compactas ocupam o painel.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M2 4H15V28H2Z M6 8V24H11V8Z M19 4H30V14H19Z M22 7V11H27V7Z M19 18H30V28H19Z M22 21V25H27V21Z"/>
+</svg>
