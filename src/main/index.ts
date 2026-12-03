@@ -25,6 +25,7 @@ import { accountIdsToWipe, applyAction, emptySnapshot, exportGameList, exportMet
 import { attachAccountLoop, bindAccountLoop } from './accountLoop'
 import { verifyIsolation } from './isolationVerify'
 import { verifyExtensionRegistry } from './extensions/registryVerify'
+import { verifyExtensionIsolation } from './extensions/isolationVerify'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
 import { guardCatalogRestart, verifyCatalogRestart, type CatalogRestartPhase } from './catalogRestartVerify'
 import { verifyCoreSecurity } from './securityVerify'
@@ -684,6 +685,7 @@ async function startPrimary(): Promise<void> {
         await verifyUi(mainWindow)
         await verifyCoreSecurity(mainWindow, preloadPath)
         await verifyExtensionRegistry(app.getVersion())
+        await verifyExtensionIsolation(mainWindow)
       }
       const code = await verifyIsolation()
       if (code === 0) {

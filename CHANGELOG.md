@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-03
+
+### Added
+- Add a verification-only native extension renderer isolation experiment; installed extensions remain declarative-only.
+
 ## [0.4.2] - 2026-12-03
 
 ### Added
