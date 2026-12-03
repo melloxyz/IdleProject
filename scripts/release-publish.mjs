@@ -1,0 +1,77 @@
+import { execFileSync } from 'node:child_process'
+import { readFileSync, readdirSync, statSync, createReadStream } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { join } from 'node:path'
+import { releaseChannel } from './release-policy.mjs'
+import { executePublication, verifyRun } from './release-gate.mjs'
+
+const [mode, repo, sha, tag] = process.argv.slice(2)
+if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo ?? '') || !/^[a-f0-9]{40}$/.test(sha ?? '')) throw new Error('Expected repository and exact commit SHA')
+const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 16 * 1024 * 1024, timeout: 180_000 }).trim()
+const api = (...args) => JSON.parse(gh('api', ...args))
+const pages = path => api('--paginate', '--slurp', path).flat()
+function verifyChecks() {
+  for (const workflow of ['ci.yml', 'codeql.yml', 'security.yml']) {
+    const result = api('repos/' + repo + '/actions/workflows/' + workflow + '/runs?head_sha=' + sha + '&branch=main&event=push&per_page=1')
+    verifyRun(workflow, sha, result.workflow_runs)
+    console.log('Verified required check: ' + workflow + ' #' + result.workflow_runs[0].id)
+  }
+}
+if (mode === 'checks') {
+  verifyChecks()
+} else if (mode === 'publish') {
+  const version = JSON.parse(readFileSync('package.json', 'utf8')).version
+  const prerelease = releaseChannel(version) === 'prerelease'
+  if (tag !== 'v' + version || process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_REPOSITORY !== repo || process.env.GITHUB_REF !== 'refs/tags/' + tag || execFileSync('git', ['rev-parse', process.env.GITHUB_SHA + '^{commit}'], { encoding: 'utf8' }).trim() !== sha) {
+    throw new Error('Publication requires the exact GitHub Actions version-tag event')
+  }
+  verifyChecks()
+  const base = 'repos/' + repo
+  const verifyTag = () => {
+    let ref = api(base + '/git/ref/tags/' + encodeURIComponent(tag)).object
+    for (let i = 0; ref.type === 'tag' && i < 5; i++) ref = api(base + '/git/tags/' + ref.sha).object
+    if (ref.type !== 'commit' || ref.sha !== sha) throw new Error('Remote tag no longer targets the validated commit')
+  }
+  const expected = new Map()
+  for (const line of readFileSync('release-assets/SHA256SUMS.txt', 'utf8').trim().split(/\r?\n/)) {
+    const match = /^([a-f0-9]{64}) {2}([A-Za-z0-9._-]+)$/.exec(line)
+    if (!match || expected.has(match[2]) || match[2] === 'SHA256SUMS.txt') throw new Error('Malformed checksum manifest')
+    expected.set(match[2], match[1])
+  }
+  const names = readdirSync('release-assets').sort()
+  if (JSON.stringify(names) !== JSON.stringify([...expected.keys(), 'SHA256SUMS.txt'].sort())) throw new Error('Checksum inventory mismatch')
+  const files = []
+  for (const name of names) {
+    const path = join('release-assets', name)
+    const stat = statSync(path)
+    if (!stat.isFile() || !stat.size) throw new Error('Invalid release file: ' + name)
+    const hash = createHash('sha256')
+    for await (const chunk of createReadStream(path)) hash.update(chunk)
+    const digest = hash.digest('hex')
+    if (expected.has(name) && expected.get(name) !== digest) throw new Error('Local checksum mismatch: ' + name)
+    files.push({ name, size: stat.size, digest: 'sha256:' + digest })
+  }
+  const findRelease = () => {
+    const matches = pages(base + '/releases?per_page=100').filter(release => release.tag_name === tag)
+    if (matches.length > 1) throw new Error('Multiple releases for tag')
+    return matches[0] ?? null
+  }
+  const adapter = {
+    verifyTag,
+    findRelease,
+    listAssets: id => pages(base + '/releases/' + id + '/assets?per_page=100'),
+    createDraft: () => {
+      const args = ['release', 'create', tag, '--repo', repo, '--draft', '--verify-tag', '--generate-notes', '--title', tag]
+      if (prerelease) args.push('--prerelease')
+      gh(...args)
+      return findRelease()
+    },
+    upload: (id, name) => {
+      const current = findRelease()
+      if (current?.id !== id || !current.draft) throw new Error('Draft changed before upload')
+      gh('release', 'upload', tag, join('release-assets', name), '--repo', repo)
+    },
+    publish: id => api('-X', 'PATCH', base + '/releases/' + id, '-F', 'draft=false')
+  }
+  console.log(executePublication(adapter, files, tag, prerelease))
+} else throw new Error('Expected checks or publish')

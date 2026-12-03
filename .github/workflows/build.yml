@@ -91,3 +91,4 @@ jobs:
           path: release-assets/*
           if-no-files-found: error
           retention-days: 7
+          overwrite: true

@@ -4,6 +4,10 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+### Changed
+- Validated Windows, Linux and native macOS distribution with SBOM and checksum evidence.
+- Added explicit version preparation, changelog checks and fail-closed draft release publication.
+
 ## [0.1.0] - 2026-12-02
 
 Initial independent internal baseline. Not a public stable release.
