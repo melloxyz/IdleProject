@@ -7,6 +7,9 @@ import type { WorkspaceAction } from '@shared/workspace'
 import type { RuntimeIssue } from '@shared/resilience'
 
 const api: IdleProjectAPI = {
+  getCatalogSnapshot: () => ipcRenderer.invoke('idleproject:catalogSnapshot'),
+  refreshCatalog: mode => ipcRenderer.invoke('idleproject:catalogRefresh', mode),
+  getCatalogImage: id => ipcRenderer.invoke('idleproject:catalogImage', id),
   getState: () => ipcRenderer.invoke('idleproject:getState'),
   dispatch: (action: WorkspaceAction) => ipcRenderer.invoke('idleproject:dispatch', action),
   navigate: (command: NavCommand) => ipcRenderer.invoke('idleproject:navigate', command),

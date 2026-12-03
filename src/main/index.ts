@@ -1,3 +1,7 @@
+import bundledCatalog from '../../catalog/games.json'
+import { CatalogDisk } from './catalog/disk'
+import { CatalogEngine } from './catalog/engine'
+import { CatalogImages } from './catalog/images'
 import { BrowserWindow, Menu, app, dialog, ipcMain, nativeImage, protocol, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { realpath, writeFile } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
@@ -439,6 +443,18 @@ async function chooseJsonOpenPath(title: string): Promise<string | null> {
 }
 
 function registerIpc(): void {
+  const catalogDisk = new CatalogDisk(join(app.getPath('userData'), 'games-catalog'))
+  const catalogEngine = new CatalogEngine(JSON.stringify(bundledCatalog), catalogDisk, undefined, Date.now, !verifying)
+  const catalogImages = new CatalogImages(catalogEngine, catalogDisk, app.getAppPath(), undefined, Date.now, !verifying)
+  trustedHandle('idleproject:catalogSnapshot', () => catalogEngine.snapshot())
+  trustedHandle('idleproject:catalogRefresh', mode => {
+    if (mode !== 'manual' && mode !== 'stale') rejectPayload()
+    return catalogEngine.refresh(mode === 'manual')
+  }, 1)
+  trustedHandle('idleproject:catalogImage', id => {
+    if (typeof id !== 'string' || id.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) rejectPayload()
+    return catalogImages.get(id as string)
+  }, 1)
   trustedHandle('idleproject:getState', () => snapshot)
   trustedHandle('idleproject:openDiagnostics', () => openDiagnostics())
   trustedHandle('idleproject:reportRuntimeIssue', (issue) => {

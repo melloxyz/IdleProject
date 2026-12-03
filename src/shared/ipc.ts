@@ -2,6 +2,7 @@ import type { WorkspaceAction } from './workspace'
 import type { MetricsPayload, NavigationState, StageReport, WorkspaceSnapshot } from './types'
 import type { UpdateCommand, UpdateStatus } from './updateStatus'
 import type { RuntimeIssue } from './resilience'
+import type { CatalogSnapshot, CatalogRefreshMode } from './catalog/status'
 
 export type NavCommand =
   | { kind: 'back'; accountId: string }
@@ -14,6 +15,9 @@ export type NavCommand =
 export type WindowCommand = 'min' | 'max' | 'close' | 'isMaximized' | 'quit'
 
 export type IdleProjectAPI = {
+  getCatalogSnapshot: () => Promise<CatalogSnapshot>
+  refreshCatalog: (mode: CatalogRefreshMode) => Promise<CatalogSnapshot>
+  getCatalogImage: (id: string) => Promise<string | null>
   getState: () => Promise<WorkspaceSnapshot>
   dispatch: (action: WorkspaceAction) => Promise<WorkspaceSnapshot>
   navigate: (command: NavCommand) => Promise<void>

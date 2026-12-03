@@ -41,6 +41,11 @@ export async function verifyCoreSecurity(chrome: BrowserWindow, preload: string)
     assert(await rejected(contents, 'window.idleproject.dispatch({type:"tab/create",name:"bad",baseUrl:"file:///secret"})'), 'unsafe URL accepted')
 
     assert(await rejected(contents, 'window.idleproject.updateCommand({url:"https://evil.invalid"})'), 'invalid updater command accepted')
+    assert(await contents.executeJavaScript('window.idleproject.getCatalogSnapshot().then(s=>s.catalog.schemaVersion===1)'), 'catalog snapshot IPC denied')
+    assert(await contents.executeJavaScript('window.idleproject.refreshCatalog("manual").then(s=>s.error==="offline")'), 'verification catalog network gate failed')
+    assert(await contents.executeJavaScript('window.idleproject.getCatalogImage("missing").then(v=>v===null)'), 'unknown catalog image accepted')
+    assert(await rejected(contents, 'window.idleproject.refreshCatalog("https://evil.invalid")'), 'invalid catalog mode accepted')
+    assert(await rejected(contents, 'window.idleproject.getCatalogImage("../secret")'), 'invalid catalog ID accepted')
     foreign = new BrowserWindow({ show: false, webPreferences: {
       preload, partition: 'security-foreign', sandbox: true, contextIsolation: true, nodeIntegration: false
     } })
@@ -49,6 +54,10 @@ export async function verifyCoreSecurity(chrome: BrowserWindow, preload: string)
     assert(await rejected(foreign.webContents, 'window.idleproject.getState()'), 'foreign renderer received state')
     assert(await rejected(foreign.webContents, 'window.idleproject.getUpdateStatus()'), 'foreign renderer received update status')
     assert(await rejected(foreign.webContents, 'window.idleproject.updateCommand("apply")'), 'foreign renderer reached updater')
+    assert(await rejected(foreign.webContents, 'window.idleproject.getCatalogSnapshot()'), 'foreign renderer received catalog')
+    assert(await rejected(foreign.webContents, 'window.idleproject.refreshCatalog("manual")'), 'foreign renderer reached catalog transport')
+    assert(await rejected(foreign.webContents, 'window.idleproject.getCatalogImage("missing")'), 'foreign renderer reached catalog assets')
+    console.log('Verified trusted catalog IPC, offline verification gate and foreign sender rejection')
     foreign.destroy()
     foreign = undefined
 

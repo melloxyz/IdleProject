@@ -12,3 +12,13 @@ The catalog is curated by the maintainer. The empty revision 0 is intentional; n
 - A catalog PR must be reviewed; schema or entry validation failure rejects the entire document. Unit tests validate the actual starter inventory. Network/cache/asset transport, renderer/IPC and community submission are separate milestones.
 
 Run `pnpm test src/shared/catalog/catalog.test.ts` for the contract tests. Fixtures use synthetic example domains and do not perform network requests.
+
+## Hybrid engine (GH2)
+
+The main process embeds the validated catalog at build time and loads its independent `games-catalog/catalog-cache.json` lazily on first access. A valid cached revision at least as new as the bundle is used; equal revisions must have identical normalized inventory. A newer valid response replaces the inventory atomically, never merges withdrawn entries back in. Corrupt/older cache, unsupported schema, bad response or storage failure retains the previous usable catalog. SHA-256 protects the cache against accidental corruption, not a malicious local writer.
+
+The named shell IPC methods return typed snapshots and accept only a refresh mode or catalog entry ID. Stale refresh is intended for Hub entry (24-hour TTL); explicit manual refresh shares the same 60-second attempt cooldown. Requests coalesce, use a 10-second timeout, reject redirects and cap streamed bytes; no credentials, game-site requests, background polling, renderer URL bridge or session changes. Verification mode disables network. Status/error codes are for the future localized Hub UI.
+
+Images are lazy, resolved by enabled entry ID only. Bundled or cached bytes must match the reviewed digest; otherwise use the fixed same-repository asset path. Maximum 1 MiB per image, 2048 px per dimension and 2 million pixels, four concurrent loads, sixteen fixed digest-based cache slots (16 MiB image payload ceiling; collisions evict). PNG/JPEG/WebP container and frame signatures/dimensions are inspected, animated PNG/WebP rejected; this is not a full pixel decoder or proof of image rights. Missing, invalid, busy or unavailable images return null for the future local placeholder. The renderer must handle decoding failure too. No arbitrary filesystem path or network endpoint is exposed.
+
+The GitHub catalog data may change independently of the app version; GH2 does not enable the Hub UI. No actual games or artwork have been added.

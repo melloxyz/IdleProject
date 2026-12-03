@@ -1,4 +1,5 @@
 import { isSafeId } from '../security'
+import { isCatalogAssetPath } from './assetPolicy'
 import { LOCALES } from '../types'
 import { catalogUrl } from './urls'
 import { CATALOG_SCHEMA_VERSION, type CatalogEntry, type CatalogImage, type CatalogReferral, type GameCatalog, type LocalizedText } from './types'
@@ -80,8 +81,7 @@ function image(value: unknown, field: string): CatalogImage {
   if (obj.kind !== 'asset') fail('field', field + '.kind')
   const path = plainText(obj.path, CATALOG_LIMITS.assetPath, field + '.path')
   // Flat, lowercase reviewed repository paths, portable across filesystems.
-  const match = /^catalog\/assets\/([a-z0-9]+(?:[-_][a-z0-9]+)*)\.(?:png|jpe?g|webp)$/.exec(path)
-  if (!match || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(match[1])) fail('field', field + '.path')
+  if (!isCatalogAssetPath(path)) fail('field', field + '.path')
   if (typeof obj.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(obj.sha256)) fail('field', field + '.sha256')
   return { kind: 'asset', path, sha256: obj.sha256 }
 }
