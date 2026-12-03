@@ -4,6 +4,14 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
+### Added
+- Add the integrated Games Hub with offline catalog discovery, search, category filters, game details, four locales and light/dark themes.
+- Open the Hub for empty or archived-only workspaces and keep running game sessions active behind it.
+### Changed
+- Open the Hub from the new-tab action and start manual URL entry without a prefilled game or referral. Catalog-to-workspace actions and community curation remain future milestones.
+
 ## [0.1.4] - 2026-12-03
 
 ### Added
