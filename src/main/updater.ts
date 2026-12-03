@@ -94,16 +94,25 @@ export function startUpdater(options: {
       activeCandidate = candidate
       return candidate
     },
-    download: async (candidate, report) => {
+    download: async (candidate, report, signal) => {
       if (candidate !== activeCandidate) throw new Error('Unexpected candidate')
+      const token = new electronUpdater.CancellationToken()
+      const cancel = () => token.cancel()
+      signal.addEventListener('abort', cancel, { once: true })
       progress = report
       installer = null
       try {
-        const paths = await updater.downloadUpdate()
+        signal.throwIfAborted()
+        const paths = await updater.downloadUpdate(token)
+        signal.throwIfAborted()
         if (paths.length !== 1) throw new Error('Unexpected downloaded files')
         await verifyDownloadedInstaller(paths[0], candidate)
+        signal.throwIfAborted()
         installer = paths[0]
-      } finally { progress = null }
+      } finally {
+        signal.removeEventListener('abort', cancel)
+        progress = null
+      }
     },
     prepare: async () => {
       if (!installer || !activeCandidate) throw new Error('Missing verified installer')

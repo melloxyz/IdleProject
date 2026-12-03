@@ -2,10 +2,16 @@ name: Build distribution
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      upgrade_probe:
+        description: Run isolated Windows upgrade fixtures instead of distribution
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   package:
+    if: github.event_name != 'workflow_dispatch' || !inputs.upgrade_probe
     name: Package / ${{ matrix.id }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -125,3 +131,54 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           overwrite: true
+
+  upgrade-fixture:
+    name: Real Windows upgrade fixtures
+    if: github.event_name == 'workflow_dispatch' && inputs.upgrade_probe && github.repository == 'melloxyz/IdleProject'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.34.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:private
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm typecheck
+      - run: pnpm build
+      - name: Build two local-only fixture versions
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = (Resolve-Path package.json).Path
+          $original = [IO.File]::ReadAllText($path)
+          try {
+            foreach ($version in @('0.1.1-r6.1','0.1.1-r6.2')) {
+              $package = $original | ConvertFrom-Json
+              $package.version = $version
+              [IO.File]::WriteAllText($path, ($package | ConvertTo-Json -Depth 100))
+              $output = Join-Path $env:RUNNER_TEMP "idleproject-fixtures/$version"
+              pnpm exec electron-builder --win --x64 --publish never "--config.directories.output=$output"
+              if ($LASTEXITCODE -ne 0) { throw "Fixture build failed: $version" }
+            }
+          } finally { [IO.File]::WriteAllText($path, $original) }
+          git diff --exit-code -- package.json pnpm-lock.yaml
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture build changed tracked version files' }
+      - name: Verify real Portable upgrade and rollback
+        shell: pwsh
+        run: node scripts/verify-upgrade.mjs (Join-Path $env:RUNNER_TEMP "idleproject-fixtures") --portable
+      - name: Verify real NSIS installation and upgrade
+        shell: pwsh
+        run: node scripts/verify-upgrade.mjs (Join-Path $env:RUNNER_TEMP "idleproject-fixtures") --nsis

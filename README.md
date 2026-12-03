@@ -100,6 +100,11 @@ macOS DMGs remain manual: production auto-update requires appropriate signing/no
 
 Maintainer security: use least-privilege workflow tokens, SHA-pinned actions and 2FA. Before publication, configure and review protected main and version-tag rules, required checks, restricted release write access and immutable releases where available. These repository settings are separate from the in-repository release gate; owner approval is still required. A manual Dependency security workflow dispatch exercises provenance with a synthetic fixture, not a release or signing of binaries.
 
+### Isolated upgrade verification
+
+A manual Build distribution dispatch with upgrade_probe=true builds two synthetic Windows versions in a disposable GitHub-hosted runner, without tagging, publishing or changing the tracked version. It tests real Portable replacement and offline rollback, and a real per-user NSIS installation and upgrade. The probe verifies persisted workspace and backup integrity, distinct persistent cookies and localStorage for two synthetic accounts, exact runtime versions and graceful shutdown. The upgrade-only probe requires a temporary fixture directory, explicit verification flag, nonce and matching fixture version; it must never use a live profile. Native production feed activation remains disabled; these manual installer and Portable tests do not establish that native automatic installation, publisher signing or real release feeds work.
+
+
 ### Release metadata
 
 The distribution verification job assembles the exact platform artifacts, verifies the Windows NSIS blockmap, generates deterministic release notes from the current version's changelog, and emits SHA-256 checksums for all assets. The Windows NSIS manifest is YAML-compatible JSON: `latest.yml` for stable versions and `prerelease.yml` for 0.x or suffixed versions. Platform-specific `update-<channel>-<platform>.json` manifests identify files, SHA-256/SHA-512, sizes and roles. The NSIS candidate manifest references only Setup, never Portable. Linux, macOS and Portable remain manual distribution paths; their metadata does not imply automatic installation support. The Windows manifest uses an explicit channel filename, not a claim that GitHub's prerelease flag automatically selects the correct feed.
