@@ -9,7 +9,8 @@ All notable project changes are recorded here. Versioning follows semantic versi
 ### Added
 - Add the integrated Games Hub with offline catalog discovery, search, category filters, game details, four locales and light/dark themes.
 - Add a separately labeled partner section and maintainer-only cover metadata discovery, without runtime third-party image requests.
-- Seed the catalog with four reviewed game listings, local original title covers, and a clearly disclosed referral-first visit action with a non-referral alternative.
+- Seed the catalog with four reviewed game listings, local original pixel-art WebP covers, and a clearly disclosed referral-first visit action with a non-referral alternative.
+- Refine game details with responsive artwork, a prominent support CTA, source information, and bounded artwork retries.
 - Open the Hub for empty or archived-only workspaces and keep running game sessions active behind it.
 ### Changed
 - Open the Hub from the new-tab action and start manual URL entry without a prefilled game or referral. Catalog-to-workspace actions and community curation remain future milestones.

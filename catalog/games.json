@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": 1,
+  "revision": 2,
   "entries": [
     {
       "id": "pokeidle-io",
@@ -35,8 +35,8 @@
       },
       "image": {
         "kind": "asset",
-        "path": "catalog/assets/pokeidle-io.jpg",
-        "sha256": "e3f6b4f365aba63a556d42022a19cc77ae5b1fd7dda75c1f342a6b1229117c22"
+        "path": "catalog/assets/pokeidle-io.webp",
+        "sha256": "f0927d616debae05adc7cecc907d6bb2c5c7b5db4c7a70c52bf3db505b97c7b5"
       }
     },
     {
@@ -73,8 +73,8 @@
       },
       "image": {
         "kind": "asset",
-        "path": "catalog/assets/poke-idle-world.jpg",
-        "sha256": "782658ebff54b3d61527426d427e25e72bffadbd24d7953460e88021fa23e88f"
+        "path": "catalog/assets/poke-idle-world.webp",
+        "sha256": "64343ec1f571cec865758303a2363a27b3f5db1f76b5acd4fdef397341fe01b5"
       }
     },
     {
@@ -110,8 +110,8 @@
       },
       "image": {
         "kind": "asset",
-        "path": "catalog/assets/poke-legacy-online.jpg",
-        "sha256": "d8ba4cdb7aca4403b686d310c4269fd4b06e64fd69f99409684ea6c16efd8359"
+        "path": "catalog/assets/poke-legacy-online.webp",
+        "sha256": "eb44aaf1eda2a3863f13e6053024fcc54c7fb80d968f5383b6f06b1d0aa98201"
       }
     },
     {
@@ -147,8 +147,8 @@
       },
       "image": {
         "kind": "asset",
-        "path": "catalog/assets/baiak-idle.jpg",
-        "sha256": "f71c23bf776b53f61fae94efaa0dc229aa92628ea01031c44cabe09afaee07b1"
+        "path": "catalog/assets/baiak-idle.webp",
+        "sha256": "7005b9c975cbce25a9164de3a8bc738e21167016de0e86dfb9fd96fb29207002"
       }
     }
   ]

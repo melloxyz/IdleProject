@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react'
 import { Button } from '@heroui/react'
-import { Gamepad2, Search, Plus, RefreshCw, ArrowLeft, X, Globe, Star, Library, Handshake } from 'lucide-react'
+import { Gamepad2, Search, Plus, RefreshCw, ArrowLeft, X, Globe, Star, Library, Handshake, HeartHandshake, Play, ArrowUpRight, Info } from 'lucide-react'
 import { ArtworkQueue } from '@shared/catalog/artworkQueue'
 import { catalogSections, hubCategoryKeys, hubText, primaryCatalogUrl, categoryLabel } from '@shared/catalog/hubView'
 import { localizedText } from '@shared/catalog/search'
@@ -12,30 +12,115 @@ import { useAppStore } from '../store'
 
 const artworkQueue = new ArtworkQueue()
 
-function Artwork({ entry }: { entry: CatalogEntry }) {
+function Artwork({ entry, eager = false, locale }: { entry: CatalogEntry; eager?: boolean; locale: Locale }) {
   const [src, setSrc] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const digest = entry.image?.kind === 'asset' ? entry.image.sha256 : null
   useEffect(() => {
     if (!digest || !ref.current) return
     let cancelled = false
-    let release: (() => void) | undefined
-    const observer = new IntersectionObserver(items => {
-      if (!items.some(item => item.isIntersecting)) return
-      observer.disconnect()
+    let visible = eager
+    let attempts = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let current: ReturnType<ArtworkQueue['acquire']> | undefined
+    let finished = false
+    const load = () => {
+      if (cancelled || !visible || current || finished || attempts >= 2) return
+      attempts++
       const task = artworkQueue.acquire(entry.id + ':' + digest, () => window.idleproject.getCatalogImage(entry.id))
-      release = task.release
+      current = task
       void task.result.then(value => {
-        if (!cancelled && value && /^data:image\/(png|jpeg|webp);base64,/.test(value)) setSrc(value)
-      }).catch(() => undefined)
+        if (cancelled || current !== task) return
+        current = undefined
+        task.release()
+        if (value && /^data:image\/(png|jpeg|webp);base64,/.test(value)) {
+          finished = true
+          setSrc(value)
+          setFailed(false)
+        } else if (attempts < 2 && visible) {
+          timer = setTimeout(load, 1000)
+        } else if (attempts >= 2) {
+          finished = true
+          setFailed(true)
+        }
+      })
+    }
+    const observer = new IntersectionObserver(items => {
+      visible = eager || items.some(item => item.isIntersecting)
+      if (visible) load()
+      else {
+        clearTimeout(timer)
+        if (current) { current.release(); current = undefined; attempts = Math.max(0, attempts - 1) }
+      }
     }, { rootMargin: '160px' })
     observer.observe(ref.current)
-    return () => { cancelled = true; release?.(); observer.disconnect() }
-  }, [entry.id, digest])
-  return <div ref={ref} className="relative flex aspect-[16/9] items-center justify-center overflow-hidden rounded-lg bg-field text-muted">
-    {src ? <img src={src} alt="" className="size-full object-cover" onError={() => setSrc(null)} /> : <Gamepad2 className="size-9 opacity-50" aria-hidden="true" />}
+    if (eager) load()
+    return () => { cancelled = true; clearTimeout(timer); current?.release(); observer.disconnect() }
+  }, [entry.id, digest, eager])
+  return <div ref={ref} data-artwork-state={src ? 'loaded' : failed || !digest ? 'fallback' : 'pending'} className="relative flex aspect-[16/9] w-full items-center justify-center overflow-hidden rounded-lg bg-field text-muted">
+    {src ? <img src={src} alt="" draggable={false} className="absolute inset-0 size-full object-cover" onError={() => { setSrc(null); setFailed(true) }} /> :
+      <div className="flex min-w-0 flex-col items-center gap-2 px-3 text-center"><Gamepad2 className="size-8 opacity-50" aria-hidden="true" /><span className="max-w-full truncate text-xs font-medium">{entry.name}</span>{failed ? <span className="text-[10px]">{hubText(locale,'coverUnavailable')}</span> : null}</div>}
   </div>
 }
+
+function GameDetails({ entry, locale, onBack, match }: { entry: CatalogEntry; locale: Locale; onBack: () => void; match: ReturnType<typeof matchCatalogTabs> }) {
+  const h = (key: Parameters<typeof hubText>[1]) => hubText(locale,key)
+  const hasReferral = Boolean(entry.referral)
+  return <section data-game-details aria-label={h('details')} className="flex min-w-0 flex-col gap-5">
+    <div className="flex items-center justify-between gap-2">
+      <Button size="sm" variant="ghost" onPress={onBack}><ArrowLeft className="size-4" />{h('back')}</Button>
+      <Button isIconOnly size="sm" variant="ghost" aria-label={h('closeDetails')} onPress={onBack}><X className="size-4" /></Button>
+    </div>
+    <div className="hub-detail-hero overflow-hidden rounded-2xl border border-hairline bg-canvas-soft p-4 md:p-5">
+      <figure className="min-w-0">
+        <Artwork key={entry.id+JSON.stringify(entry.image)} entry={entry} eager locale={locale}/>
+        {entry.image?.kind==='asset' ? <figcaption className="mt-2 text-[11px] text-muted">{h('coverIllustrative')}</figcaption> : null}
+      </figure>
+      <div className="flex min-w-0 flex-col justify-center gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {entry.categories.map(key=><span key={key} className="rounded-full border border-hairline bg-canvas px-2.5 py-1 text-xs font-medium">{categoryLabel(locale,key)}</span>)}
+          {entry.partner ? <span className="rounded-full border border-hairline bg-canvas px-2.5 py-1 text-xs font-medium">{h(entry.partner.paid?'sponsored':'partner')}</span> : null}
+          {match.visible.length || match.archived.length ? <span className="rounded-full border border-hairline px-2.5 py-1 text-xs font-medium">{h(match.visible.length?'added':'archived')}</span> : null}
+        </div>
+        <h2 data-game-title tabIndex={-1} className="break-words text-3xl font-display leading-tight md:text-4xl">{entry.name}</h2>
+        <p className="flex items-center gap-2 break-all text-sm text-muted"><Globe className="size-4 shrink-0" aria-hidden="true"/>{new URL(entry.canonicalUrl).hostname}</p>
+        <div>
+          <h3 className="mb-1 text-xs font-semibold">{h('aboutGame')}</h3>
+          <p className="break-words text-sm leading-relaxed text-muted">{localizedText(entry.description,locale)}</p>
+        </div>
+        {entry.tags.length ? <div className="flex flex-wrap gap-1.5" aria-label={h('gameTags')}>{entry.tags.map(tag=><span key={tag} className="rounded-md bg-field px-2 py-1 text-[11px] text-muted">{tag}</span>)}</div> : null}
+      </div>
+    </div>
+    <div className="hub-detail-panels">
+      <section data-game-support className="flex min-w-0 flex-col gap-3 rounded-2xl border border-hairline bg-canvas-soft p-5" aria-label={h(hasReferral?'supportTitle':'openGame')}>
+        <div className="flex items-start gap-3">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-hairline bg-canvas">{hasReferral ? <HeartHandshake className="size-5" aria-hidden="true"/> : <Gamepad2 className="size-5" aria-hidden="true"/>}</div>
+          <div className="min-w-0">
+            <h3 className="text-base font-semibold">{h(hasReferral?'supportTitle':'openGame')}</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted">{h(hasReferral?'supportIntro':'browserNotice')}</p>
+          </div>
+        </div>
+        {entry.referral ? <p className="break-words text-xs leading-relaxed text-muted">{localizedText(entry.referral.disclosure,locale)}</p> : null}
+        <a data-primary-game-link href={primaryCatalogUrl(entry)} target="_blank" rel="noopener noreferrer" className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-foreground px-4 py-3 text-center text-sm font-semibold text-background transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-ink"><Play className="size-4 shrink-0" aria-hidden="true"/>{h(hasReferral?'supportAction':'visit')}<ArrowUpRight className="size-4 shrink-0" aria-hidden="true"/></a>
+        {hasReferral ? <a data-official-game-link href={entry.canonicalUrl} target="_blank" rel="noopener noreferrer" className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-center text-xs font-medium text-muted underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ink">{h('visitOfficial')}<ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true"/></a> : null}
+        <p className="text-center text-[11px] leading-relaxed text-muted">{h('browserNotice')}</p>
+        {entry.referral ? <details className="border-t border-hairline pt-3 text-xs"><summary className="cursor-pointer font-medium text-muted">{h('supportDisclosure')}</summary><p className="mt-2 break-all select-text text-muted">{entry.referral.url}</p></details> : null}
+        <p className="text-[11px] leading-relaxed text-muted">{h('later')}</p>
+      </section>
+      <section data-game-info aria-label={h('gameInfo')} className="min-w-0 rounded-2xl border border-hairline p-5">
+        <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold"><Info className="size-4" aria-hidden="true"/>{h('gameInfo')}</h3>
+        <dl className="space-y-3 text-xs">
+          <div><dt className="mb-1 font-medium">{h('official')}</dt><dd className="break-all select-text text-muted">{entry.canonicalUrl}</dd></div>
+          <div className="border-t border-hairline pt-3"><dt className="mb-1 font-medium">{h('reviewed')}</dt><dd className="text-muted">{entry.reviewedAt}</dd></div>
+          <div className="border-t border-hairline pt-3"><dt className="mb-1 font-medium">{h('source')}</dt>{entry.sources.map(source=><dd key={source} className="mt-1 break-all select-text text-muted">{source}</dd>)}</div>
+          {entry.partner ? <div className="border-t border-hairline pt-3"><dt className="mb-1 font-medium">{h(entry.partner.paid?'sponsored':'partner')}</dt><dd className="break-words text-muted">{localizedText(entry.partner.disclosure,locale)}</dd></div> : null}
+        </dl>
+      </section>
+    </div>
+  </section>
+}
+
 
 export function GamesHub() {
   const snapshot = useAppStore(state => state.snapshot)
@@ -49,6 +134,9 @@ export function GamesHub() {
   const [selected, setSelected] = useState<string | null>(null)
   const generation = useRef(0)
   const searchRef = useRef<HTMLInputElement>(null)
+  const hubRef = useRef<HTMLDivElement>(null)
+  const previousScroll = useRef(0)
+  const previousGame = useRef<string | null>(null)
   useEffect(() => {
     const token = ++generation.current
     void window.idleproject.getCatalogSnapshot().then(value => {
@@ -73,11 +161,28 @@ export function GamesHub() {
   const sections = useMemo(() => catalog ? catalogSections(catalog, locale, query, effectiveCategory) : { all: [], partners: [], featured: [] }, [catalog, locale, query, effectiveCategory])
   const detail = catalog?.entries.find(entry => entry.id === selected && entry.enabled)
   const manual = () => useAppStore.getState().setDialog({ id: 'tab-create' })
-  const openDetails = (entry: CatalogEntry) => setSelected(entry.id)
-  const closeDetails = () => { setSelected(null); requestAnimationFrame(() => searchRef.current?.focus()) }
+  const detailId = detail?.id
+  useLayoutEffect(() => {
+    if (!hubRef.current) return
+    if (detailId) {
+      hubRef.current.scrollTop=0
+      hubRef.current.querySelector<HTMLElement>('[data-game-title]')?.focus({preventScroll:true})
+    } else if (previousGame.current) {
+      hubRef.current.scrollTop=previousScroll.current
+      const card = [...hubRef.current.querySelectorAll<HTMLButtonElement>('[data-game-id]')].find(el=>el.dataset.gameId===previousGame.current)
+      ;(card ?? searchRef.current)?.focus({preventScroll:true})
+      previousGame.current=null
+    }
+  }, [detailId])
+  const openDetails = (entry: CatalogEntry) => {
+    previousScroll.current=hubRef.current?.scrollTop ?? 0
+    previousGame.current=entry.id
+    setSelected(entry.id)
+  }
+  const closeDetails = () => setSelected(null)
   const match = (entry: CatalogEntry) => matchCatalogTabs(entry, snapshot.tabs)
   const categoryName = (key: string) => categoryLabel(locale,key)
-  return <div id="games-hub" className="h-full overflow-y-auto bg-canvas" aria-label={h('title')} onKeyDown={event => { if (detail && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeDetails() } }}>
+  return <div ref={hubRef} id="games-hub" className="h-full overflow-y-auto bg-canvas" aria-label={h('title')} onKeyDown={event => { if (detail && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeDetails() } }}>
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-7 md:px-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
@@ -94,30 +199,7 @@ export function GamesHub() {
         <span role="status" aria-live="polite">{busy ? h(data ? 'checking' : 'loading') : failed || data?.error ? h(data ? 'error' : 'catalogUnavailable') : h('ready')}{catalog ? ' · '+h('revision')+' '+catalog.revision : ''}</span>
         {Object.values(snapshot.accounts).some(account => account.status === 'running') ? <span>{h('background')}</span> : null}
       </div>
-      {detail ? <section className="rounded-xl border border-hairline p-4" aria-label={h('details')}>
-        <div className="mb-4 flex items-center justify-between gap-2">
-          <Button size="sm" variant="ghost" onPress={closeDetails}><ArrowLeft className="size-4" />{h('back')}</Button>
-          <Button isIconOnly size="sm" variant="ghost" aria-label={h('closeDetails')} onPress={closeDetails}><X className="size-4" /></Button>
-        </div>
-        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-          <Artwork key={detail.id+JSON.stringify(detail.image)} entry={detail} />
-          <div className="min-w-0 space-y-3">
-            <h2 className="text-xl font-semibold break-words">{detail.name}</h2>
-            <p className="text-sm text-muted break-words">{localizedText(detail.description,locale)}</p>
-            <p className="text-xs text-muted">{detail.categories.map(categoryName).join(' · ')}</p>
-            <p className="break-all text-xs select-text"><strong>{h('official')}: </strong>{detail.canonicalUrl}</p>
-            <p className="text-xs text-muted">{h('reviewed')}: {detail.reviewedAt}</p>
-            <div className="text-xs"><strong>{h('source')}</strong>{detail.sources.map(source => <p key={source} className="break-all select-text text-muted">{source}</p>)}</div>
-            {detail.partner ? <div className="rounded-lg border border-hairline p-3 text-xs"><strong>{h(detail.partner.paid ? 'sponsored' : 'partner')}</strong><p className="mt-1 break-words text-muted">{localizedText(detail.partner.disclosure,locale)}</p></div> : null}
-            {detail.referral ? <div className="rounded-lg bg-canvas-soft p-3 text-xs"><strong>{h('referralBadge')}</strong><p className="break-words">{localizedText(detail.referral.disclosure,locale)}</p><p className="break-all select-text text-muted">{detail.referral.url}</p></div> : null}
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <a href={primaryCatalogUrl(detail)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-lg bg-foreground px-3 py-2 text-sm font-medium text-background focus-visible:outline-2 focus-visible:outline-ink"><Globe className="size-4" aria-hidden="true" />{h(detail.referral?'visitReferral':'visit')}</a>
-              {detail.referral ? <a href={detail.canonicalUrl} target="_blank" rel="noopener noreferrer" className="rounded px-2 py-2 text-xs text-muted underline focus-visible:outline-2 focus-visible:outline-ink">{h('visitOfficial')}</a> : null}
-            </div>
-            <p className="text-xs text-muted">{h('later')}</p>
-          </div>
-        </div>
-      </section> : <>
+      {detail ? <GameDetails entry={detail} locale={locale} match={match(detail)} onBack={closeDetails}/> : <>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex min-w-48 flex-1 items-center gap-2 rounded-lg bg-field px-3"><Search className="size-4 text-muted" /><input ref={searchRef} aria-label={h('search')} placeholder={h('search')} value={query} maxLength={256} onChange={event=>setQuery(event.target.value)} className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none focus-visible:ring-1 focus-visible:ring-ink" /></div>
           <select aria-label={h('filter')} value={effectiveCategory} onChange={event=>setCategory(event.target.value)} className="h-9 max-w-56 rounded-lg bg-field px-3 text-sm text-foreground"><option value="">{h('categoryAll')}</option>{categories.map(key=><option key={key} value={key}>{categoryName(key)}</option>)}</select>
@@ -139,8 +221,8 @@ export function GamesHub() {
 }
 
 function GameCard({entry,locale,match,onOpen}:{entry:CatalogEntry;locale:Locale;match:ReturnType<typeof matchCatalogTabs>;onOpen:()=>void}) {
-  return <button type="button" onClick={onOpen} aria-label={hubText(locale,'details')+': '+entry.name} className="min-w-0 rounded-xl border border-hairline p-2 text-left transition-colors hover:bg-canvas-soft focus-visible:outline-2 focus-visible:outline-ink">
-    <Artwork key={entry.id+JSON.stringify(entry.image)} entry={entry}/>
+  return <button data-game-id={entry.id} type="button" onClick={onOpen} aria-label={hubText(locale,'details')+': '+entry.name} className="min-w-0 rounded-xl border border-hairline p-2 text-left transition-colors hover:bg-canvas-soft focus-visible:outline-2 focus-visible:outline-ink">
+    <Artwork key={entry.id+JSON.stringify(entry.image)} entry={entry} locale={locale}/>
     <div className="space-y-1.5 px-1 py-2">
       <p className="truncate text-sm font-semibold">{entry.name}</p>
       {entry.referral ? <span className="inline-flex rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium text-muted">{hubText(locale,'referralBadge')}</span> : null}

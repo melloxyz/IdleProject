@@ -302,3 +302,6 @@ textarea {
 
 .hub-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); }
 .hub-tab { flex: 0 0 auto; min-width: 120px; }
+
+.hub-detail-hero { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); align-items: center; }
+.hub-detail-panels { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); align-items: start; }

@@ -31,6 +31,7 @@ describe('initial curated inventory', () => {
       expect(image.kind).toBe('asset')
       if(image.kind!=='asset') throw new Error('Expected cover')
       const data=readFileSync(image.path)
+      expect(image.path).toMatch(/\.webp$/)
       expect(data.length).toBeLessThan(100*1024)
       expect(verifyRaster(data,image.path,image.sha256)).not.toBeNull()
       expect(rasterInfo(data)).toMatchObject({width:640,height:360})

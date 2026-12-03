@@ -48,6 +48,24 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
     // Exercise the real scrolling behavior, rather than requiring offscreen artwork to load.
     await until(()=>run('(()=>{const b=[...document.querySelectorAll("#games-hub button")].find(e=>e.textContent.includes("Fixture Alpha"));if(!b)return false;b.scrollIntoView({block:"center",behavior:"instant"});return true})()'),'scroll to editorial artwork')
     await until(()=>run('[...document.querySelectorAll("#games-hub button")].some(b=>b.textContent.includes("Fixture Alpha") && [...b.querySelectorAll("img")].some(i=>i.complete && i.naturalWidth>0))'),'verified local artwork')
+    const curated = await run('window.idleproject.getCatalogSnapshot().then(s=>s.catalog.entries.filter(e=>!e.id.startsWith("fixture-") && e.enabled && e.image?.kind==="asset").map(e=>({id:e.id,name:e.name})))') as {id:string;name:string}[]
+    for (const game of curated) {
+      const query = JSON.stringify(game.name)
+      const image = await run('window.idleproject.getCatalogImage('+JSON.stringify(game.id)+')') as string | null
+      assert(typeof image==='string' && /^data:image\/(png|jpeg|webp);base64,/.test(image),'bundled artwork IPC '+game.id)
+      assert(await run('(async()=>{const i=new Image();i.src='+JSON.stringify(image)+';await i.decode();return i.naturalWidth>0 && i.naturalHeight>0})()'),'bundled artwork decode '+game.id)
+      await until(()=>run('(()=>{const b=[...document.querySelectorAll("#games-hub button")].find(e=>e.textContent.includes('+query+'));if(!b)return false;b.scrollIntoView({block:"center",behavior:"instant"});return true})()'),'scroll to '+game.id)
+      await until(()=>run('[...document.querySelectorAll("#games-hub button")].some(b=>b.textContent.includes('+query+') && [...b.querySelectorAll("img")].some(i=>i.complete && i.naturalWidth>0))'),'bundled card '+game.id)
+      await until(()=>run('(()=>{const b=[...document.querySelectorAll("#games-hub button")].find(e=>e.textContent.includes('+query+'));if(!b)return false;b.click();return true})()'),'open curated details '+game.id)
+      await until(()=>run('Boolean(document.querySelector("[data-game-details]") && document.querySelector("[data-game-support]") && document.querySelector("[data-game-info]"))'),'organized details '+game.id)
+      await until(()=>run('Boolean(document.querySelector("[data-game-details] img")?.naturalWidth>0)'),'detail cover '+game.id)
+      assert(await run('document.activeElement?.hasAttribute("data-game-title") && document.querySelector("#games-hub").scrollTop===0'),'details focus and scroll reset '+game.id)
+      assert(await run('document.querySelector("[data-primary-game-link]").textContent.includes('+JSON.stringify(hubText((await state()).locale,'supportAction'))+')'),'support CTA '+game.id)
+      assert(await run('(async()=>{const e=(await window.idleproject.getCatalogSnapshot()).catalog.entries.find(e=>e.id==='+JSON.stringify(game.id)+');const a=document.querySelector("[data-primary-game-link]"), b=document.querySelector("[data-official-game-link]");return a.href===(e.referral?.url??e.canonicalUrl) && a.target==="_blank" && (!e.referral || (b.href===e.canonicalUrl && b.target==="_blank"))})()'),'exact curated launch URLs '+game.id)
+      assert((await state()).tabs.length===0,'curated details created workspace tabs')
+      await clickHub('back')
+    }
+    console.log('Verified '+curated.length+' bundled game covers through real IPC, Chromium decode and visible cards')
     await run('document.querySelector("#games-hub").scrollTop=0')
     const setSearch = (value:string) => run('(()=>{const el=document.querySelector("#games-hub input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,'+JSON.stringify(value)+');el.dispatchEvent(new Event("input",{bubbles:true}));return true})()')
     await setSearch('unmatched-query')

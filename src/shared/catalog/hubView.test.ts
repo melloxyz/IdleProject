@@ -27,6 +27,9 @@ describe('hub view',()=>{
     expect(catalogSections(catalog,'en','','rpg').all).toEqual([])
     expect(hubCategoryKeys(catalog)).toEqual(['idle'])
   })
+  it('localizes the redesigned detail and support interface in all supported locales',()=>{
+    for (const locale of LOCALES) for (const key of ['supportTitle','supportIntro','supportAction','supportDisclosure','browserNotice','aboutGame','gameInfo','gameTags','visitOfficial','coverIllustrative','openGame','coverUnavailable'] as const) expect(hubText(locale,key).trim().length).toBeGreaterThan(0)
+  })
   it('provides every Hub label in all supported locales',()=>{
     for(const locale of LOCALES) for(const key of ['title','subtitle','manual','search','featured','all','empty','noResults','refresh','added','archived','details','source','reviewed','referral','loading','error','clear','back','noAccount','filter','categoryAll','catalogUnavailable','later','official','checking','ready','revision','return','closeDetails','background','manualHint','namePlaceholder'] as const) expect(hubText(locale,key).trim().length).toBeGreaterThan(0)
   })
