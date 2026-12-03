@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">Dobra</title>
+  <path d="M52 28H144V94L88 150V228H52A24 24 0 0 1 28 204V52A24 24 0 0 1 52 28Z"/>
+  <path d="M204 228H112V162L168 106V28H204A24 24 0 0 1 228 52V204A24 24 0 0 1 204 228Z"/>
+</svg>
