@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve, basename } from 'node:path'
 import { createRequire } from 'node:module'
 import { createHash } from 'node:crypto'
+import { verifyCatalogRestart } from './verify-catalog-restart.mjs'
 
 const require = createRequire(import.meta.url)
 const temp = await mkdtemp(join(tmpdir(), 'idleproject-isolation-'))
@@ -46,3 +47,5 @@ try {
 } finally {
   await rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
 }
+
+await verifyCatalogRestart(artifact,portable)

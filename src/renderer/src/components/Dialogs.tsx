@@ -203,6 +203,7 @@ function CatalogOpenModal({ entry, revision, onClose }: {
   const [pending,setPending]=useState(false)
   const [failed,setFailed]=useState(false)
   const busy=useRef(false)
+  const [confirmation]=useState(()=>crypto.randomUUID())
   const tab=candidates.includes(chosen)?snapshot.tabs.find(t=>t.id===chosen):undefined
   const accounts=(tab?.accountOrder??[]).map(id=>snapshot.accounts[id]).filter(a=>a?.tabId===tab?.id)
   const valid=Boolean(tab && (!accountId || accounts.some(a=>a.id===accountId)))
@@ -211,7 +212,7 @@ function CatalogOpenModal({ entry, revision, onClose }: {
     if(!valid || !tab || busy.current) return
     busy.current=true;setPending(true);setFailed(false)
     try {
-      const next=await window.idleproject.launchCatalogGame({id:entry.id,revision,openExisting:true,tabId:tab.id,...(accountId?{accountId}:{})})
+      const next=await window.idleproject.launchCatalogGame({id:entry.id,revision,openExisting:true,tabId:tab.id,...(accountId?{accountId}:{})},confirmation)
       const store=useAppStore.getState()
       store.setSnapshot(next);store.setHubOpen(false);store.setDialog({id:'none'})
     } catch {busy.current=false;setPending(false);setFailed(true)}
@@ -256,6 +257,7 @@ function CatalogLaunchModal({ entry, revision, referral, onClose }: {
   const [pending,setPending] = useState(false)
   const [failed,setFailed] = useState(false)
   const busy = useRef(false)
+  const [confirmation]=useState(()=>crypto.randomUUID())
   const duplicate = chosen==='@new'
   const tabId = candidates.includes(chosen)?chosen:undefined
   const firstTab = chosen==='@first' && candidates.length===0
@@ -267,7 +269,7 @@ function CatalogLaunchModal({ entry, revision, referral, onClose }: {
     if(!valid || busy.current) return
     busy.current=true;setPending(true);setFailed(false)
     try {
-      const next=await window.idleproject.launchCatalogGame(request)
+      const next=await window.idleproject.launchCatalogGame(request,confirmation)
       const store=useAppStore.getState()
       store.setSnapshot(next);store.setHubOpen(false);store.setDialog({id:'none'})
     } catch {
