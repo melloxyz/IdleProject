@@ -1,5 +1,5 @@
 import { lstat } from 'node:fs/promises'
-import { parseStaticPanel } from '../../shared/extensions/center'
+import { parseStaticPanel, type StaticPanel } from '../../shared/extensions/center'
 import { join } from 'node:path'
 import { compareUpdateVersions } from '../../shared/updatePolicy'
 import { extensionCompatible, extensionMatchesOrigin, isExtensionOrigin, parseExtensionJson, type ExtensionPermission } from '../../shared/extensions/manifest'
@@ -62,6 +62,7 @@ function encodeRegistry(entries: readonly Installed[]): Buffer {
 // Persisted consent is configuration intent, NEVER a runtime capability grant.
 export class ExtensionRegistry {
   private tail: Promise<void> = Promise.resolve()
+  private readonly panels = new WeakMap<LocalPackage, StaticPanel | null>()
   private revision = 1
   private pendingChanges = 0
   private constructor(private readonly path: string, private readonly version: string,
@@ -144,9 +145,12 @@ export class ExtensionRegistry {
   panel(id: string, digest: string) {
     const e = this.require(id, digest)
     if (!e.pkg.manifest.permissions.includes('panel.render') || !e.pkg.manifest.files.some(f => f.path === 'panel.json')) return null
+    if (this.panels.has(e.pkg)) return this.panels.get(e.pkg) ?? null
     const raw = exactRecord(parseExtensionJson(e.pkg.text, 1_500_000), ['format', 'entries'])
     const entry = (raw.entries as {path:string;base64:string}[]).find(f => f.path === 'panel.json')
-    return entry ? parseStaticPanel(decodeUtf8(Buffer.from(entry.base64, 'base64'))) : null
+    const panel = entry ? parseStaticPanel(decodeUtf8(Buffer.from(entry.base64, 'base64'))) : null
+    this.panels.set(e.pkg, panel)
+    return panel
   }
   // A main-only authority snapshot, never an authorization by itself.
   authority(id: string, accountId: string) {

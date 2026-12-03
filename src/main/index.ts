@@ -367,6 +367,7 @@ function createWindow(reveal = true): void {
   })
 
   const contents = mainWindow.webContents
+  contents.on('did-start-navigation', details => {if(details.isMainFrame)extensionCenter?.cancelPending()})
   configureSessionPolicy(contents.session, false)
   contents.on('will-frame-navigate', (event) => {
     if (!isTrustedShell(event.url, shellUrl, event.isMainFrame, true)) event.preventDefault()
@@ -413,10 +414,11 @@ function createWindow(reveal = true): void {
     }
   })
   contents.on('render-process-gone', (_event, details) => {
+    extensionCenter?.cancelPending()
     recordDiagnostic('shell-crash', details.exitCode)
     recoverShell()
   })
-  contents.on('destroyed', () => { if (shellTimer) clearTimeout(shellTimer) })
+  contents.on('destroyed', () => { extensionCenter?.cancelPending(); if (shellTimer) clearTimeout(shellTimer) })
   loadShell()
 }
 

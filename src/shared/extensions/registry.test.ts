@@ -72,6 +72,30 @@ describe('EE2 local envelope', () => {
     }
   })
 })
+describe('EE6 immutable panel cache', () => {
+  it('reuses verified panel projection only for the same immutable package and refreshes on update', async () => {
+    const pack=(version:string,title:string)=>{
+      const raw=JSON.parse(fixture(version))
+      const data=Buffer.from(JSON.stringify({title,text:'Static example'}))
+      const m=JSON.parse(Buffer.from(raw.entries[0].base64,'base64').toString())
+      m.files[0]={path:'panel.json',size:data.length,sha256:sha(data)}
+      raw.entries[0].base64=Buffer.from(JSON.stringify(m)).toString('base64')
+      raw.entries[1].base64=data.toString('base64')
+      return JSON.stringify(raw)
+    }
+    const r=await open(), a=await install(r,pack('1.0.0','First'))
+    const panel=r.panel(a.manifest.id,a.digest)
+    expect(panel).toEqual({title:'First',text:'Static example'})
+    expect(r.panel(a.manifest.id,a.digest)).toBe(panel)
+    await r.enable(a.manifest.id,accountA,origin,['panel.render'],a.digest)
+    expect(r.panel(a.manifest.id,a.digest)).toBe(panel)
+    const b=await install(r,pack('1.1.0','Updated'))
+    expect(()=>r.panel(a.manifest.id,a.digest)).toThrow()
+    expect(r.panel(b.manifest.id,b.digest)?.title).toBe('Updated')
+    expect(r.panel(b.manifest.id,b.digest)).not.toBe(panel)
+  })
+})
+
 describe('EE2 registry', () => {
   it('requires reviewed exact bytes, installs disabled and persists separately from workspace', async () => {
     const r = await open()
