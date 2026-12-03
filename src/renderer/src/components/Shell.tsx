@@ -17,6 +17,9 @@ export function Shell() {
       if (useAppStore.getState().shortcutCapturing) {
         return
       }
+      const store = useAppStore.getState()
+      if (event.key === 'Escape' && !event.defaultPrevented && store.hubOpen && store.dialog.id === 'none' && !store.popoverOpen && store.snapshot.tabs.some(tab => !tab.archived)) { event.preventDefault(); store.setHubOpen(false); return }
+      if (event.defaultPrevented || store.dialog.id !== 'none') return
       const command = matchShortcut(fromDomKeyboardEvent(event), snapshot.shortcuts, 'chrome')
       if (!isChromeCommand(command)) {
         return

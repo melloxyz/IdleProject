@@ -104,7 +104,7 @@ function attachSessionHandlers(account: Account, contents: WebContents): void {
   })
 }
 
-function createView(account: Account): LiveView {
+function createView(account: Account, initialUrl?: string): LiveView {
   const ses = session.fromPartition(partitionForAccount(account.id), { cache: true })
   configureSessionPolicy(ses, true)
   const view = new WebContentsView({
@@ -138,7 +138,8 @@ function createView(account: Account): LiveView {
     zoomFactor: account.zoomFactor
   }
   live.set(account.id, item)
-  if (isWebUrl(account.url)) loadGame(account.id, view.webContents, account.url)
+  const firstUrl=initialUrl ?? account.url
+  if (isWebUrl(firstUrl)) loadGame(account.id, view.webContents, firstUrl)
   return item
 }
 
@@ -220,7 +221,7 @@ export function applyStage(report: StageReport): void {
   }
 }
 
-export function syncViews(snapshot: WorkspaceSnapshot): void {
+export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap<string,string>): void {
   if (!chromeWindow || chromeWindow.isDestroyed()) {
     return
   }
@@ -242,7 +243,7 @@ export function syncViews(snapshot: WorkspaceSnapshot): void {
     }
     let item = live.get(account.id)
     if (!item) {
-      item = createView(account)
+      item = createView(account,initialUrls?.get(account.id))
       chromeWindow.contentView.addChildView(item.view)
     }
     if (item.crashed) continue

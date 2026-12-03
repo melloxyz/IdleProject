@@ -1,3 +1,4 @@
+import { hubText } from '@shared/catalog/hubView'
 import { updateLabel } from './UpdateSettings'
 import { formatBytes, formatCpu, formatUptime, t, type MessageKey } from '@shared/i18n'
 import { hasGpuMetrics } from '@shared/metricsAggregate'
@@ -16,6 +17,7 @@ const layoutLabel: Record<LayoutMode, MessageKey> = {
 
 export function StatusBar() {
   const snapshot = useAppStore((state) => state.snapshot)
+  const hubOpen = useAppStore(state => state.hubOpen)
   const metrics = useAppStore((state) => state.metrics)
   const version = useAppStore((state) => state.version)
   const updateStatus = useAppStore((state) => state.updateStatus)
@@ -26,8 +28,8 @@ export function StatusBar() {
     'session-clear-failed': 'runtimeSessionClearFailed'
   }
   const locale = snapshot.locale
-  const tab = visibleTabs(snapshot).find((item) => item.id === snapshot.activeTabId)
-  const account = activeAccount(snapshot)
+  const tab = hubOpen ? undefined : visibleTabs(snapshot).find((item) => item.id === snapshot.activeTabId)
+  const account = hubOpen ? null : activeAccount(snapshot)
   const running = Object.values(snapshot.accounts).filter((item) => item.status === 'running').length
   const warnRunningStart = running > RUNNING_START_WARN_AFTER
   const sleepBlocked = shouldBlockSleep(snapshot)
@@ -36,7 +38,7 @@ export function StatusBar() {
   return (
     <footer className="flex h-8 items-center gap-3 border-t border-hairline bg-canvas px-4 font-mono text-xs tabular-nums text-muted">
       {issue ? <button className="max-w-64 truncate text-signal" role="status" title={t(locale, issueLabel[issue])} onClick={() => useAppStore.getState().setRuntimeIssue(null)}>{t(locale, issueLabel[issue])}</button> : <span className="text-signal">{t(locale, 'statusReady')}</span>}
-      <span>{tab?.name ?? '-'}</span>
+      <span>{hubOpen ? hubText(locale,'title') : tab?.name ?? '-'}</span>
       <span>{tab ? t(locale, layoutLabel[tab.layout]) : '-'}</span>
       <span>{account?.name ?? '-'}</span>
       <span className="flex-1" />

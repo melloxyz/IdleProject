@@ -1,7 +1,7 @@
 {
   "name": "idleproject",
   "productName": "IdleProject",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "Independent desktop workspace for multiple idle-game sessions",
   "private": true,
   "type": "module",
@@ -27,6 +27,7 @@
     "check:private": "node scripts/check-private.mjs",
     "release:prepare": "node scripts/release-version.mjs prepare",
     "release:check": "node scripts/release-version.mjs check",
+    "catalog:cover": "node scripts/catalog-cover.mjs",
     "verify:performance": "node scripts/verify-performance.mjs"
   },
   "dependencies": {

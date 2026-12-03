@@ -16,14 +16,14 @@ const reject = (...entries: unknown[]) => expect(() => parse(...entries)).toThro
 
 describe('catalog document', () => {
   it('validates the tracked catalog from disk without pinning its revision or inventory', () => {
-    expect(parseCatalog(readFileSync('catalog/games.json', 'utf8'))).toMatchObject({ schemaVersion: 1 })
+    expect([1,2]).toContain(parseCatalog(readFileSync('catalog/games.json', 'utf8')).schemaVersion)
     expect(parseCatalog(JSON.stringify({ schemaVersion: 1, revision: 0, entries: [] }))).toEqual({ schemaVersion: 1, revision: 0, entries: [] })
   })
   it('normalizes URLs without changing meaningful path, query or fragment', () => {
     expect(parse(entry({ canonicalUrl: 'https://EXAMPLE.com:443/play?a=1#start' })).entries[0].canonicalUrl)
       .toBe('https://example.com/play?a=1#start')
   })
-  it.each(['', '{', 'null', '[]', '{"schemaVersion":2,"revision":0,"entries":[]}',
+  it.each(['', '{', 'null', '[]', '{"schemaVersion":3,"revision":0,"entries":[]}',
     '{"schemaVersion":1,"revision":-1,"entries":[]}', '{"schemaVersion":1,"revision":9007199254740992,"entries":[]}',
     '{"schemaVersion":1,"revision":1,"entries":[],"extra":true}',
     '{"schemaVersion":1,"revision":1,"entries":{}}'])('rejects malformed root %s', raw => {

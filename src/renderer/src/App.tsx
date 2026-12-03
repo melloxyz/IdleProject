@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { I18nProvider } from '@heroui/react'
 import { chromeAriaLocale, chromeHtmlLang } from '@shared/i18n'
-import { activeAccount, visibleTabs } from '@shared/workspace'
+import { activeAccount } from '@shared/workspace'
 import { Shell } from './components/Shell'
 import { useAppStore } from './store'
 
@@ -33,9 +33,7 @@ export function App() {
         if (account) {
           store.setUrlDraft(account.url)
         }
-        if (visibleTabs(snapshot).length === 0) {
-          store.setDialog({ id: 'tab-create' })
-        }
+
       }
     ).catch(() => { if (!cancelled) setBootFailed(true) })
     const onError = () => {

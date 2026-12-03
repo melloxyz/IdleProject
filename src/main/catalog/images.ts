@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { readBounded } from '@shared/workspaceStore'
 import type { CatalogImage } from '@shared/catalog/types'
+import { ArtworkQueue } from '@shared/catalog/artworkQueue'
 import { CatalogDisk, IMAGE_LIMIT } from './disk'
 import { CatalogEngine, RETRY } from './engine'
 import { requestAsset } from './transport'
@@ -8,7 +9,7 @@ import { verifyRaster } from './raster'
 
 type Asset = Extract<CatalogImage,{kind:'asset'}>
 export class CatalogImages {
-  private readonly pending = new Map<string,Promise<string|null>>()
+  private readonly queue = new ArtworkQueue(4,256)
   private readonly attempts = new Map<string,number>()
   constructor(private readonly engine:CatalogEngine,private readonly disk:CatalogDisk,
     private readonly appRoot:string,private readonly request=requestAsset,private readonly now=Date.now,
@@ -17,15 +18,17 @@ export class CatalogImages {
     const asset = await this.asset(id)
     if (!asset) return null
     const key=asset.path+':'+asset.sha256
-    let work=this.pending.get(key)
-    if (!work) {
-      if (this.pending.size>=4) return null
-      work=this.load(asset,key).catch(()=>null).finally(()=>this.pending.delete(key))
-      this.pending.set(key,work)
-    }
-    const result=await work
-    const current=await this.asset(id)
-    return current?.sha256===asset.sha256 && current.path===asset.path ? result : null
+    const work=this.queue.acquire(key,async()=>{
+      // A refresh may withdraw an entry while its image waits for a worker.
+      const approved=(await this.engine.snapshot()).catalog.entries.some(entry =>
+        entry.enabled && entry.image?.kind==='asset' && entry.image.path===asset.path && entry.image.sha256===asset.sha256)
+      return approved ? this.load(asset,key) : null
+    })
+    try {
+      const result=await work.result
+      const current=await this.asset(id)
+      return current?.sha256===asset.sha256 && current.path===asset.path ? result : null
+    } finally { work.release() }
   }
   private async asset(id:string):Promise<Asset|null> {
     const entry=(await this.engine.snapshot()).catalog.entries.find(e=>e.id===id && e.enabled)

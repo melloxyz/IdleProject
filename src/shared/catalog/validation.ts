@@ -2,7 +2,7 @@ import { isSafeId } from '../security'
 import { isCatalogAssetPath } from './assetPolicy'
 import { LOCALES } from '../types'
 import { catalogUrl } from './urls'
-import { CATALOG_SCHEMA_VERSION, type CatalogEntry, type CatalogImage, type CatalogReferral, type GameCatalog, type LocalizedText } from './types'
+import { CATALOG_SCHEMA_VERSION, type CatalogEntry, type CatalogImage, type CatalogReferral, type CatalogPartner, type GameCatalog, type LocalizedText } from './types'
 
 export const CATALOG_LIMITS = Object.freeze({
   bytes: 1024 * 1024, entries: 256, id: 64, name: 100, description: 1000,
@@ -91,9 +91,14 @@ function referral(value: unknown, canonical: string, field: string): CatalogRefe
   if (url === canonical || new URL(url).origin !== new URL(canonical).origin) fail('field', field + '.url')
   return { url, disclosure: localized(obj.disclosure, CATALOG_LIMITS.description, field + '.disclosure') }
 }
-function decodeEntry(value: unknown, field: string): CatalogEntry {
+function partner(value: unknown, field: string): CatalogPartner {
+  const obj = record(value, ['order','paid','disclosure'], [], field)
+  if (typeof obj.paid !== 'boolean') fail('field', field + '.paid')
+  return { order: integer(obj.order, CATALOG_LIMITS.featuredOrder, field + '.order'), paid: obj.paid, disclosure: localized(obj.disclosure, CATALOG_LIMITS.description, field + '.disclosure') }
+}
+function decodeEntry(value: unknown, field: string, version: 1 | 2): CatalogEntry {
   const obj = record(value, ['id', 'name', 'description', 'canonicalUrl', 'categories', 'tags', 'enabled', 'reviewedAt', 'sources'],
-    ['featuredOrder', 'image', 'referral'], field)
+    version === 2 ? ['featuredOrder', 'image', 'referral', 'partner'] : ['featuredOrder', 'image', 'referral'], field)
   if (typeof obj.enabled !== 'boolean') fail('field', field + '.enabled')
   const canonicalUrl = web(obj.canonicalUrl, field + '.canonicalUrl')
   const result: CatalogEntry = {
@@ -110,6 +115,7 @@ function decodeEntry(value: unknown, field: string): CatalogEntry {
   if (Object.hasOwn(obj, 'featuredOrder')) result.featuredOrder = integer(obj.featuredOrder, CATALOG_LIMITS.featuredOrder, field + '.featuredOrder')
   if (Object.hasOwn(obj, 'image')) result.image = image(obj.image, field + '.image')
   if (Object.hasOwn(obj, 'referral')) result.referral = referral(obj.referral, canonicalUrl, field + '.referral')
+  if (Object.hasOwn(obj, 'partner')) result.partner = partner(obj.partner, field + '.partner')
   return result
 }
 
@@ -127,9 +133,10 @@ export function parseCatalog(input: string | Uint8Array): GameCatalog {
   let value: unknown
   try { value = JSON.parse(raw) } catch { return fail('json', 'document') }
   const root = record(value, ['schemaVersion', 'revision', 'entries'], [], 'document')
-  if (root.schemaVersion !== CATALOG_SCHEMA_VERSION) fail('schema', 'schemaVersion')
+  if (root.schemaVersion !== 1 && root.schemaVersion !== CATALOG_SCHEMA_VERSION) fail('schema', 'schemaVersion')
   const revision = integer(root.revision, Number.MAX_SAFE_INTEGER, 'revision', 'revision')
-  const entries = list(root.entries, 0, CATALOG_LIMITS.entries, 'entries', decodeEntry)
+  const version = root.schemaVersion
+  const entries = list(root.entries, 0, CATALOG_LIMITS.entries, 'entries', (value, field) => decodeEntry(value, field, version))
   const ids = new Set<string>()
   const urls = new Set<string>()
   for (const entry of entries) {
@@ -138,5 +145,5 @@ export function parseCatalog(input: string | Uint8Array): GameCatalog {
     ids.add(entry.id)
     urls.add(entry.canonicalUrl)
   }
-  return { schemaVersion: CATALOG_SCHEMA_VERSION, revision, entries }
+  return { schemaVersion: version, revision, entries }
 }

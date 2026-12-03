@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { CircleStop, EllipsisVertical, PanelLeftClose, PanelLeftOpen, Play, Plus, RotateCcw, Square } from 'lucide-react'
 import { Button, Dropdown, Label, Tooltip } from '@heroui/react'
 import { ACCOUNT_COLORS, type Account } from '@shared/types'
+import { hubText } from '@shared/catalog/hubView'
 import { formatBytes, formatCpu, t } from '@shared/i18n'
 import { accountsForTab, visibleTabs } from '@shared/workspace'
 import { dispatch, useAppStore } from '../store'
@@ -193,10 +194,11 @@ function AccountBubble({ account, active }: { account: Account; active: boolean 
 
 export function Sidebar() {
   const snapshot = useAppStore((state) => state.snapshot)
+  const hubOpen = useAppStore(state => state.hubOpen)
   const collapsed = useAppStore((state) => state.sidebarCollapsed)
   const locale = snapshot.locale
   const tabs = visibleTabs(snapshot)
-  const tab = tabs.find((item) => item.id === snapshot.activeTabId) ?? null
+  const tab = hubOpen ? null : tabs.find((item) => item.id === snapshot.activeTabId) ?? null
   const accounts = tab ? accountsForTab(snapshot, tab.id) : []
 
   if (collapsed) {
@@ -239,7 +241,7 @@ export function Sidebar() {
   return (
     <aside className="relative z-20 flex w-60 shrink-0 flex-col border-r border-hairline bg-canvas">
       <div className="flex items-center gap-2 px-3 py-3">
-        <p className="min-w-0 flex-1 truncate text-sm font-semibold">{tab ? tab.name : t(locale, 'appName')}</p>
+        <p className="min-w-0 flex-1 truncate text-sm font-semibold">{hubOpen ? hubText(locale,'title') : tab ? tab.name : t(locale, 'appName')}</p>
         <Button
           isIconOnly
           size="sm"
@@ -252,6 +254,7 @@ export function Sidebar() {
         </Button>
       </div>
       <div className="min-h-0 flex-1 space-y-1 overflow-auto px-2 pb-2">
+        {hubOpen ? <div className="px-2 py-3 text-xs text-muted"><p>{hubText(locale,'noAccount')}</p><p className="mt-2">{hubText(locale,'background')}</p></div> : null}
         {accounts.map((account) => (
           <AccountRow key={account.id} account={account} active={tab?.activeAccountId === account.id} />
         ))}

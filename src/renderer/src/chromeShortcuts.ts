@@ -11,7 +11,7 @@ type ChromeShortcutContext = {
 
 const CHROME_ACTIONS: Record<ChromeCommand, (ctx: ChromeShortcutContext) => void> = {
   'tab-new': () => {
-    useAppStore.getState().setDialog({ id: 'tab-create' })
+    useAppStore.getState().setHubOpen(true)
   },
   'tab-reopen': ({ snapshot }) => {
     const closed = lastArchivedTab(snapshot)
@@ -82,5 +82,6 @@ const CHROME_ACTIONS: Record<ChromeCommand, (ctx: ChromeShortcutContext) => void
 }
 
 export function runChromeShortcut(command: ChromeCommand, ctx: ChromeShortcutContext): void {
+  if (useAppStore.getState().hubOpen && !['tab-new','tab-reopen','tab-next','sidebar-toggle'].includes(command)) return
   CHROME_ACTIONS[command](ctx)
 }

@@ -16,5 +16,5 @@ export function searchCatalog(catalog: GameCatalog, locale: Locale, query = '', 
     const searchable = fold([entry.name, localizedText(entry.description, locale), ...entry.tags].join(' '))
     return tokens.every(token => searchable.includes(token))
   }).sort((a, b) =>
-    (a.featuredOrder ?? Number.MAX_SAFE_INTEGER) - (b.featuredOrder ?? Number.MAX_SAFE_INTEGER) || compareId(a, b))
+    (a.partner ? Number.MAX_SAFE_INTEGER : a.featuredOrder ?? Number.MAX_SAFE_INTEGER) - (b.partner ? Number.MAX_SAFE_INTEGER : b.featuredOrder ?? Number.MAX_SAFE_INTEGER) || compareId(a, b))
 }
