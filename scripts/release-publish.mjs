@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync, createReadStream } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { releaseChannel } from './release-policy.mjs'
-import { executePublication, verifyRun } from './release-gate.mjs'
+import { executePublication, verifyRun, verifyJobs } from './release-gate.mjs'
 
 const [mode, repo, sha, tag] = process.argv.slice(2)
 if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo ?? '') || !/^[a-f0-9]{40}$/.test(sha ?? '')) throw new Error('Expected repository and exact commit SHA')
@@ -11,12 +11,21 @@ const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ig
 const api = (...args) => JSON.parse(gh('api', ...args))
 const pages = path => api('--paginate', '--slurp', path).flat()
 function verifyChecks() {
-  for (const workflow of ['ci.yml', 'codeql.yml', 'security.yml']) {
+  const required = {
+    'ci.yml': ['Quality / ubuntu-24.04', 'Quality / windows-2025'],
+    'codeql.yml': ['analyze'],
+    'security.yml': ['audit']
+  }
+  for (const [workflow, names] of Object.entries(required)) {
     const result = api('repos/' + repo + '/actions/workflows/' + workflow + '/runs?head_sha=' + sha + '&branch=main&event=push&per_page=1')
     verifyRun(workflow, sha, result.workflow_runs)
-    console.log('Verified required check: ' + workflow + ' #' + result.workflow_runs[0].id)
+    const run = result.workflow_runs[0]
+    const jobs = api('--paginate', '--slurp', 'repos/' + repo + '/actions/runs/' + run.id + '/jobs?filter=latest&per_page=100').flatMap(page => page.jobs)
+    verifyJobs(workflow, names, jobs)
+    console.log('Verified required check: ' + workflow + ' #' + run.id)
   }
 }
+
 if (mode === 'checks') {
   verifyChecks()
 } else if (mode === 'publish') {

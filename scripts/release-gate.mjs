@@ -49,3 +49,12 @@ export function executePublication(api, files, tag, prerelease) {
   if (published.draft !== false || published.tag_name !== tag || published.prerelease !== prerelease) throw new Error('Unexpected publication response')
   return 'Release published with verified assets'
 }
+
+export function verifyJobs(workflow, required, jobs) {
+  for (const name of required) {
+    const matches = jobs.filter(job => job.name === name)
+    if (matches.length !== 1 || matches[0].status !== 'completed' || matches[0].conclusion !== 'success') {
+      throw new Error('Required job not successful: ' + workflow + ' / ' + name)
+    }
+  }
+}

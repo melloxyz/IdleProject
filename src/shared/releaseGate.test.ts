@@ -79,4 +79,15 @@ describe('release publication gate', () => {
     expect(published).toBe(false)
   })
 
+  it('requires every named job, rejecting skipped or duplicate jobs', async () => {
+    const { verifyJobs } = await import(modulePath)
+    const job = { name: 'Quality / ubuntu-24.04', status: 'completed', conclusion: 'success' }
+    const windows = { ...job, name: 'Quality / windows-2025' }
+    const expected = [job.name, windows.name]
+    expect(() => verifyJobs('CI', expected, [job, windows])).not.toThrow()
+    expect(() => verifyJobs('CI', expected, [job])).toThrow()
+    expect(() => verifyJobs('CI', expected, [job, { ...windows, conclusion: 'skipped' }])).toThrow()
+    expect(() => verifyJobs('CI', expected, [job, job, windows])).toThrow()
+  })
+
 })
