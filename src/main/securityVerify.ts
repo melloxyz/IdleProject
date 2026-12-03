@@ -40,12 +40,15 @@ export async function verifyCoreSecurity(chrome: BrowserWindow, preload: string)
     assert(await rejected(contents, 'window.idleproject.clearSession("missing")'), 'unknown session accepted')
     assert(await rejected(contents, 'window.idleproject.dispatch({type:"tab/create",name:"bad",baseUrl:"file:///secret"})'), 'unsafe URL accepted')
 
+    assert(await rejected(contents, 'window.idleproject.updateCommand({url:"https://evil.invalid"})'), 'invalid updater command accepted')
     foreign = new BrowserWindow({ show: false, webPreferences: {
       preload, partition: 'security-foreign', sandbox: true, contextIsolation: true, nodeIntegration: false
     } })
     await foreign.loadURL(url)
     assert(await foreign.webContents.executeJavaScript('typeof window.idleproject === "object"'), 'foreign preload probe unavailable')
     assert(await rejected(foreign.webContents, 'window.idleproject.getState()'), 'foreign renderer received state')
+    assert(await rejected(foreign.webContents, 'window.idleproject.getUpdateStatus()'), 'foreign renderer received update status')
+    assert(await rejected(foreign.webContents, 'window.idleproject.updateCommand("apply")'), 'foreign renderer reached updater')
     foreign.destroy()
     foreign = undefined
 

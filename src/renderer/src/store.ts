@@ -15,7 +15,7 @@ export type DialogKind =
   | { id: 'tab-rename'; tabId: string }
   | { id: 'account-create' }
   | { id: 'account-rename'; accountId: string }
-  | { id: 'settings' }
+  | { id: 'settings'; tab?: 'updates' }
   | {
       id: 'confirm'
       title: string

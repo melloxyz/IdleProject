@@ -49,6 +49,7 @@ const api: IdleProjectAPI = {
     ipcRenderer.on('idleproject:update', listen)
     return () => ipcRenderer.removeListener('idleproject:update', listen)
   },
+  getUpdateStatus: () => ipcRenderer.invoke('idleproject:getUpdateStatus'),
   updateCommand: (command: UpdateCommand) => ipcRenderer.invoke('idleproject:updateCommand', command)
 }
 

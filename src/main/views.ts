@@ -387,6 +387,7 @@ export async function flushAll(): Promise<void> {
   )
   await Promise.all(
     [...sessions].map(async (ses) => {
+      ses.flushStorageData()
       await ses.cookies.flushStore()
     })
   )

@@ -35,7 +35,7 @@ import {
   syncDismissedSession
 } from './appSession'
 import { stopSleepBlock, syncSleepBlock } from './sleepBlock'
-import { handleUpdateCommand, startUpdater } from './updater'
+import { getUpdateStatus, handleUpdateCommand, startUpdater } from './updater'
 import {
   applyStage,
   clearAccountSession,
@@ -106,7 +106,7 @@ function trustedSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
 function trustedHandle(channel: string, handler: (...args: unknown[]) => unknown, count = 0): void {
   ipcMain.handle(channel, (event, ...args: unknown[]) => {
     if (!trustedSender(event) || args.length !== count) { recordDiagnostic('ipc-rejected'); throw new Error('IPC request rejected') }
-    if ((importing || quitPending) && !['idleproject:getState', 'idleproject:version', 'idleproject:platform', 'idleproject:portable'].includes(channel)) throw new Error('Workspace is busy')
+    if ((importing || quitPending) && !['idleproject:getState', 'idleproject:version', 'idleproject:platform', 'idleproject:portable', 'idleproject:getUpdateStatus'].includes(channel)) throw new Error('Workspace is busy')
     return handler(...args)
   })
 }
@@ -119,6 +119,7 @@ let importing = false
 let quitAfterImport = false
 let quitPending = false
 let quitFlushed = false
+let updatePreparing = false
 let saveWarningShown = false
 const recoveryBudget = new RecoveryBudget()
 const shellBudget = new RecoveryBudget()
@@ -587,6 +588,7 @@ function registerIpc(): void {
   trustedHandle('idleproject:version', () => app.getVersion())
   trustedHandle('idleproject:platform', () => process.platform)
   trustedHandle('idleproject:portable', () => portable)
+  trustedHandle('idleproject:getUpdateStatus', getUpdateStatus)
   trustedHandle('idleproject:updateCommand', (command) => {
     if (!validateCommand('update', command)) rejectPayload()
     return handleUpdateCommand(command as UpdateCommand)
@@ -665,13 +667,36 @@ async function startPrimary(): Promise<void> {
     startUpdater({
       isPackaged: app.isPackaged,
       platform: process.platform,
+      arch: process.arch,
+      portable,
+      verifying,
       send: (status) => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('idleproject:update', status)
+        const contents = mainWindow?.webContents
+        if (contents && !contents.isDestroyed() && !contents.isCrashed()) {
+          try { contents.send('idleproject:update', status) } catch { /* shell may be closing */ }
         }
       },
       persist: async () => {
-        await Promise.all([persistCurrent(), flushAll()])
+        if (quitPending || importing || !workspaceReady) throw new Error('Workspace busy')
+        updatePreparing = true
+        quitPending = true
+        cancelRecovery()
+        cancelSaveTimer()
+        await persistCurrent()
+        await flushAll()
+        await Promise.race([flushDiagnostics(), new Promise(resolve => setTimeout(resolve, 1500))])
+        quitFlushed = true
+      },
+      resume: () => {
+        if (!updatePreparing) return
+        updatePreparing = false
+        quitPending = false
+        quitFlushed = false
+        scheduleSave()
+      },
+      onQuitForUpdate: () => {
+        recordDiagnostic('shutdown')
+        stopSleepBlock()
       }
     })
   })

@@ -45,7 +45,7 @@ export function Dialogs() {
   }
 
   if (dialog.id === 'settings') {
-    return <SettingsModal onClose={close} />
+    return <SettingsModal onClose={close} tab={dialog.tab} />
   }
 
   if (dialog.id === 'tab-create') {

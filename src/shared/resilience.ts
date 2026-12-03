@@ -19,7 +19,7 @@ export const DIAGNOSTIC_EVENTS = [
   'game-load-failed', 'game-crash', 'game-retry', 'game-recovered', 'game-retry-exhausted',
   'shell-load-failed', 'shell-crash', 'shell-retry', 'shell-retry-exhausted',
   'renderer-boundary', 'renderer-operation', 'main-fatal', 'main-rejection',
-  'ipc-rejected', 'metrics-failed', 'external-open-failed'
+  'ipc-rejected', 'metrics-failed', 'external-open-failed', 'update-failed'
 ] as const
 export type DiagnosticEvent = typeof DIAGNOSTIC_EVENTS[number]
 export type RuntimeIssue = 'game-load-failed' | 'game-retry' | 'game-recovered' | 'game-retry-exhausted' | 'renderer-operation' | 'session-clear-failed'

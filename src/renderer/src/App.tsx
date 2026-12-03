@@ -48,7 +48,9 @@ export function App() {
     const offState = window.idleproject.onState((snapshot) => useAppStore.getState().setSnapshot(snapshot))
     const offMetrics = window.idleproject.onMetrics((metrics) => useAppStore.getState().setMetrics(metrics))
     const offNav = window.idleproject.onNavigation((nav) => useAppStore.getState().setNav(nav))
-    const offUpdate = window.idleproject.onUpdate((status) => useAppStore.getState().setUpdateStatus(status))
+    let receivedUpdate = false
+    const offUpdate = window.idleproject.onUpdate((status) => { receivedUpdate = true; useAppStore.getState().setUpdateStatus(status) })
+    void window.idleproject.getUpdateStatus().then(status => { if (!cancelled && !receivedUpdate) store.setUpdateStatus(status) }).catch(onError)
     return () => {
       cancelled = true
       window.removeEventListener('unhandledrejection', onError)
