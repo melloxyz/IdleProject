@@ -7,6 +7,7 @@ All notable project changes are recorded here. Versioning follows semantic versi
 ### Changed
 - Validated Windows, Linux and native macOS distribution with SBOM and checksum evidence.
 - Added explicit version preparation, changelog checks and fail-closed draft release publication.
+- Added platform and channel metadata, release notes and NSIS blockmap validation.
 
 ## [0.1.0] - 2026-12-02
 
