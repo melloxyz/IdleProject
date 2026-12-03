@@ -18,7 +18,7 @@ function parse(value: unknown) {
 export function updateChannel(version: string): UpdateChannel {
   const parsed = parse(version)
   if (!parsed) throw new Error('Invalid release version')
-  return parsed.core[0] === 0n || parsed.pre.length > 0 ? 'prerelease' : 'stable'
+  return parsed.pre.length > 0 ? 'prerelease' : 'stable'
 }
 export function compareUpdateVersions(left: string, right: string): number {
   const a = parse(left), b = parse(right)
@@ -39,14 +39,16 @@ export function compareUpdateVersions(left: string, right: string): number {
 }
 export type SelectedRelease = { version: string; channel: UpdateChannel; tag: string; assets: unknown[] }
 export function selectRelease(releases: unknown[], current: string): SelectedRelease | null {
-  const channel = updateChannel(current)
+  const acceptsPreview = updateChannel(current) === 'prerelease' || current === '0.1.1'
   let result: SelectedRelease | null = null
   const seen = new Set<string>()
   for (const value of releases) {
     const release = record(value)
     if (!release || release.draft !== false || typeof release.tag_name !== 'string' || !release.tag_name.startsWith('v')) continue
     const version = release.tag_name.slice(1)
-    if (!parse(version) || updateChannel(version) !== channel || release.prerelease !== (channel === 'prerelease') || compareUpdateVersions(version, current) <= 0) continue
+    if (!parse(version) || compareUpdateVersions(version, current) <= 0) continue
+    const channel = updateChannel(version)
+    if (release.prerelease !== (channel === 'prerelease') || (channel === 'prerelease' && !acceptsPreview)) continue
     if (!Array.isArray(release.assets)) throw new Error('Invalid release assets')
     if (seen.has(version)) throw new Error('Duplicate release version')
     seen.add(version)

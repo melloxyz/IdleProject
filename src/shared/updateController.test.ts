@@ -5,7 +5,7 @@ import { selectRelease, validateNativeManifest, updaterDisabledReason, type Upda
 
 const sha512 = Buffer.alloc(64, 7).toString('base64')
 const sha256 = 'a'.repeat(64)
-const candidate: UpdateCandidate = { version: '0.2.0', channel: 'prerelease', installer: 'IdleProject-0.2.0-setup-x64.exe', size: 1000000, sha512, sha256, notes: 'Fixed workspace.', url: 'https://github.com/melloxyz/IdleProject/releases/download/v0.2.0/' }
+const candidate: UpdateCandidate = { version: '0.2.0', channel: 'stable', installer: 'IdleProject-0.2.0-setup-x64.exe', size: 1000000, sha512, sha256, notes: 'Fixed workspace.', url: 'https://github.com/melloxyz/IdleProject/releases/download/v0.2.0/' }
 function fixture(overrides: Partial<UpdateTransport> = {}) {
   const transport = { check: vi.fn(async () => candidate), download: vi.fn(async (_c, progress) => progress(60)), prepare: vi.fn(async () => undefined), install: vi.fn(() => undefined), resume: vi.fn(), ...overrides } satisfies UpdateTransport
   return { transport, controller: new UpdateController(transport, () => undefined) }
@@ -123,13 +123,16 @@ describe('updater authorization', () => {
 })
 describe('release selection and manifest validation', () => {
   const release = (v: string, prerelease: boolean) => ({ tag_name: 'v' + v, draft: false, prerelease, assets: [] })
-  it('uses explicit channels, ignores drafts and prevents downgrades', () => {
-    const releases = [release('1.0.0', false), release('0.3.0', true), release('0.2.0', true), release('0.0.1', true), { ...release('0.9.0', true), draft: true }]
-    expect(selectRelease(releases, '0.1.0')?.version).toBe('0.3.0')
+  it('keeps ordinary releases on the normal channel and allows preview users to graduate', () => {
+    const releases = [release('1.0.0', false), release('0.3.0', true), release('0.2.0', false), release('0.0.1', false), { ...release('2.0.0', false), draft: true }]
+    expect(selectRelease(releases, '0.1.2')?.version).toBe('1.0.0')
     expect(selectRelease(releases, '1.0.0')).toBeNull()
-    expect(selectRelease([release('0.2.0', false)], '0.1.0')).toBeNull()
-    expect(() => selectRelease([release('0.4.0', true), release('0.2.0', true), release('0.2.0', true)], '0.1.0')).toThrow('Duplicate release version')
-    expect(selectRelease([release('0.2.0-rc.2', true), release('0.2.0-rc.10', true)], '0.1.0')?.version).toBe('0.2.0-rc.10')
+    expect(selectRelease([release('0.1.3-beta.1', true)], '0.1.2')).toBeNull()
+    expect(selectRelease([release('0.1.2', false)], '0.1.2-beta.1')?.channel).toBe('stable')
+    expect(selectRelease([release('0.1.2-beta.1', true), release('0.1.2', false)], '0.1.1')?.version).toBe('0.1.2')
+    expect(selectRelease([release('0.2.0-rc.2', true), release('0.2.0-rc.10', true)], '0.1.2-beta.1')?.version).toBe('0.2.0-rc.10')
+    expect(() => selectRelease([release('0.2.0', false), release('0.2.0', false)], '0.1.2')).toThrow('Duplicate release version')
+    expect(selectRelease([release('0.1.3', true), release('0.1.4-beta.1', false)], '0.1.2')).toBeNull()
   })
   it('requires exact installer name, version, SHA512 and size; rejects alternate paths', () => {
     const info = { version: candidate.version, path: candidate.installer, sha512, files: [{ url: candidate.installer, sha512, size: candidate.size }] }

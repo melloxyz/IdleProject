@@ -12,7 +12,7 @@ const setup = 'IdleProject-' + v + '-setup-x64.exe'
 const portable = 'IdleProject-' + v + '-portable-x64.exe'
 const make = (platform: string, names: string[]) => {
   const assets = names.map(name => ({ name, size: 1000000, sha256, sha512, role: name === setup ? 'installer' : name.endsWith('.blockmap') ? 'blockmap' : 'manual-package' }))
-  const release: SelectedRelease = { version: v, tag: 'v' + v, channel: 'prerelease', assets: assets.map(a => ({ name: a.name, size: a.size, state: 'uploaded', digest: 'sha256:' + sha256, browser_download_url: 'https://github.com/' + RELEASE_REPOSITORY + '/releases/download/v' + v + '/' + a.name })) }
+  const release: SelectedRelease = { version: v, tag: 'v' + v, channel: 'stable', assets: assets.map(a => ({ name: a.name, size: a.size, state: 'uploaded', digest: 'sha256:' + sha256, browser_download_url: 'https://github.com/' + RELEASE_REPOSITORY + '/releases/download/v' + v + '/' + a.name })) }
   const doc = { schemaVersion: 1, version: v, channel: release.channel, platform, updateMode: platform === 'win-x64' ? 'nsis-candidate' : 'manual', notes: 'release-notes.json', assets }
   return { release, doc }
 }

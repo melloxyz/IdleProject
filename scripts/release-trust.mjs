@@ -94,7 +94,7 @@ export async function stagePortable(options) {
   const match = /^IdleProject-(.+)-portable-x64\.exe$/.exec(oldName)
   if (!match || match[0] !== oldName || basename(artifact) !== 'IdleProject-' + version + '-portable-x64.exe') throw new Error('Expected versioned x64 Portable executables')
   const oldVersion = match[1]
-  if (compareVersions(version, oldVersion) <= 0 || releaseChannel(version) !== releaseChannel(oldVersion)) throw new Error('Portable staging requires a newer version in the same channel')
+  if (compareVersions(version, oldVersion) <= 0 || (releaseChannel(version) === 'prerelease' && releaseChannel(oldVersion) === 'stable' && oldVersion !== '0.1.1')) throw new Error('Portable staging requires a newer compatible release channel')
   await regularFile(previous)
   const directory = await realpath(dirname(resolve(previous)))
   if (directory.split(/[\\\\/]/).some(part => part.toLowerCase() === 'idleproject-data')) throw new Error('Cannot stage inside the account profile directory')

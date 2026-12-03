@@ -5,7 +5,7 @@ import { manualArtifact, RELEASE_REPOSITORY } from './updatePolicy'
 // @ts-expect-error Standalone release generator used by the actual workflow.
 import { buildMetadata } from '../../scripts/release-metadata.mjs'
 
-const version = '0.1.1'
+const version = '0.1.2'
 const prefix = 'IdleProject-' + version
 const setup = prefix + '-setup-x64.exe'
 const platforms = {
@@ -19,9 +19,9 @@ const hash = (b: Buffer, kind: 'sha256' | 'sha512') => createHash(kind).update(b
 function feed(corrupt?: string) {
   const data = new Map(Object.values(platforms).flat().map(name => [name, Buffer.alloc(1_000_000, 19)]))
   const inventory = new Map([...data].map(([name, bytes]) => [name, { name, size: bytes.length, sha256: hash(bytes, 'sha256'), sha512: hash(bytes, 'sha512') }]))
-  const metadata: Map<string, string> = buildMetadata(version, platforms, inventory, '# Changelog\n\n## [Unreleased]\n\n## [0.1.1] - 2026-12-03\n\n### Changed\n- First public prerelease.\n')
+  const metadata: Map<string, string> = buildMetadata(version, platforms, inventory, '# Changelog\n\n## [Unreleased]\n\n## [0.1.2] - 2026-12-03\n\n### Changed\n- Normal release.\n')
   for (const [name, bytes] of metadata) data.set(name, Buffer.from(bytes))
-  const releases = [{ tag_name: 'v' + version, draft: false, prerelease: true, assets: [...data].map(([name, bytes]) => ({ name, state: 'uploaded', size: bytes.length, digest: 'sha256:' + hash(bytes, 'sha256'), browser_download_url: root + name })) }]
+  const releases = [{ tag_name: 'v' + version, draft: false, prerelease: false, assets: [...data].map(([name, bytes]) => ({ name, state: 'uploaded', size: bytes.length, digest: 'sha256:' + hash(bytes, 'sha256'), browser_download_url: root + name })) }]
   const mock = vi.fn(async (url: URL) => {
     if (url.hostname === 'api.github.com') return new Response(JSON.stringify(releases))
     const name = url.href.slice(root.length)
@@ -43,14 +43,14 @@ describe('generated release metadata compatibility', () => {
   ] as const)('reads actual generator metadata for %s %s portable=%s', async (platform, arch, portable, artifact) => {
     const fetch = feed()
     const target = manualArtifact({ platform, arch, portable })!
-    await expect(discoverManualUpdate('0.1.0', target)).resolves.toMatchObject({ version, artifact, notes: 'Changed:\n- First public prerelease.', url: 'https://github.com/' + RELEASE_REPOSITORY + '/releases/tag/v' + version })
+    await expect(discoverManualUpdate('0.1.2-beta.1', target)).resolves.toMatchObject({ version, artifact, notes: 'Changed:\n- Normal release.', url: 'https://github.com/' + RELEASE_REPOSITORY + '/releases/tag/v' + version })
     expect(fetch).toHaveBeenCalledTimes(3)
     expect(fetch.mock.calls.some(([url]) => /\.(exe|dmg|AppImage)$/.test(url.pathname))).toBe(false)
     await expect(discoverManualUpdate(version, target)).resolves.toBeNull()
   })
   it('fails closed on corrupted metadata and offline network', async () => {
     const target = manualArtifact({ platform: 'linux', arch: 'x64', portable: false })!
-    feed('update-prerelease-linux-x64.json')
+    feed('update-stable-linux-x64.json')
     await expect(discoverManualUpdate('0.1.0', target)).rejects.toThrow()
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
     await expect(discoverManualUpdate('0.1.0', target)).rejects.toThrow()
