@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "example.hello-panel",
+  "version": "1.0.0",
+  "engine": ">=0.4.6 <1.0.0",
+  "name": {
+    "en": "Hello panel",
+    "pt": "Painel de exemplo",
+    "es": "Panel de ejemplo",
+    "zh-Hans": "示例面板"
+  },
+  "description": {
+    "en": "Local static panel example",
+    "pt": "Exemplo de painel estático local",
+    "es": "Ejemplo de panel estático local",
+    "zh-Hans": "本地静态面板示例"
+  },
+  "scope": {
+    "kind": "universal"
+  },
+  "permissions": [
+    "panel.render"
+  ],
+  "resources": [
+    "panel.json"
+  ]
+}

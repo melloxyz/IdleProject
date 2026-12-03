@@ -1,7 +1,7 @@
 {
   "name": "idleproject",
   "productName": "IdleProject",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Independent desktop workspace for multiple idle-game sessions",
   "private": true,
   "type": "module",
@@ -28,7 +28,9 @@
     "release:prepare": "node scripts/release-version.mjs prepare",
     "release:check": "node scripts/release-version.mjs check",
     "catalog:cover": "node scripts/catalog-cover.mjs",
-    "verify:performance": "node scripts/verify-performance.mjs"
+    "verify:performance": "node scripts/verify-performance.mjs",
+    "extension:sdk:build": "vite build --config extension-sdk.vite.config.ts",
+    "extension:sdk": "node dist/extension-sdk/cli.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"

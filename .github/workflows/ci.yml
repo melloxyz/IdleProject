@@ -50,6 +50,11 @@ jobs:
           CATALOG_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
       - run: pnpm typecheck
       - run: pnpm build
+      - name: Build and verify extension SDK example
+        run: |
+          pnpm extension:sdk:build
+          node dist/extension-sdk/cli.mjs pack examples/extensions/hello-panel dist/hello-panel.idleext 0.4.6
+          node dist/extension-sdk/cli.mjs verify dist/hello-panel.idleext 0.4.6
       - name: Configure Electron sandbox on Linux runner
         if: runner.os == 'Linux'
         shell: bash
