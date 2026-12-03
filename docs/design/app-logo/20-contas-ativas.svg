@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Contas ativas</title>
+  <desc id="desc">Dois marcadores de conta correspondem a duas sessões de jogo.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M8 5A4 4 0 1 1 8 13A4 4 0 1 1 8 5Z M8 19A4 4 0 1 1 8 27A4 4 0 1 1 8 19Z M16 5H26Q28 5 28 7V11Q28 13 26 13H16Z M16 19H26Q28 19 28 21V25Q28 27 26 27H16Z"/>
+</svg>

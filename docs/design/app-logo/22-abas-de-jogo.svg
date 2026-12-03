@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Abas de jogo</title>
+  <desc id="desc">Uma aba ativa abre o espaço de trabalho; duas abas ficam visíveis acima.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M5 4H13V9H27Q29 9 29 11V25Q29 28 26 28H6Q3 28 3 25V6Q3 4 5 4Z M7 14V23H25V14Z M16 4H21V6H16Z M24 4H29V6H24Z"/>
+</svg>

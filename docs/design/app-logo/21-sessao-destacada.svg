@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Sessão destacada</title>
+  <desc id="desc">Uma janela de conta se desprende do painel principal.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M5 6H16V10H8V24H22V16H26V25Q26 28 23 28H5Q4 28 4 26V8Q4 6 5 6Z M20 4H26Q28 4 28 6V12H20Z"/>
+</svg>

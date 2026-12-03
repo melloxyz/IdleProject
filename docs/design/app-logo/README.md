@@ -1,5 +1,19 @@
 # Exploração de símbolo do IdleProject
 
+## Quatro símbolos a partir da interface
+
+![Painel de contas, Contas ativas, Sessão destacada e Abas de jogo](interface.png)
+
+- **Painel de contas** combina a barra lateral e duas sessões visíveis. É a leitura mais fiel da interface, com mais detalhes no menor tamanho.
+- **Contas ativas** associa cada marcador da lista a uma sessão. É a opção mais limpa, mas pode lembrar um ícone de lista.
+- **Sessão destacada** representa uma janela de conta separada do painel. Tem uma silhueta forte, mas representa uma função específica.
+- **Abas de jogo** representa a troca entre jogos no mesmo espaço de trabalho. A metáfora é familiar, mas a relação entre contas fica implícita.
+
+**Recomendação: Painel de contas.** Reúne os dois elementos centrais da experiência, a lista de contas e as sessões abertas.
+
+A [prancha HTML](interface.html) contém 24 amostras, inspecionadas no Chromium a 1×.
+
+
 ## Painel de contas
 
 ![Painel de contas a 16, 32 e 64 px em fundos claro e escuro](painel-de-contas.png)
