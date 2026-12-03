@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Retomada</title>
+  <desc id="desc">Dois caminhos voltam para marcadores de sessão individuais.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M4 5H25V16H16V12H21V9H8V23H12V27H4Z M28 27H15V23H24V20H28Z M11 13H15V17H11Z M17 17H21V21H17Z"/>
+</svg>

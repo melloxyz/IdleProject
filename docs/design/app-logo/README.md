@@ -1,5 +1,18 @@
 # Exploração de símbolo do IdleProject
 
+## Perfis, sessões em paralelo e retomada
+
+![Perfis agrupados, Em paralelo e Retomada em fundos claro e escuro](perfis.png)
+
+- **Perfis agrupados** reúne três contas entre dois arcos. Comunica o agrupamento, mas pode lembrar um ícone de comunidade.
+- **Em paralelo** usa duas trilhas com a mesma direção e um vão contínuo. É a silhueta mais simples, mas a ideia de conta fica implícita.
+- **Retomada** usa dois marcadores em um percurso angular para representar sessões com estado próprio. A persistência é específica do produto, mas a leitura é mais abstrata.
+
+**Recomendação: Perfis agrupados.** Os três perfis continuam distinguíveis a 16 px e dão uma leitura direta de múltiplas contas.
+
+A [prancha comparativa](perfis.html) contém 18 amostras renderizadas e inspecionadas no Chromium a 1×.
+
+
 ## Conceitos a partir do produto
 
 ![Aba de jogo, Sessões isoladas e Painel de sessões](produto.png)

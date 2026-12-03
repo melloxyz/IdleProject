@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Em paralelo</title>
+  <desc id="desc">Duas trilhas diagonais com o mesmo ritmo e terminais espelhados.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M4 18L18 4H26L8 22H4Z M6 28L24 10H28V14L14 28Z"/>
+</svg>
