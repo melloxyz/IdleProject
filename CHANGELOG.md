@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-03
+
+### Security
+- Harden extension review metadata and stale native confirmations, reclaim stale capability leases and cache immutable verified panel projections.
+
 ## [0.4.5] - 2026-12-03
 
 ### Added
