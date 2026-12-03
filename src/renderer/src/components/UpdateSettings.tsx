@@ -5,7 +5,7 @@ import { useAppStore } from '../store'
 
 const labels: Record<UpdateCommand, MessageKey> = {
   check: 'updateCheck', download: 'updateDownload', apply: 'updateInstall',
-  later: 'updateLater', retry: 'updateRetry', cancel: 'cancel'
+  later: 'updateLater', retry: 'updateRetry', cancel: 'cancel', 'open-release': 'updateOpenRelease'
 }
 export function updateLabel(status: UpdateStatus): MessageKey {
   switch (status.phase) {
@@ -13,6 +13,7 @@ export function updateLabel(status: UpdateStatus): MessageKey {
     case 'idle': return 'updateIdle'
     case 'checking': return 'updateChecking'
     case 'current': return 'updateCurrent'
+    case 'manual-available': return 'updateAvailable'
     case 'available': return 'updateAvailable'
     case 'downloading': return 'updateGetting'
     case 'cancelling': return 'updateCancelling'
@@ -42,7 +43,7 @@ export function UpdateSettings() {
           void window.idleproject.updateCommand(command).catch(() => useAppStore.getState().setRuntimeIssue('renderer-operation'))
         }}>{t(locale, labels[command])}</Button>)}
       </div>
-      <p className="text-xs text-muted">{t(locale, 'updateConsent')}</p>
+      {status.phase === 'manual-available' ? <><p className="break-all text-xs text-muted">{status.artifact}</p><p className="text-xs text-muted">{t(locale, 'updateManualHint')}</p></> : <p className="text-xs text-muted">{t(locale, 'updateConsent')}</p>}
     </section>
   )
 }

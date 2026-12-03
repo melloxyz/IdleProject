@@ -4,6 +4,8 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-03
+
 ### Changed
 - Validated Windows, Linux and native macOS distribution with SBOM and checksum evidence.
 - Added explicit version preparation, changelog checks and fail-closed draft release publication.
@@ -11,6 +13,9 @@ All notable project changes are recorded here. Versioning follows semantic versi
 - Added user-controlled Windows updater flow and an Updates settings tab; production activation remains gated.
 - Require verified GitHub build provenance before release publication and provide safe manual artifact verification and Portable staging.
 - Add explicit download cancellation and isolated Windows upgrade verification.
+- Adopt Painel as the official application icon.
+- Check for updates on all supported distribution targets and open the verified official release page without executing unsigned installers.
+- Automatically publish versioned main changes after exact CI and security checks, with release provenance.
 
 ## [0.1.0] - 2026-12-02
 

@@ -1,0 +1,37 @@
+name: Activate release
+on:
+  workflow_run:
+    workflows: [CI, CodeQL, Dependency security]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: release-activation-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.repository == 'melloxyz/IdleProject' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Verify versioned main commit and activate release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          node scripts/release-version.mjs check
+          node scripts/check-private.mjs
+          node scripts/release-activation.mjs activate "$RELEASE_SHA"

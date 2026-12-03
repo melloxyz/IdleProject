@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename } from 'node:path'
-import { RELEASE_REPOSITORY, readUpdateCandidate, releaseAsset, selectRelease, validateNativeManifest, type UpdateCandidate, type SelectedRelease } from '@shared/updatePolicy'
+import { RELEASE_REPOSITORY, readManualCandidate, readUpdateCandidate, releaseAsset, selectRelease, validateNativeManifest, type UpdateCandidate, type SelectedRelease, type ManualTarget, type ManualUpdateCandidate } from '@shared/updatePolicy'
 
 const releaseApi = 'https://api.github.com/repos/' + RELEASE_REPOSITORY + '/releases'
 const allowedHosts = new Set(['api.github.com', 'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'])
@@ -54,7 +54,7 @@ async function readVerified(release: SelectedRelease, name: string): Promise<Buf
   if (bytes.length !== asset.size || createHash('sha256').update(bytes).digest('hex') !== asset.sha256) throw new Error('Update metadata digest mismatch')
   return bytes
 }
-export async function discoverUpdate(current: string): Promise<UpdateCandidate | null> {
+async function discoverRelease(current: string): Promise<SelectedRelease | null> {
   const all: unknown[] = []
   for (let page = 1; page <= 10; page++) {
     const data: unknown = JSON.parse((await readPublicBytes(releaseApi + '?per_page=50&page=' + page, 2 * 1024 * 1024)).toString('utf8'))
@@ -63,7 +63,19 @@ export async function discoverUpdate(current: string): Promise<UpdateCandidate |
     if (data.length < 50) break
     if (page === 10) throw new Error('Release discovery exceeded page limit')
   }
-  const release = selectRelease(all, current)
+  return selectRelease(all, current)
+}
+export async function discoverManualUpdate(current: string, target: ManualTarget): Promise<ManualUpdateCandidate | null> {
+  const release = await discoverRelease(current)
+  if (!release) return null
+  const [metadata, notes] = await Promise.all([
+    readVerified(release, 'update-' + release.channel + '-' + target.platform + '.json'),
+    readVerified(release, 'release-notes.txt')
+  ])
+  return readManualCandidate(release, JSON.parse(metadata.toString('utf8')), notes.toString('utf8'), target)
+}
+export async function discoverUpdate(current: string): Promise<UpdateCandidate | null> {
+  const release = await discoverRelease(current)
   if (!release) return null
   const nativeName = release.channel === 'stable' ? 'latest.yml' : 'prerelease.yml'
   const [metadata, notes, native] = await Promise.all([
