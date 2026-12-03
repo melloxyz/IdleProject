@@ -26,3 +26,45 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit --audit-level high
+
+  provenance-smoke:
+    name: Verify provenance with synthetic fixture
+    if: github.event_name == 'workflow_dispatch' && github.event.repository.private == false && github.repository == 'melloxyz/IdleProject'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Create synthetic non-release fixture
+        run: printf 'IdleProject provenance smoke\n%s\n%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > provenance-fixture.txt
+      - name: Attest synthetic fixture
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: provenance-fixture.txt
+      - name: Verify provenance and reject wrong signer and changed bytes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          args=(--repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --signer-digest "$GITHUB_SHA" --deny-self-hosted-runners --predicate-type https://slsa.dev/provenance/v1)
+          verified=false
+          for attempt in 1 2 3 4 5; do
+            if gh attestation verify provenance-fixture.txt "${args[@]}" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/security.yml"; then
+              verified=true
+              break
+            fi
+            sleep 5
+          done
+          test "$verified" = true
+          if gh attestation verify provenance-fixture.txt "${args[@]}" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"; then
+            echo "Wrong signer unexpectedly accepted" >&2
+            exit 1
+          fi
+          printf 'tampered\n' >> provenance-fixture.txt
+          if gh attestation verify provenance-fixture.txt "${args[@]}" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/security.yml"; then
+            echo "Changed bytes unexpectedly accepted" >&2
+            exit 1
+          fi
+          echo "Verified exact hosted provenance and rejected wrong signer and tampering"

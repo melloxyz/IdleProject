@@ -45,13 +45,33 @@ jobs:
   build:
     needs: validate
     uses: ./.github/workflows/build.yml
-  publish:
+  attest:
+    name: Attest verified release inventory
     needs: [validate, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: distribution-metadata
+          path: attested-metadata
+      - name: Attest exact SHA256SUMS inventory
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: attested-metadata/SHA256SUMS.txt
+
+  publish:
+    needs: [validate, build, attest]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: write
       actions: read
+      attestations: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

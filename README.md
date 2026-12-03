@@ -80,6 +80,26 @@ The production trust gate is deliberately closed in this baseline. A reviewed pu
 
 Checksums establish integrity, not independent publisher identity. No unsigned production updater activation, update server, credentials, or paid service is introduced here.
 
+### Artifact trust and manual updates
+
+Official tagged releases require a GitHub-hosted SLSA provenance attestation for the exact `SHA256SUMS.txt` inventory before publication. Verification binds the manifest to the expected repository, release workflow, tag and source/signer commit. Every listed asset is then checked by SHA-256. A digest alone proves integrity, not origin; GitHub provenance adds build identity but is not Windows Authenticode or macOS Developer ID signing. It does not protect against a compromised maintainer account, reviewed source or authorized workflow.
+
+Use only the official repository's release page, select the intended platform and version, and obtain its exact reviewed commit SHA. With Node.js 24 and a current authenticated GitHub CLI from a trusted installation, run the verifier from a trusted checkout:
+
+    node scripts/release-trust.mjs verify <downloaded-artifact> <SHA256SUMS.txt> <vVERSION> <40-character-commit-sha>
+
+Do not run a file if provenance or checksum verification fails. The verification command does not execute it. For unsigned builds, OS warnings remain applicable; do not bypass operating system protections. Production NSIS updates remain disabled until a separately approved publisher trust policy and isolated upgrade verification exist.
+
+**Portable update and rollback:** close all IdleProject windows and background processes normally, and make a private offline backup of the complete IdleProject-data directory. Keep the previous executable. The optional staging command verifies provenance and checksum before copying the new version next to the previous executable; it rejects overwrites, downgrades and channel changes and never launches the app:
+
+    node scripts/release-trust.mjs stage-portable <downloaded-portable.exe> <SHA256SUMS.txt> <vVERSION> <40-character-commit-sha> <previous-portable.exe>
+
+Launch the new executable only after successful staging. Copying is not atomic on all filesystems: an interrupted copy may leave an incomplete executable, which must not be run. If the update fails, close it and retain the new profile separately before restoring the pre-update backup with the old executable. Do not assume an older version can read a newer profile. Rollback is manual, not an automatic downgrade. Never upload IdleProject-data, which may contain session credentials; encryption can be device/user-bound.
+
+macOS DMGs remain manual: production auto-update requires appropriate signing/notarization and a ZIP target with matching update metadata. Linux AppImage remains manual: runtime and filesystem/executable permissions (including FUSE where required) vary across distributions. Keep the sandbox and OS security controls enabled. No certificate or paid service is introduced.
+
+Maintainer security: use least-privilege workflow tokens, SHA-pinned actions and 2FA. Before publication, configure and review protected main and version-tag rules, required checks, restricted release write access and immutable releases where available. These repository settings are separate from the in-repository release gate; owner approval is still required. A manual Dependency security workflow dispatch exercises provenance with a synthetic fixture, not a release or signing of binaries.
+
 ### Release metadata
 
 The distribution verification job assembles the exact platform artifacts, verifies the Windows NSIS blockmap, generates deterministic release notes from the current version's changelog, and emits SHA-256 checksums for all assets. The Windows NSIS manifest is YAML-compatible JSON: `latest.yml` for stable versions and `prerelease.yml` for 0.x or suffixed versions. Platform-specific `update-<channel>-<platform>.json` manifests identify files, SHA-256/SHA-512, sizes and roles. The NSIS candidate manifest references only Setup, never Portable. Linux, macOS and Portable remain manual distribution paths; their metadata does not imply automatic installation support. The Windows manifest uses an explicit channel filename, not a claim that GitHub's prerelease flag automatically selects the correct feed.
