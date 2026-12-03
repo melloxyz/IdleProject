@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Sessões paralelas</title>
+  <desc id="desc">Três sessões independentes lado a lado.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M4 8H10V24H4Z M13 4H19V24H13Z M22 8H28V24H22Z"/>
+</svg>

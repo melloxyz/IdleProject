@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Espaço de sessões</title>
+  <desc id="desc">Quatro módulos separados em torno de um espaço central.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M4 4H14V10H10V14H4Z M18 4H28V14H22V10H18Z M4 18H10V22H14V28H4Z M22 18H28V28H18V22H22Z"/>
+</svg>

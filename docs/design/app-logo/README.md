@@ -1,5 +1,19 @@
 # Exploração de símbolo do IdleProject
 
+## Nova rodada de conceitos
+
+![Sessões paralelas, Contas por painel e Espaço de sessões](sessoes.png)
+
+- [Sessões paralelas](05-sessoes-paralelas.svg) representa três instâncias lado a lado. A forma é fácil de distinguir, mas pode lembrar um gráfico.
+- [Contas por painel](06-contas-por-painel.svg) distingue as contas pela posição do marcador em cada janela. Comunica múltiplas contas com mais clareza, mas pode lembrar um botão de layout.
+- [Espaço de sessões](07-espaco-de-sessoes.svg) reúne quatro módulos em torno de um vazio central. A silhueta é compacta, mas pode lembrar um ícone de enquadramento.
+
+**Recomendação: Contas por painel.** É a leitura mais direta de uma conta por janela. Os marcadores e o vão central continuam visíveis a 16 px.
+
+A [prancha HTML](sessoes.html) contém 18 amostras renderizadas e inspecionadas no Chromium a 1×.
+
+## Histórico da primeira rodada
+
 ![Prancha com os três símbolos a 16, 32 e 64 px em fundos claro e escuro](prancha.png)
 
 A proposta representa um app desktop que organiza sessões isoladas em um painel. O símbolo funciona sozinho e considera a futura expansão por módulos específicos de cada jogo.
