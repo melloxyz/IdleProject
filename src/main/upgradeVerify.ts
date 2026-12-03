@@ -1,7 +1,7 @@
 import { app, BrowserWindow, session } from 'electron'
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { tmpdir } from 'node:os'
 import { partitionForAccount } from '@shared/partition'
 import { applyAction, emptySnapshot } from '@shared/workspace'
@@ -17,11 +17,11 @@ const tabId = 'r6-tab'
 /** Check the isolated directory before assigning Electron's userData or sessionData. */
 export function guardUpgradeProfile(profile: string | undefined, portable: boolean, phase: UpgradePhase): Fixture {
   if (!profile || !/^[a-f0-9]{32}$/.test(process.env.IDLEPROJECT_UPGRADE_NONCE ?? '')) throw new Error('Upgrade fixture requires an isolated profile')
-  const resolved = realpathSync(profile)
+  const resolved = realpathSync.native(profile)
   const parent = dirname(resolved)
   if (basename(resolved) !== (portable ? 'IdleProject-data' : 'profile') ||
       !/^idleproject-upgrade-[A-Za-z0-9]+$/.test(basename(parent)) ||
-      dirname(parent) !== realpathSync(tmpdir()) || !lstatSync(profile).isDirectory()) throw new Error('Unsafe upgrade fixture directory')
+      relative(realpathSync.native(tmpdir()), dirname(parent)) !== '' || !lstatSync(profile).isDirectory()) throw new Error('Unsafe upgrade fixture directory')
   const marker = join(parent, 'upgrade-fixture.json')
   const stat = lstatSync(marker)
   if (!stat.isFile() || stat.size > 1024) throw new Error('Invalid upgrade fixture marker')

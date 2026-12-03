@@ -29,6 +29,11 @@ describe('upgrade fixture guard', () => {
     expect(guardUpgradeProfile(profile, false, 'check')).toEqual(data)
     expect(() => guardUpgradeProfile(profile, false, 'rollback')).toThrow()
   })
+  it('accepts the same canonical Windows temporary directory with a different case', () => {
+    if (process.platform !== 'win32') return
+    const alternate = root.toUpperCase()
+    expect(guardUpgradeProfile(join(alternate, 'profile'), false, 'seed')).toEqual(data)
+  })
   it('rejects non-fixture paths and distribution mismatches', () => {
     expect(() => guardUpgradeProfile(root, false, 'seed')).toThrow()
     expect(() => guardUpgradeProfile(profile, true, 'seed')).toThrow()
