@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Partições refinado</title>
+  <desc id="desc">Duas câmaras espelhadas, com um vão diagonal contínuo e um marcador de sessão em cada lado.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M14 4H20L9 28Q3 28 3 22V15Q3 4 14 4Z M7 12H12V16H7Z M18 28H12L23 4Q29 4 29 10V17Q29 28 18 28Z M25 20H20V16H25Z"/>
+</svg>

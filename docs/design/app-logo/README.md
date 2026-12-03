@@ -1,5 +1,14 @@
 # Exploração de símbolo do IdleProject
 
+## Partições refinado
+
+![Partições original e refinado em fundos claro e escuro](refino-particoes.png)
+
+[Partições refinado](11-particoes-refinado.svg) mantém o contorno arredondado e a divisão diagonal da proposta escolhida. As duas câmaras têm a mesma forma, com rotação de 180 graus, e o vão mantém a largura ao longo do corte. Os marcadores horizontais representam sessões distintas em um mesmo painel.
+
+A [comparação](refino-particoes.html) foi renderizada a 1× no Chromium. O vão e os dois marcadores permanecem distinguíveis a 16, 32 e 64 px nos dois fundos.
+
+
 ## Partições, canais e órbitas
 
 ![Partições, Multiplex e Sessões em órbita](particoes.png)
