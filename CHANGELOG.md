@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-03
+
+### Added
+- Define and test a bounded declarative native extension manifest and in-memory package integrity contract; installation and execution remain unavailable.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added
