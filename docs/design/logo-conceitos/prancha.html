@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IdleProject · Ícone do app</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.4 "Segoe UI", system-ui, sans-serif; color: #141414; background: #f3f3f1; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 880px; margin: auto; padding: 40px 32px 36px; }
+    .project { margin: 0; font-size: 14px; font-weight: 650; color: #535353; }
+    h1 { margin: 2px 0 10px; font-size: clamp(42px, 7vw, 64px); line-height: 1; letter-spacing: -.055em; }
+    .intro { margin: 0; color: #535353; }
+    .board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 28px; overflow: hidden; border: 1px solid #d7d7d3; border-radius: 16px; }
+    .tone { background: #fff; padding: 16px 20px 20px; }
+    .tone h2 { margin: 0; font-size: 14px; }
+    .dark { color: #fff; background: #141414; }
+    .large { display: grid; place-items: center; min-height: 232px; }
+    .sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; border-top: 1px solid #e6e6e3; padding-top: 12px; }
+    .dark .sizes { border-color: #424242; }
+    figure { display: grid; grid-template-rows: 64px auto; justify-items: center; align-items: center; gap: 4px; margin: 0; }
+    img { display: block; }
+    figcaption { color: #535353; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .dark figcaption { color: #bdbdbd; }
+    @media (max-width: 620px) {
+      main { padding: 24px 16px; }
+      .board { grid-template-columns: 1fr; }
+      .large { min-height: 180px; }
+      .large img { width: 144px; height: 144px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="project">IdleProject</p>
+      <h1>Ícone do app</h1>
+      <p class="intro">Símbolo Painel em monocromia, sobre fundo arredondado.</p>
+    </header>
+    <div class="board">
+      <section class="tone">
+        <h2>Fundo claro</h2>
+        <div class="large"><img src="../../../assets/icon.png" alt="Ícone Painel do IdleProject" width="208" height="208"></div>
+        <div class="sizes">
+          <figure>
+            <img src="../../../assets/icon.png" alt="" width="16" height="16">
+            <figcaption>16 px</figcaption>
+          </figure>
+          <figure>
+            <img src="../../../assets/icon.png" alt="" width="32" height="32">
+            <figcaption>32 px</figcaption>
+          </figure>
+          <figure>
+            <img src="../../../assets/icon.png" alt="" width="64" height="64">
+            <figcaption>64 px</figcaption>
+          </figure>
+        </div>
+      </section>
+      <section class="tone dark">
+        <h2>Fundo escuro</h2>
+        <div class="large"><img src="../../../assets/icon.png" alt="Ícone Painel do IdleProject" width="208" height="208"></div>
+        <div class="sizes">
+          <figure>
+            <img src="../../../assets/icon.png" alt="" width="16" height="16">
+            <figcaption>16 px</figcaption>
+          </figure>
+          <figure>
+            <img src="../../../assets/icon.png" alt="" width="32" height="32">
+            <figcaption>32 px</figcaption>
+          </figure>
+          <figure>
+            <img src="../../../assets/icon.png" alt="" width="64" height="64">
+            <figcaption>64 px</figcaption>
+          </figure>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
