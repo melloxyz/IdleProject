@@ -1,91 +1,138 @@
-import electronUpdater, { type AppUpdater } from 'electron-updater'
+import { app, autoUpdater as electronAutoUpdater } from 'electron'
+import electronUpdater from 'electron-updater'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { allowClose } from './appSession'
-import {
-  reduceUpdateStatus,
-  type UpdateCommand,
-  type UpdateEvent,
-  type UpdateStatus
-} from '@shared/updateStatus'
+import { UpdateController } from '@shared/updateController'
+import { updaterDisabledReason, validateNativeManifest, type UpdateCandidate } from '@shared/updatePolicy'
+import type { UpdateCommand, UpdateStatus } from '@shared/updateStatus'
+import { discoverUpdate, verifyDownloadedInstaller } from './updateFeed'
+import { recordDiagnostic } from './diagnostics'
 
-function getAutoUpdater(): AppUpdater {
-  // electron-updater is CJS; destructure from the default export for ESM (electron-builder#7976).
-  const { autoUpdater } = electronUpdater
-  return autoUpdater
+const CHECK_INTERVAL = 6 * 60 * 60 * 1000
+// R5 must explicitly approve a production trust policy before network activation.
+const productionTrustApproved: boolean = false
+let controller: UpdateController | null = null
+let status: UpdateStatus = { phase: 'disabled', reason: 'development' }
+let started = false
+let interval: ReturnType<typeof setInterval> | undefined
+let installTimeout: ReturnType<typeof setTimeout> | undefined
+
+// Only a packaged, reviewed publisher configuration can activate native updates.
+// The unsigned baseline intentionally ships without app-update.yml (publish: null).
+function hasApprovedConfig(): boolean {
+  if (!productionTrustApproved) return false
+  try {
+    const config: unknown = JSON.parse(readFileSync(join(process.resourcesPath, 'app-update.yml'), 'utf8'))
+    if (!config || typeof config !== 'object' || Array.isArray(config)) return false
+    const value = config as Record<string, unknown>
+    return value.updaterCacheDirName === 'idleproject-updater' &&
+      Array.isArray(value.publisherName) && value.publisherName.length > 0 &&
+      value.publisherName.every(name => typeof name === 'string' && name.trim().length > 0)
+  } catch { return false }
 }
-
-let status: UpdateStatus = { phase: 'idle' }
-let send: ((next: UpdateStatus) => void) | null = null
-let persist: (() => Promise<void>) | null = null
-
-function emit(event: UpdateEvent): void {
-  status = reduceUpdateStatus(status, event)
-  send?.(status)
-}
-
+export function getUpdateStatus(): UpdateStatus { return status }
 export function startUpdater(options: {
   isPackaged: boolean
   platform: NodeJS.Platform
+  arch: string
+  portable: boolean
+  verifying: boolean
   send: (next: UpdateStatus) => void
   persist: () => Promise<void>
+  resume: () => void
+  onQuitForUpdate: () => void
 }): void {
-  send = options.send
-  persist = options.persist
-  // Independent release feed not yet configured.
-  const releaseFeedConfigured = false
-  if (!releaseFeedConfigured || !options.isPackaged || options.platform !== 'win32') {
-    return
+  if (started) return
+  started = true
+  const publish = (next: UpdateStatus) => {
+    status = next
+    options.send(next)
+    if (next.phase === 'error') recordDiagnostic('update-failed')
   }
+  const reason = updaterDisabledReason({ ...options, configured: hasApprovedConfig() })
+  if (reason) { publish({ phase: 'disabled', reason }); return }
 
-  const updater = getAutoUpdater()
-  updater.autoDownload = true
+  const updater = electronUpdater.autoUpdater
+  updater.autoDownload = false
   updater.autoInstallOnAppQuit = false
-  updater.on('checking-for-update', () => {
-    console.log('updater checking')
-    emit({ type: 'checking' })
-  })
-  updater.on('update-available', (info) => {
-    emit({ type: 'available', version: info.version })
-  })
-  updater.on('update-not-available', () => {
-    emit({ type: 'not-available' })
-  })
-  updater.on('download-progress', () => {
-    emit({ type: 'progress' })
-  })
-  updater.on('update-downloaded', (info) => {
-    emit({ type: 'downloaded', version: info.version })
-  })
-  updater.on('error', (error) => {
-    console.error('updater error', error)
-    emit({ type: 'error' })
-  })
+  updater.disableWebInstaller = true
+  updater.allowDowngrade = false
+  updater.logger = null
+  let activeCandidate: UpdateCandidate | null = null
+  let installer: string | null = null
+  let progress: ((percent: number) => void) | null = null
 
-  console.log('updater start')
-  void updater.checkForUpdates().catch((error: unknown) => {
-    console.error('updater check failed', error)
-    emit({ type: 'error' })
+  updater.on('download-progress', value => progress?.(value.percent))
+  updater.on('error', () => {
+    if (installTimeout && controller?.status.phase === 'installing') {
+      clearTimeout(installTimeout)
+      installTimeout = undefined
+      controller.installationFailed()
+    }
+  })
+  electronAutoUpdater.on('before-quit-for-update', () => {
+    if (controller?.status.phase !== 'installing') return
+    if (installTimeout) clearTimeout(installTimeout)
+    installTimeout = undefined
+    allowClose()
+    options.onQuitForUpdate()
+  })
+  controller = new UpdateController({
+    check: async () => {
+      activeCandidate = null
+      installer = null
+      const candidate = await discoverUpdate(app.getVersion())
+      if (!candidate) return null
+      const channel = candidate.channel === 'stable' ? 'latest' : 'prerelease'
+      updater.setFeedURL({ provider: 'generic', url: candidate.url, channel })
+      updater.channel = channel
+      updater.allowPrerelease = candidate.channel === 'prerelease'
+      updater.allowDowngrade = false // The channel setter implicitly enables downgrades.
+      const result = await updater.checkForUpdates()
+      if (!result?.isUpdateAvailable || !validateNativeManifest(result.updateInfo, candidate)) throw new Error('Updater candidate mismatch')
+      activeCandidate = candidate
+      return candidate
+    },
+    download: async (candidate, report) => {
+      if (candidate !== activeCandidate) throw new Error('Unexpected candidate')
+      progress = report
+      installer = null
+      try {
+        const paths = await updater.downloadUpdate()
+        if (paths.length !== 1) throw new Error('Unexpected downloaded files')
+        await verifyDownloadedInstaller(paths[0], candidate)
+        installer = paths[0]
+      } finally { progress = null }
+    },
+    prepare: async () => {
+      if (!installer || !activeCandidate) throw new Error('Missing verified installer')
+      await verifyDownloadedInstaller(installer, activeCandidate)
+      await options.persist()
+    },
+    install: () => {
+      installTimeout = setTimeout(() => controller?.installationFailed(), 15_000)
+      updater.quitAndInstall(false, true)
+    },
+    resume: () => {
+      clearTimeout(installTimeout)
+      installTimeout = undefined
+      options.resume()
+    }
+  }, publish)
+  publish(controller.status)
+  void controller.command('check')
+  interval = setInterval(() => {
+    if (controller && ['idle', 'current'].includes(controller.status.phase)) void controller.command('check')
+  }, CHECK_INTERVAL)
+  interval.unref()
+  app.once('will-quit', () => {
+    if (interval) clearInterval(interval)
+    if (installTimeout) clearTimeout(installTimeout)
+    installTimeout = undefined
   })
 }
 
 export async function handleUpdateCommand(command: UpdateCommand): Promise<void> {
-  if (command !== 'apply' && command !== 'later') {
-    return
-  }
-  if (status.phase !== 'ready') {
-    return
-  }
-  if (command === 'later') {
-    emit({ type: 'later' })
-    return
-  }
-  if (!persist) {
-    return
-  }
-  try {
-    await persist()
-    allowClose()
-    getAutoUpdater().quitAndInstall()
-  } catch (error) {
-    console.error('updater apply failed', error)
-  }
+  await controller?.command(command)
 }

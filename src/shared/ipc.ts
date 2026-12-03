@@ -34,7 +34,7 @@ export type IdleProjectAPI = {
   onMetrics: (handler: (metrics: MetricsPayload) => void) => () => void
   onNavigation: (handler: (nav: NavigationState) => void) => () => void
   onUpdate: (handler: (status: UpdateStatus) => void) => () => void
-  /** No-op unless main status is `ready`; main enforces this. */
+  getUpdateStatus: () => Promise<UpdateStatus>
   updateCommand: (command: UpdateCommand) => Promise<void>
 }
 

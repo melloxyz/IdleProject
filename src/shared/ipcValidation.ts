@@ -104,5 +104,5 @@ export function validateStage(v: unknown): v is StageReport {
 }
 
 export function validateCommand(kind: 'window' | 'update', value: unknown): boolean {
-  return oneOf(value, kind === 'window' ? ['min', 'max', 'close', 'isMaximized', 'quit'] : ['apply', 'later'])
+  return oneOf(value, kind === 'window' ? ['min', 'max', 'close', 'isMaximized', 'quit'] : ['check', 'download', 'apply', 'later', 'retry'])
 }
