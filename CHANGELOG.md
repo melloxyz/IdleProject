@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-03
+
+### Added
+- Add the native extension settings center for reviewed local packages, per-account static panels, update and removal, in all four supported languages.
+
 ## [0.4.4] - 2026-12-03
 
 ### Added

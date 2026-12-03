@@ -1,0 +1,116 @@
+import { dialog, type BrowserWindow } from 'electron'
+import { extname } from 'node:path'
+import type { WorkspaceSnapshot } from '../../shared/types'
+import { extensionMatchesOrigin, isExtensionOrigin } from '../../shared/extensions/manifest'
+import { extensionText } from '../../shared/extensions/centerText'
+import { validateExtensionCommand, type CenterResult } from '../../shared/extensions/center'
+import { ExtensionRegistry } from './registry'
+import { AccountGenerations } from './accountGenerations'
+
+function accountOrigin(snapshot:WorkspaceSnapshot,id:string):string|undefined {
+  if(!Object.hasOwn(snapshot.accounts,id)) return undefined
+  try {
+    const origin=new URL(snapshot.accounts[id].homeUrl).origin
+    return isExtensionOrigin(origin)?origin:undefined
+  } catch {return undefined}
+}
+
+// The only public surface is the trusted-shell handler registered in main.
+// Native dialogs retain the selected path and require explicit confirmation.
+export class ExtensionCenter {
+  private busy=false
+  private epoch=0
+  // No production game-data provider exists yet. Track real session generations
+  // for static panel eligibility only; never create a game-data lease here.
+  private readonly generations=new AccountGenerations(()=>undefined)
+  sessionChanged(id:string,url?:string):void {
+    this.generations.invalidate(id)
+    if(!url||this.snapshot().accounts[id]?.status!=='running')return
+    try{const origin=new URL(url).origin;if(isExtensionOrigin(origin))this.generations.activate(id,origin)}catch{/* Fail closed. */}
+  }
+  invalidateAll():void {this.epoch++;this.generations.invalidateAll()}
+  private constructor(private registry:ExtensionRegistry|null,private readonly snapshot:()=>WorkspaceSnapshot) {}
+  static async open(root:string,version:string,snapshot:()=>WorkspaceSnapshot) {
+    try { return new ExtensionCenter(await ExtensionRegistry.open(root,version,id=>accountOrigin(snapshot(),id)),snapshot) }
+    catch { return new ExtensionCenter(null,snapshot) }
+  }
+  result(status:CenterResult['status']='ok'):CenterResult {
+    const registry=this.registry
+    if(!registry) return {status:'unavailable',entries:[]}
+    const snapshot=this.snapshot()
+    return {status,entries:registry.list().map(e=>{
+      const panel=registry.panel(e.manifest.id,e.digest)
+      const accounts=Object.keys(snapshot.accounts).filter(id=>{
+        const origin=accountOrigin(snapshot,id)
+        return origin!==undefined&&extensionMatchesOrigin(e.manifest,origin)
+      }).map(id=>{
+        const enabled=registry.authority(e.manifest.id,id)?.permissions.includes('panel.render')===true
+        const live=this.generations.resolve(id)?.origin===accountOrigin(snapshot,id)&&snapshot.accounts[id].status==='running'
+        return {id,enabled,live}
+      })
+      return {manifest:e.manifest,digest:e.digest,compatible:e.compatible,hasPanel:panel!==null,panel:e.compatible&&accounts.some(a=>a.enabled&&a.live)?panel:null,accounts}
+    })}
+  }
+  async command(input:unknown,window:BrowserWindow,allowed:()=>boolean):Promise<CenterResult> {
+    if(!validateExtensionCommand(input)) throw new Error('Invalid extension command')
+    if(!this.registry) return this.result()
+    if(input.kind==='list') return this.result()
+    if(this.busy||!allowed()) return this.result('failed')
+    this.busy=true
+    const registry=this.registry
+    const locale=this.snapshot().locale
+    const t=(key:Parameters<typeof extensionText>[1])=>extensionText(locale,key)
+    const epoch=this.epoch
+    const active=()=>this.epoch===epoch&&this.registry===registry&&allowed()&&!window.isDestroyed()
+    const confirm=async(message:string,detail:string)=>{
+      const response=await dialog.showMessageBox(window,{type:'warning',title:t('title'),message,detail,buttons:[t('cancel'),t('confirm')],defaultId:0,cancelId:0,noLink:true})
+      return response.response===1&&active()
+    }
+    try {
+      if(input.kind==='pick'){
+        const picked=await dialog.showOpenDialog(window,{title:t('review'),properties:['openFile'],filters:[{name:'IdleProject (.idleext)',extensions:['idleext']}]})
+        const path=picked.filePaths[0]
+        if(picked.canceled||!path||!active()) return this.result('cancelled')
+        if(extname(path).toLowerCase()!=='.idleext') return this.result('failed')
+        const review=await registry.review(path), m=review.manifest
+        const detail=[m.id,m.version, m.name[locale]??m.name.en,m.description[locale]??m.description.en,
+          t('scope')+': '+(m.scope.kind==='universal'?t('all'):m.scope.origins.join(', ')),
+          t('requested')+': '+(m.permissions.join(', ')||t('none')),t('reviewWarning')].join('\n')
+        if(!await confirm(review.previousDigest?t('update'):t('review'),detail)) return this.result('cancelled')
+        await registry.install(path,{digest:review.digest,previousDigest:review.previousDigest})
+      } else if(input.kind==='remove'){
+        const e=registry.list().find(e=>e.manifest.id===input.id&&e.digest===input.digest)
+        if(!e) return this.result('failed')
+        if(!await confirm(t('removeWarning'),e.manifest.id+' '+e.manifest.version)) return this.result('cancelled')
+        await registry.uninstall(input.id,input.digest)
+      } else if(input.kind==='enable'){
+        const origin=accountOrigin(this.snapshot(),input.accountId)
+        const e=registry.list().find(e=>e.manifest.id===input.id&&e.digest===input.digest)
+        if(!origin||!e?.compatible||!extensionMatchesOrigin(e.manifest,origin)||!registry.panel(input.id,input.digest)) return this.result('failed')
+        if(!await confirm(t('enableWarning'),e.manifest.id+'\n'+this.snapshot().accounts[input.accountId].name+'\n'+input.accountId+'\n'+origin+'\npanel.render')) return this.result('cancelled')
+        if(accountOrigin(this.snapshot(),input.accountId)!==origin) return this.result('failed')
+        await registry.enable(input.id,input.accountId,origin,['panel.render'],input.digest)
+      } else if(input.kind==='disable'){
+        if(!registry.list().some(e=>e.manifest.id===input.id&&e.digest===input.digest)) return this.result('failed')
+        await registry.disable(input.id,input.accountId)
+      }
+      return this.result()
+    } catch {return this.result('failed')}
+    finally {this.busy=false}
+  }
+  async revokeAccount(id:string):Promise<void>{
+    this.epoch++
+    this.generations.invalidate(id)
+    const registry=this.registry
+    if(!registry) throw new Error('Extension registry unavailable')
+    if(!this.busy&&!registry.list().some(e=>e.consents.some(c=>c.accountId===id))) return
+    try{await registry.revokeAccount(id)}catch{this.registry=null;throw new Error('Extension registry unavailable')}
+  }
+  async revokeAll():Promise<void>{
+    this.invalidateAll()
+    const registry=this.registry
+    if(!registry) throw new Error('Extension registry unavailable')
+    if(!this.busy&&!registry.list().some(e=>e.consents.length)) return
+    try{await registry.revokeAll()}catch{this.registry=null;throw new Error('Extension registry unavailable')}
+  }
+}

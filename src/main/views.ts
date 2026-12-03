@@ -36,6 +36,7 @@ let onActivity: ((accountId: string, at: number) => void) | null = null
 let onCrash: ((accountId: string) => void) | null = null
 let onLoadFailure: ((accountId: string) => void) | null = null
 let onLoadSuccess: ((accountId: string) => void) | null = null
+let onSessionChanged: ((accountId: string, url?: string) => void) | null = null
 
 function loadFailed(accountId: string, code?: number): void {
   recordDiagnostic('game-load-failed', code)
@@ -83,8 +84,13 @@ function touch(accountId: string): void {
 function attachSessionHandlers(account: Account, contents: WebContents): void {
   configureGameContents(contents, account.name, () => chromeWindow)
 
+  const current=()=>live.get(account.id)?.view.webContents===contents && !contents.isDestroyed()
+  contents.on('did-start-navigation', details => { if(details.isMainFrame && current()) onSessionChanged?.(account.id) })
   contents.on('did-navigate', () => emitNav(account.id, contents))
-  contents.on('did-navigate-in-page', () => emitNav(account.id, contents))
+  contents.on('did-navigate-in-page', (_event,_url,isMainFrame) => {
+    if(isMainFrame&&current())onSessionChanged?.(account.id,contents.getURL())
+    emitNav(account.id, contents)
+  })
   contents.on('page-title-updated', () => emitNav(account.id, contents))
   contents.on('did-finish-load', () => {
     const item = live.get(account.id)
@@ -92,18 +98,20 @@ function attachSessionHandlers(account: Account, contents: WebContents): void {
     // Chromium can change its origin-scoped zoom on navigation.
     if (Math.abs(contents.getZoomFactor() - item.zoomFactor) > 0.001) contents.setZoomFactor(item.zoomFactor)
     emitNav(account.id, contents)
+    onSessionChanged?.(account.id,contents.getURL())
     onLoadSuccess?.(account.id)
   })
   contents.on('before-input-event', () => touch(account.id))
   attachAccountLoop(contents, 'game')
   contents.on('media-started-playing', () => touch(account.id))
   contents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => {
-    if (isNavigationFailure(code, isMainFrame) && live.get(account.id)?.view.webContents === contents) loadFailed(account.id, code)
+    if (isNavigationFailure(code, isMainFrame) && live.get(account.id)?.view.webContents === contents) {onSessionChanged?.(account.id);loadFailed(account.id, code)}
   })
   contents.on('render-process-gone', (_event, details) => {
     const item = live.get(account.id)
     if (!item || item.view.webContents !== contents || item.crashed) return
     item.crashed = true
+    onSessionChanged?.(account.id)
     setVisible(item, false)
     recordDiagnostic('game-crash', details.exitCode)
     onCrash?.(account.id)
@@ -162,6 +170,7 @@ function destroyView(accountId: string): void {
     return
   }
   live.delete(accountId)
+  onSessionChanged?.(accountId)
   if (item.poppedOut && !item.poppedOut.isDestroyed()) {
     item.poppedOut.contentView.removeChildView(item.view)
     item.poppedOut.destroy()
@@ -184,12 +193,14 @@ export function setViewCallbacks(callbacks: {
   crash?: (accountId: string) => void
   loadFailure?: (accountId: string) => void
   loadSuccess?: (accountId: string) => void
+  sessionChanged?: (accountId: string, url?: string) => void
 }): void {
   onNavigation = callbacks.navigation ?? null
   onActivity = callbacks.activity ?? null
   onCrash = callbacks.crash ?? null
   onLoadFailure = callbacks.loadFailure ?? null
   onLoadSuccess = callbacks.loadSuccess ?? null
+  onSessionChanged = callbacks.sessionChanged ?? null
 }
 
 export function liveViews(): Map<string, LiveView> {

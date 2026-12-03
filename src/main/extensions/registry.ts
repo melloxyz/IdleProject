@@ -1,4 +1,5 @@
 import { lstat } from 'node:fs/promises'
+import { parseStaticPanel } from '../../shared/extensions/center'
 import { join } from 'node:path'
 import { compareUpdateVersions } from '../../shared/updatePolicy'
 import { extensionCompatible, extensionMatchesOrigin, isExtensionOrigin, parseExtensionJson, type ExtensionPermission } from '../../shared/extensions/manifest'
@@ -138,6 +139,14 @@ export class ExtensionRegistry {
     if (!e || !extensionCompatible(e.pkg.manifest, this.version)) return null
     const c = e.consents.find(c => c.accountId === accountId)
     return c && this.resolveAccountOrigin(accountId) === c.origin ? structuredClone(c) : null
+  }
+  // Fixed resource path, validated installed bytes; no arbitrary file or renderer path.
+  panel(id: string, digest: string) {
+    const e = this.require(id, digest)
+    if (!e.pkg.manifest.permissions.includes('panel.render') || !e.pkg.manifest.files.some(f => f.path === 'panel.json')) return null
+    const raw = exactRecord(parseExtensionJson(e.pkg.text, 1_500_000), ['format', 'entries'])
+    const entry = (raw.entries as {path:string;base64:string}[]).find(f => f.path === 'panel.json')
+    return entry ? parseStaticPanel(decodeUtf8(Buffer.from(entry.base64, 'base64'))) : null
   }
   // A main-only authority snapshot, never an authorization by itself.
   authority(id: string, accountId: string) {
