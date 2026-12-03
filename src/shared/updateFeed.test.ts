@@ -19,12 +19,12 @@ const entries = [
 function feed(overrides: { notes?: string; native?: object; metadata?: object; omit?: string; corrupt?: string } = {}) {
   const assets = entries.map(({ name, role, bytes }) => ({ name, role, size: bytes.length, sha256: digest(bytes), sha512: digest(bytes, 'sha512') }))
   const native = { version, path: installer, sha512: assets[0].sha512, files: [{ url: installer, size: data.length, sha512: assets[0].sha512 }], ...overrides.native }
-  const metadata = { schemaVersion: 1, version, channel: 'prerelease', platform: 'win-x64', updateMode: 'nsis-candidate', notes: 'release-notes.json', assets, ...overrides.metadata }
+  const metadata = { schemaVersion: 1, version, channel: 'stable', platform: 'win-x64', updateMode: 'nsis-candidate', notes: 'release-notes.json', assets, ...overrides.metadata }
   const payloads = new Map(entries.map(({ name, bytes }) => [name, bytes]))
-  payloads.set('update-prerelease-win-x64.json', Buffer.from(JSON.stringify(metadata)))
-  payloads.set('prerelease.yml', Buffer.from(JSON.stringify(native)))
+  payloads.set('update-stable-win-x64.json', Buffer.from(JSON.stringify(metadata)))
+  payloads.set('latest.yml', Buffer.from(JSON.stringify(native)))
   payloads.set('release-notes.txt', Buffer.from(overrides.notes ?? 'Fixed workspace.'))
-  const releases = [{ tag_name: 'v' + version, draft: false, prerelease: true, assets: [...payloads].filter(([name]) => name !== overrides.omit).map(([name, bytes]) => ({ name, size: bytes.length, state: 'uploaded', digest: 'sha256:' + digest(bytes), browser_download_url: root + name })) }]
+  const releases = [{ tag_name: 'v' + version, draft: false, prerelease: false, assets: [...payloads].filter(([name]) => name !== overrides.omit).map(([name, bytes]) => ({ name, size: bytes.length, state: 'uploaded', digest: 'sha256:' + digest(bytes), browser_download_url: root + name })) }]
   const mock = vi.fn(async (url: URL) => {
     if (url.hostname === 'api.github.com') return new Response(JSON.stringify(releases))
     const name = url.href.slice(root.length)
@@ -40,12 +40,12 @@ describe('update feed', () => {
   it('selects and validates exact metadata without downloading executable', async () => {
     const fetch = feed()
     const candidate = await discoverUpdate('0.1.0')
-    expect(candidate).toMatchObject({ version, channel: 'prerelease', installer, size: data.length, sha256: digest(data), sha512: digest(data, 'sha512'), notes: 'Fixed workspace.' })
+    expect(candidate).toMatchObject({ version, channel: 'stable', installer, size: data.length, sha256: digest(data), sha512: digest(data, 'sha512'), notes: 'Fixed workspace.' })
     expect(fetch).toHaveBeenCalledTimes(4)
     expect(fetch.mock.calls.some(([url]) => url.href.endsWith('.exe'))).toBe(false)
   })
   it.each([
-    { omit: 'prerelease.yml' },
+    { omit: 'latest.yml' },
     { corrupt: 'release-notes.txt' },
     { notes: '<img src=x>' },
     { metadata: { platform: 'mac-x64' } },
@@ -73,7 +73,7 @@ describe('update feed', () => {
     const dir = await mkdtemp(join(tmpdir(), 'idle-update-fixture-'))
     try {
       const path = join(dir, installer)
-      const candidate: UpdateCandidate = { version, channel: 'prerelease', installer, size: data.length, sha256: digest(data), sha512: digest(data, 'sha512'), notes: '', url: root }
+      const candidate: UpdateCandidate = { version, channel: 'stable', installer, size: data.length, sha256: digest(data), sha512: digest(data, 'sha512'), notes: '', url: root }
       await writeFile(path, data)
       await expect(verifyDownloadedInstaller(path, candidate)).resolves.toBeUndefined()
       await expect(verifyDownloadedInstaller(path, { ...candidate, sha512: 'bad' })).rejects.toThrow()

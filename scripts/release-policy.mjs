@@ -5,8 +5,8 @@ export function parseVersion(value) {
   return { core: match.slice(1, 4).map(BigInt), pre: match[4]?.split('.') ?? [] }
 }
 export function releaseChannel(value) {
-  const { core, pre } = parseVersion(value)
-  return core[0] === 0n || pre.length ? 'prerelease' : 'stable'
+  const { pre } = parseVersion(value)
+  return pre.length ? 'prerelease' : 'stable'
 }
 export function compareVersions(a, b) {
   const x = parseVersion(a), y = parseVersion(b)

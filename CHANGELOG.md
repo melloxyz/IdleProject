@@ -4,6 +4,12 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.1.2-beta.1] - 2026-12-03
+
+### Changed
+- Publish unsuffixed versions as normal releases, reserving prereleases for explicit preview suffixes.
+- Allow preview clients to discover newer normal releases without opting normal clients into previews.
+
 ## [0.1.1] - 2026-12-03
 
 ### Changed

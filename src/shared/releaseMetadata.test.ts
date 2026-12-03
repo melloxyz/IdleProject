@@ -33,26 +33,26 @@ function fixture(run: (dir: string, call: () => string) => void) {
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 describe('release metadata', () => {
-  it('generates deterministic exact-version manifests and notes, never a stable feed for 0.x', () => fixture((dir, call) => {
+  it('generates deterministic exact-version manifests and notes, normal feed for unsuffixed 0.x', () => fixture((dir, call) => {
     call()
     const path = (name: string) => join(dir, 'release-assets', name)
-    const native = JSON.parse(readFileSync(path('prerelease.yml'), 'utf8'))
+    const native = JSON.parse(readFileSync(path('latest.yml'), 'utf8'))
     expect(native.version).toBe(version)
     expect(native.files).toEqual([{ url: setup, size: payload.length, sha512: createHash('sha512').update(payload).digest('base64') }])
     expect(native.releaseNotes).toContain('Corrected workspace.')
     expect(native.releaseNotes).not.toContain('Pending only')
     expect(native.releaseNotes).not.toContain('Old notes')
-    expect(existsSync(path('latest.yml'))).toBe(false)
+    expect(existsSync(path('prerelease.yml'))).toBe(false)
     for (const id of Object.keys(platforms)) {
-      const manifest = JSON.parse(readFileSync(path('update-prerelease-' + id + '.json'), 'utf8'))
+      const manifest = JSON.parse(readFileSync(path('update-stable-' + id + '.json'), 'utf8'))
       expect(manifest.version).toBe(version)
       expect(manifest.platform).toBe(id)
-      expect(manifest.channel).toBe('prerelease')
+      expect(manifest.channel).toBe('stable')
       expect(manifest.assets.map((f: { name: string }) => f.name)).toEqual(platforms[id as keyof typeof platforms])
       expect(manifest.updateMode).toBe(id === 'win-x64' ? 'nsis-candidate' : 'manual')
     }
     const before = readFileSync(path('SHA256SUMS.txt'), 'utf8')
-    expect(before).toContain('prerelease.yml')
+    expect(before).toContain('latest.yml')
     expect(before).toContain(setup + '.blockmap')
     expect(before).toContain('release-notes.txt')
     expect(before).toContain('release-notes.json')
@@ -77,25 +77,25 @@ describe('release metadata', () => {
   }))
   it('rejects modified generated metadata instead of silently overwriting it', () => fixture((dir, call) => {
     call()
-    writeFileSync(join(dir, 'release-assets', 'prerelease.yml'), '{}')
+    writeFileSync(join(dir, 'release-assets', 'latest.yml'), '{}')
     expect(call).toThrow()
   }))
   it('isolates stable metadata from prerelease metadata', () => fixture((dir, call) => {
     const root = join(dir, 'release-assets')
-    writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: '1.0.0' }))
-    writeFileSync(join(dir, 'CHANGELOG.md'), notes.replace('## [0.1.0]', '## [1.0.0]'))
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: '0.1.2-beta.1' }))
+    writeFileSync(join(dir, 'CHANGELOG.md'), notes.replace('## [0.1.0]', '## [0.1.2-beta.1]'))
     for (const [id, names] of Object.entries(platforms)) {
       for (const name of names) {
-        const next = name.replace('0.1.0', '1.0.0')
+        const next = name.replace('0.1.0', '0.1.2-beta.1')
         writeFileSync(join(root, next), readFileSync(join(root, name)))
         rmSync(join(root, name))
       }
-      writeFileSync(join(root, 'sbom-' + id + '.json'), JSON.stringify({ bomFormat: 'CycloneDX', metadata: { component: { version: '1.0.0' } }, components: [{ name: 'fixture' }] }))
+      writeFileSync(join(root, 'sbom-' + id + '.json'), JSON.stringify({ bomFormat: 'CycloneDX', metadata: { component: { version: '0.1.2-beta.1' } }, components: [{ name: 'fixture' }] }))
     }
     call()
-    expect(existsSync(join(root, 'latest.yml'))).toBe(true)
-    expect(existsSync(join(root, 'prerelease.yml'))).toBe(false)
-    expect(JSON.parse(readFileSync(join(root, 'update-stable-win-x64.json'), 'utf8')).channel).toBe('stable')
+    expect(existsSync(join(root, 'prerelease.yml'))).toBe(true)
+    expect(existsSync(join(root, 'latest.yml'))).toBe(false)
+    expect(JSON.parse(readFileSync(join(root, 'update-prerelease-win-x64.json'), 'utf8')).channel).toBe('prerelease')
   }))
   it('rejects a mismatched SBOM, and blocks invalid release dates and links', () => fixture((dir, call) => {
     const root = join(dir, 'release-assets')

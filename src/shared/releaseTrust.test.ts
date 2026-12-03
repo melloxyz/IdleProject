@@ -78,6 +78,28 @@ describe('release trust', () => {
     expect(await readFile(join(f.profile, 'synthetic-session.txt'), 'utf8')).toBe('unchanged')
     expect((await readdir(f.installed)).sort()).toEqual(['IdleProject-0.1.0-portable-x64.exe', name, 'IdleProject-data'].sort())
   })
+  it('permits a verified newer normal release after a preview without changing the profile', async () => {
+    const f = await fixture()
+    const previous = join(f.installed, 'IdleProject-0.2.0-beta.1-portable-x64.exe')
+    await writeFile(previous, 'preview binary')
+    const result = await stagePortable({ ...f, previous, ...policy, attest: proof })
+    expect(result.version).toBe('0.2.0')
+    expect(await readFile(previous, 'utf8')).toBe('preview binary')
+    expect(await readFile(join(f.profile, 'synthetic-session.txt'), 'utf8')).toBe('unchanged')
+  })
+  it('allows the historical v0.1.1 to stage its bridge but does not opt normal users into previews', async () => {
+    const f = await fixture()
+    const version = '0.1.2-beta.1'
+    const artifactName = 'IdleProject-' + version + '-portable-x64.exe'
+    const artifact = join(f.installed, '..', 'incoming', artifactName)
+    const old = join(f.installed, 'IdleProject-0.1.1-portable-x64.exe')
+    await writeFile(artifact, bytes)
+    await writeFile(f.checksum, digest + '  ' + artifactName + '\n')
+    await writeFile(old, 'historical binary')
+    const options = { ...f, artifact, tag: 'v' + version, sha, attest: proof }
+    await expect(stagePortable(options)).rejects.toThrow('compatible release channel')
+    expect((await stagePortable({ ...options, previous: old })).version).toBe(version)
+  })
   it('rejects staging inside the actual profile and a changed manifest snapshot', async () => {
     const f = await fixture()
     const misplaced = join(f.profile, 'IdleProject-0.1.0-portable-x64.exe')
