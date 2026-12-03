@@ -3,172 +3,79 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>IdleProject · Estudo de símbolo</title>
+  <title>IdleProject · Painel</title>
   <style>
     :root { color-scheme: light; font: 16px/1.4 "Segoe UI", system-ui, sans-serif; color: #141414; background: #f3f3f1; }
     * { box-sizing: border-box; }
     body { margin: 0; }
-    main { max-width: 1080px; margin: auto; padding: 36px 40px 32px; }
-    .eyebrow { margin: 0; font-size: 13px; font-weight: 650; color: #535353; }
-    h1 { margin: 2px 0 10px; font-size: clamp(38px, 6vw, 64px); line-height: 1.05; letter-spacing: -.06em; }
+    main { max-width: 880px; margin: auto; padding: 40px 32px 36px; }
+    .project { margin: 0; font-size: 14px; font-weight: 650; color: #535353; }
+    h1 { margin: 2px 0 10px; font-size: clamp(42px, 7vw, 64px); line-height: 1; letter-spacing: -.055em; }
     .intro { margin: 0; color: #535353; }
-    .concepts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-top: 28px; }
-    .concept { overflow: hidden; border: 1px solid #d7d7d3; border-radius: 16px; background: #fff; }
-    .concept > header { min-height: 82px; padding: 14px 18px; border-bottom: 1px solid #e6e6e3; }
-    h2 { margin: 0; font-size: 24px; line-height: 1.2; letter-spacing: -.035em; }
-    .concept header p { margin: 5px 0 0; color: #535353; font-size: 14px; }
-    .tone { padding: 12px 16px 14px; }
+    .board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 28px; overflow: hidden; border: 1px solid #d7d7d3; border-radius: 16px; }
+    .tone { background: #fff; padding: 16px 20px 20px; }
+    .tone h2 { margin: 0; font-size: 14px; }
     .dark { color: #fff; background: #141414; }
     .dark img { filter: invert(1); }
-    h3 { margin: 0; color: #535353; font-size: 12px; font-weight: 650; }
-    .dark h3 { color: #bdbdbd; }
-    .large { display: grid; place-items: center; height: 120px; }
-    .sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .large { display: grid; place-items: center; min-height: 232px; }
+    .sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; border-top: 1px solid #e6e6e3; padding-top: 12px; }
+    .dark .sizes { border-color: #424242; }
     figure { display: grid; grid-template-rows: 64px auto; justify-items: center; align-items: center; gap: 4px; margin: 0; }
     img { display: block; }
     figcaption { color: #535353; font-size: 12px; font-variant-numeric: tabular-nums; }
     .dark figcaption { color: #bdbdbd; }
-    @media (max-width: 720px) {
+    @media (max-width: 620px) {
       main { padding: 24px 16px; }
-      .concepts { grid-template-columns: 1fr; }
-      .concept > header { min-height: auto; }
+      .board { grid-template-columns: 1fr; }
+      .large { min-height: 180px; }
+      .large img { width: 144px; height: 144px; }
     }
   </style>
 </head>
 <body>
   <main>
     <header>
-      <p class="eyebrow">Estudo de símbolo</p>
-      <h1>IdleProject</h1>
-      <p class="intro">Três propostas em monocromia, com amostras em tamanho real.</p>
+      <p class="project">IdleProject</p>
+      <h1>Painel</h1>
+      <p class="intro">Duas contas isoladas em uma só janela.</p>
     </header>
-    <div class="concepts">
-      <article class="concept">
-        <header>
-          <h2>Painel</h2>
-          <p>Duas contas na mesma janela</p>
-        </header>
-        <section class="tone">
-          <h3>Fundo claro</h3>
-          <div class="large"><img src="painel.svg" alt="Símbolo Painel" width="112" height="112"></div>
-          <div class="sizes">
-            <figure>
-              <img src="painel.svg" alt="" width="16" height="16">
-              <figcaption>16 px</figcaption>
-            </figure>
-            <figure>
-              <img src="painel.svg" alt="" width="32" height="32">
-              <figcaption>32 px</figcaption>
-            </figure>
-            <figure>
-              <img src="painel.svg" alt="" width="64" height="64">
-              <figcaption>64 px</figcaption>
-            </figure>
-          </div>
-        </section>
-        <section class="tone dark">
-          <h3>Fundo escuro</h3>
-          <div class="large"><img src="painel.svg" alt="Símbolo Painel" width="112" height="112"></div>
-          <div class="sizes">
-            <figure>
-              <img src="painel.svg" alt="" width="16" height="16">
-              <figcaption>16 px</figcaption>
-            </figure>
-            <figure>
-              <img src="painel.svg" alt="" width="32" height="32">
-              <figcaption>32 px</figcaption>
-            </figure>
-            <figure>
-              <img src="painel.svg" alt="" width="64" height="64">
-              <figcaption>64 px</figcaption>
-            </figure>
-          </div>
-        </section>
-      </article>
-      <article class="concept">
-        <header>
-          <h2>Percursos</h2>
-          <p>Sessões que seguem em paralelo</p>
-        </header>
-        <section class="tone">
-          <h3>Fundo claro</h3>
-          <div class="large"><img src="percursos.svg" alt="Símbolo Percursos" width="112" height="112"></div>
-          <div class="sizes">
-            <figure>
-              <img src="percursos.svg" alt="" width="16" height="16">
-              <figcaption>16 px</figcaption>
-            </figure>
-            <figure>
-              <img src="percursos.svg" alt="" width="32" height="32">
-              <figcaption>32 px</figcaption>
-            </figure>
-            <figure>
-              <img src="percursos.svg" alt="" width="64" height="64">
-              <figcaption>64 px</figcaption>
-            </figure>
-          </div>
-        </section>
-        <section class="tone dark">
-          <h3>Fundo escuro</h3>
-          <div class="large"><img src="percursos.svg" alt="Símbolo Percursos" width="112" height="112"></div>
-          <div class="sizes">
-            <figure>
-              <img src="percursos.svg" alt="" width="16" height="16">
-              <figcaption>16 px</figcaption>
-            </figure>
-            <figure>
-              <img src="percursos.svg" alt="" width="32" height="32">
-              <figcaption>32 px</figcaption>
-            </figure>
-            <figure>
-              <img src="percursos.svg" alt="" width="64" height="64">
-              <figcaption>64 px</figcaption>
-            </figure>
-          </div>
-        </section>
-      </article>
-      <article class="concept">
-        <header>
-          <h2>Retorno</h2>
-          <p>A mesma conta ao reabrir</p>
-        </header>
-        <section class="tone">
-          <h3>Fundo claro</h3>
-          <div class="large"><img src="retorno.svg" alt="Símbolo Retorno" width="112" height="112"></div>
-          <div class="sizes">
-            <figure>
-              <img src="retorno.svg" alt="" width="16" height="16">
-              <figcaption>16 px</figcaption>
-            </figure>
-            <figure>
-              <img src="retorno.svg" alt="" width="32" height="32">
-              <figcaption>32 px</figcaption>
-            </figure>
-            <figure>
-              <img src="retorno.svg" alt="" width="64" height="64">
-              <figcaption>64 px</figcaption>
-            </figure>
-          </div>
-        </section>
-        <section class="tone dark">
-          <h3>Fundo escuro</h3>
-          <div class="large"><img src="retorno.svg" alt="Símbolo Retorno" width="112" height="112"></div>
-          <div class="sizes">
-            <figure>
-              <img src="retorno.svg" alt="" width="16" height="16">
-              <figcaption>16 px</figcaption>
-            </figure>
-            <figure>
-              <img src="retorno.svg" alt="" width="32" height="32">
-              <figcaption>32 px</figcaption>
-            </figure>
-            <figure>
-              <img src="retorno.svg" alt="" width="64" height="64">
-              <figcaption>64 px</figcaption>
-            </figure>
-          </div>
-        </section>
-      </article>
+    <div class="board">
+      <section class="tone">
+        <h2>Fundo claro</h2>
+        <div class="large"><img src="painel.svg" alt="Símbolo Painel" width="208" height="208"></div>
+        <div class="sizes">
+          <figure>
+            <img src="painel.svg" alt="" width="16" height="16">
+            <figcaption>16 px</figcaption>
+          </figure>
+          <figure>
+            <img src="painel.svg" alt="" width="32" height="32">
+            <figcaption>32 px</figcaption>
+          </figure>
+          <figure>
+            <img src="painel.svg" alt="" width="64" height="64">
+            <figcaption>64 px</figcaption>
+          </figure>
+        </div>
+      </section>
+      <section class="tone dark">
+        <h2>Fundo escuro</h2>
+        <div class="large"><img src="painel.svg" alt="Símbolo Painel" width="208" height="208"></div>
+        <div class="sizes">
+          <figure>
+            <img src="painel.svg" alt="" width="16" height="16">
+            <figcaption>16 px</figcaption>
+          </figure>
+          <figure>
+            <img src="painel.svg" alt="" width="32" height="32">
+            <figcaption>32 px</figcaption>
+          </figure>
+          <figure>
+            <img src="painel.svg" alt="" width="64" height="64">
+            <figcaption>64 px</figcaption>
+          </figure>
+        </div>
+      </section>
     </div>
   </main>
 </body>
