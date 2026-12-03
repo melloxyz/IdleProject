@@ -2,6 +2,8 @@ import bundledCatalog from '../../catalog/games.json'
 import { CatalogDisk } from './catalog/disk'
 import { CatalogEngine } from './catalog/engine'
 import { CatalogImages } from './catalog/images'
+import { planCatalogLaunch, validateCatalogLaunch } from '@shared/catalog/launch'
+import { newId } from '@shared/ids'
 import { BrowserWindow, Menu, app, dialog, ipcMain, nativeImage, protocol, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { realpath, writeFile } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
@@ -259,16 +261,16 @@ function applyDispatchEffects(action: WorkspaceAction, before: WorkspaceSnapshot
   }
 }
 
-function afterSnapshotWrite(): void {
+function afterSnapshotWrite(initialUrls?: ReadonlyMap<string,string>): void {
   pruneRecovery()
-  syncViews(snapshot)
+  syncViews(snapshot,initialUrls)
   syncSleepBlock(snapshot)
   syncDismissedSession(snapshot)
   broadcast()
   scheduleSave()
 }
 
-function commitAll(actions: WorkspaceAction[]): WorkspaceSnapshot {
+function commitAll(actions: WorkspaceAction[], initialUrls?: ReadonlyMap<string,string>): WorkspaceSnapshot {
   if (actions.length === 0 || importing || quitPending) {
     return snapshot
   }
@@ -283,7 +285,7 @@ function commitAll(actions: WorkspaceAction[]): WorkspaceSnapshot {
     if (action.type !== 'account/touch' && action.type !== 'window/bounds') needsNativeSync = true
   }
   if (snapshot === initial) return snapshot
-  if (needsNativeSync) afterSnapshotWrite()
+  if (needsNativeSync) afterSnapshotWrite(initialUrls)
   else { broadcast(); scheduleSave() }
   return snapshot
 }
@@ -456,6 +458,16 @@ function registerIpc(): void {
     if (typeof id !== 'string' || id.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) rejectPayload()
     return catalogImages.get(id as string)
   }, 1)
+  trustedHandle('idleproject:catalogLaunch', async request => {
+    if (!validateCatalogLaunch(request)) rejectPayload()
+    const catalog=(await catalogEngine.snapshot()).catalog
+    if (importing || quitPending || updatePreparing || !workspaceReady || !mainWindow || mainWindow.isDestroyed()) throw new Error('Workspace is busy')
+    const plan=planCatalogLaunch(snapshot,catalog,request,{tabId:newId(),accountId:newId()})
+    if (!plan) rejectPayload()
+    // One synchronous commit; the first URL is consumed by the newly created native view only.
+    // Canonical URLs remain in the persisted workspace and all subsequent starts.
+    return commitAll(plan.actions,new Map([[plan.accountId,plan.initialUrl]]))
+  },1)
   trustedHandle('idleproject:getState', () => snapshot)
   trustedHandle('idleproject:openDiagnostics', () => openDiagnostics())
   trustedHandle('idleproject:reportRuntimeIssue', (issue) => {

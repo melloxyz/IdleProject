@@ -24,6 +24,16 @@ export function categoryLabel(locale: Locale, key: string): string {
 }
 const messages = {
   "en": {
+    "launchTitle": "Create game account",
+    "launchConfirm": "Create and play",
+    "launchNotice": "The game opens here in IdleProject.",
+    "launchReferral": "Your first visit uses the referral link to support IdleProject.",
+    "launchOfficial": "Your first visit uses the official link without referral.",
+    "launchTab": "Choose an existing game tab",
+    "launchArchived": "Archived",
+    "launchError": "Could not start this game. Close this dialog and try again.",
+    "launchNoReferral": "Play without referral",
+    "launchNewAccount": "Name your new isolated account.",
     "supportTitle": "Support IdleProject",
     "supportIntro": "Play through our referral link to help keep IdleProject maintained and updated.",
     "supportAction": "Play and support IdleProject",
@@ -80,6 +90,16 @@ const messages = {
     "namePlaceholder": "Game name"
   },
   "pt": {
+    "launchTitle": "Criar conta do jogo",
+    "launchConfirm": "Criar e jogar",
+    "launchNotice": "O jogo abre aqui no IdleProject.",
+    "launchReferral": "O primeiro acesso usa o link de indicação para apoiar o IdleProject.",
+    "launchOfficial": "O primeiro acesso usa o link oficial sem indicação.",
+    "launchTab": "Escolha uma aba existente do jogo",
+    "launchArchived": "Arquivada",
+    "launchError": "Não foi possível iniciar o jogo. Feche esta janela e tente novamente.",
+    "launchNoReferral": "Jogar sem indicação",
+    "launchNewAccount": "Dê um nome à sua nova conta isolada.",
     "supportTitle": "Apoie o IdleProject",
     "supportIntro": "Jogue pelo nosso link de indicação e ajude a manter o IdleProject ativo e atualizado.",
     "supportAction": "Jogar e apoiar o IdleProject",
@@ -136,6 +156,16 @@ const messages = {
     "namePlaceholder": "Nome do jogo"
   },
   "es": {
+    "launchTitle": "Crear cuenta del juego",
+    "launchConfirm": "Crear y jugar",
+    "launchNotice": "El juego se abre aquí en IdleProject.",
+    "launchReferral": "La primera visita usa el enlace de referido para apoyar IdleProject.",
+    "launchOfficial": "La primera visita usa el enlace oficial sin referido.",
+    "launchTab": "Elige una pestaña existente del juego",
+    "launchArchived": "Archivada",
+    "launchError": "No se pudo iniciar el juego. Cierra esta ventana e inténtalo de nuevo.",
+    "launchNoReferral": "Jugar sin referido",
+    "launchNewAccount": "Nombra tu nueva cuenta aislada.",
     "supportTitle": "Apoya a IdleProject",
     "supportIntro": "Juega con nuestro enlace de referido y ayuda a mantener IdleProject activo y actualizado.",
     "supportAction": "Jugar y apoyar a IdleProject",
@@ -192,6 +222,16 @@ const messages = {
     "namePlaceholder": "Nombre del juego"
   },
   "zh-Hans": {
+    "launchTitle": "创建游戏账户",
+    "launchConfirm": "创建并开始游戏",
+    "launchNotice": "游戏将在 IdleProject 内打开。",
+    "launchReferral": "首次访问使用推荐链接，以支持 IdleProject。",
+    "launchOfficial": "首次访问使用不含推荐参数的官方网址。",
+    "launchTab": "选择现有游戏标签页",
+    "launchArchived": "已归档",
+    "launchError": "无法启动游戏。请关闭此窗口后重试。",
+    "launchNoReferral": "不使用推荐链接开始游戏",
+    "launchNewAccount": "为新的独立账户命名。",
     "supportTitle": "支持 IdleProject",
     "supportIntro": "通过我们的推荐链接进入游戏，帮助 IdleProject 持续维护与更新。",
     "supportAction": "开始游戏并支持 IdleProject",

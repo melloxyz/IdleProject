@@ -1,4 +1,4 @@
-import { app, dialog, type BrowserWindow } from 'electron'
+import { app, dialog, type BrowserWindow, type Session } from 'electron'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -62,7 +62,15 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
       await until(()=>run('Boolean(document.querySelector("[data-game-details] img")?.naturalWidth>0)'),'detail cover '+game.id)
       assert(await run('document.activeElement?.hasAttribute("data-game-title") && document.querySelector("#games-hub").scrollTop===0'),'details focus and scroll reset '+game.id)
       assert(await run('document.querySelector("[data-primary-game-link]").textContent.includes('+JSON.stringify(hubText((await state()).locale,'supportAction'))+')'),'support CTA '+game.id)
-      assert(await run('(async()=>{const e=(await window.idleproject.getCatalogSnapshot()).catalog.entries.find(e=>e.id==='+JSON.stringify(game.id)+');const a=document.querySelector("[data-primary-game-link]"), b=document.querySelector("[data-official-game-link]");return a.href===(e.referral?.url??e.canonicalUrl) && a.target==="_blank" && (!e.referral || (b.href===e.canonicalUrl && b.target==="_blank"))})()'),'exact curated launch URLs '+game.id)
+      assert(await run('document.querySelector("[data-primary-game-link]").tagName==="BUTTON" && document.querySelector("[data-official-game-link]").tagName==="BUTTON" && !document.querySelector("#games-hub a")'),'internal launch controls '+game.id)
+      const entry=await run('window.idleproject.getCatalogSnapshot().then(s=>s.catalog.entries.find(e=>e.id==='+JSON.stringify(game.id)+'))') as {canonicalUrl:string;referral?:{url:string}}
+      for (const mode of ['primary','official']) {
+        await run('document.querySelector("[data-'+mode+'-game-link]").click()')
+        await until(()=>run('document.querySelector("[data-launch-url]")?.textContent==='+JSON.stringify(mode==='primary'?entry.referral?.url??entry.canonicalUrl:entry.canonicalUrl)),'exact '+mode+' launch destination '+game.id)
+        assert((await state()).tabs.length===0,'unconfirmed dialog mutated workspace')
+        await click('cancel','[role=dialog]')
+        await until(()=>run('!document.querySelector("[role=dialog]")'),'cancel launch')
+      }
       assert((await state()).tabs.length===0,'curated details created workspace tabs')
       await clickHub('back')
     }
@@ -81,9 +89,58 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
     await clickHub('back')
     await until(()=>run('(()=>{const b=[...document.querySelectorAll("#games-hub button")].find(e=>e.textContent.includes("Fixture Alpha"));if(!b)return false;b.click();return true})()'),'details')
     await until(()=>run('document.querySelector("#games-hub").textContent.includes("https://example.com/fixture-alpha?ref=fixture")'),'explicit referral disclosure')
-    assert(await run('(()=>{const links=[...document.querySelectorAll("#games-hub a")];return links.length===2 && links[0].href==="https://example.com/fixture-alpha?ref=fixture" && links[0].target==="_blank" && links[1].href==="https://example.com/fixture-alpha"})()'),'primary referral link and non-referral alternative')
+    assert(await run('!document.querySelector("#games-hub a") && !!document.querySelector("[data-primary-game-link]") && !!document.querySelector("[data-official-game-link]")'),'internal referral and official buttons')
     assert((await state()).tabs.length===0,'catalog browsing created workspace tabs')
-    await clickHub('back')
+    // The synthetic HTTPS origin is intercepted only on newly created test account
+    // sessions. Real game sites and real referral registration are never contacted.
+    const fixtureUrl='https://example.com/fixture-alpha'
+    const visits:string[]=[]
+    const captureSession=(ses:Session) => {
+      ses.protocol.handle('https', req=>{
+        if(req.url!==fixtureUrl && req.url!==fixtureUrl+'?ref=fixture') return new Response('blocked',{status:403})
+        visits.push(req.url)
+        return new Response('<!doctype html><title>Catalog launch fixture</title><p>Isolated game</p>',{headers:{'content-type':'text/html; charset=utf-8'}})
+      })
+    }
+    app.on('session-created',captureSession)
+    try {
+      const confirmLaunch=async (mode:'primary'|'official',name:string,url:string) => {
+        await run('document.querySelector("[data-'+mode+'-game-link]").click()')
+        await until(()=>run('document.querySelector("[data-launch-url]")?.textContent==='+JSON.stringify(url)),'launch confirmation destination')
+        await fill(0,name)
+        const confirm=hubText((await state()).locale,'launchConfirm')
+        await until(()=>run('(()=>{const b=[...document.querySelectorAll("[role=dialog] button")].find(b=>!b.disabled&&b.textContent.trim()==='+JSON.stringify(confirm)+');if(!b)return false;b.click();return true})()'),'confirm internal launch')
+        await until(async()=>Object.values((await state()).accounts).some(a=>a.name===name),'named account created')
+        const account=Object.values((await state()).accounts).find(a=>a.name===name)!
+        await until(async()=>liveViews().get(account.id)?.view.webContents.getURL()===url && !liveViews().get(account.id)?.view.webContents.isLoadingMainFrame(),'internal native navigation '+name)
+        await until(()=>run('!document.querySelector("#games-hub") && !document.querySelector("[role=dialog]")'),'internal stage after launch')
+        assert(account.status==='running' && account.homeUrl===fixtureUrl && account.url===fixtureUrl,'canonical account state')
+        assert(visits.includes(url),'actual fixture request not observed')
+        return account
+      }
+      const a=await confirmLaunch('primary','Referral player',fixtureUrl+'?ref=fixture')
+      const first=liveViews().get(a.id)!.view.webContents
+      await first.executeJavaScript('localStorage.setItem("catalog-account","first")')
+      await click('newTab','header')
+      await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'return to Hub for additional account')
+      await until(()=>run('(()=>{const b=document.querySelector(\'[data-game-id="fixture-alpha"]\');if(!b)return false;b.click();return true})()'),'return to game details')
+      const b=await confirmLaunch('official','Official player',fixtureUrl)
+      assert(a.tabId===b.tabId && (await state()).tabs.length===1,'duplicate game tab created')
+      assert(first===liveViews().get(a.id)?.view.webContents,'existing view replaced')
+      const second=liveViews().get(b.id)!.view.webContents
+      assert(await second.executeJavaScript('localStorage.getItem("catalog-account")')===null,'account storage leaked')
+      assert(await first.executeJavaScript('localStorage.getItem("catalog-account")')==='first','existing session lost')
+      await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:a.id,status:'closed'})+')')
+      await until(async()=>!liveViews().has(a.id),'close referral account')
+      await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:a.id,status:'running'})+')')
+      await until(async()=>liveViews().get(a.id)?.view.webContents.getURL()===fixtureUrl && !liveViews().get(a.id)?.view.webContents.isLoadingMainFrame(),'restart uses canonical URL')
+      assert((await state()).accounts[a.id].url===fixtureUrl,'referral persisted')
+      assert(visits.filter(u=>u===fixtureUrl+'?ref=fixture').length===1,'referral reapplied')
+      await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/delete',id:a.tabId,wipeAccounts:true})+')')
+      await until(async()=>!(await state()).tabs.length && !liveViews().has(a.id) && !liveViews().has(b.id),'cleanup launch fixtures')
+      await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Hub after cleanup')
+    } finally { app.removeListener('session-created',captureSession) }
+    console.log('Verified internal referral and official launches, isolated named accounts, tab reuse, and canonical restart')
     for (const locale of LOCALES) {
       await run('window.idleproject.dispatch('+JSON.stringify({type:'prefs/locale',locale})+')')
       await until(()=>run('document.querySelector("#games-hub h1")?.textContent==='+JSON.stringify(hubText(locale,'title'))),'Hub locale '+locale)

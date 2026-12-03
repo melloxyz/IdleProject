@@ -10,6 +10,7 @@ const api: IdleProjectAPI = {
   getCatalogSnapshot: () => ipcRenderer.invoke('idleproject:catalogSnapshot'),
   refreshCatalog: mode => ipcRenderer.invoke('idleproject:catalogRefresh', mode),
   getCatalogImage: id => ipcRenderer.invoke('idleproject:catalogImage', id),
+  launchCatalogGame: request => ipcRenderer.invoke('idleproject:catalogLaunch', request),
   getState: () => ipcRenderer.invoke('idleproject:getState'),
   dispatch: (action: WorkspaceAction) => ipcRenderer.invoke('idleproject:dispatch', action),
   navigate: (command: NavCommand) => ipcRenderer.invoke('idleproject:navigate', command),

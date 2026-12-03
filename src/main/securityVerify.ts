@@ -46,6 +46,8 @@ export async function verifyCoreSecurity(chrome: BrowserWindow, preload: string)
     assert(await contents.executeJavaScript('window.idleproject.getCatalogImage("missing").then(v=>v===null)'), 'unknown catalog image accepted')
     assert(await rejected(contents, 'window.idleproject.refreshCatalog("https://evil.invalid")'), 'invalid catalog mode accepted')
     assert(await rejected(contents, 'window.idleproject.getCatalogImage("../secret")'), 'invalid catalog ID accepted')
+    assert(await rejected(contents, 'window.idleproject.launchCatalogGame({id:"fixture-alpha",name:"X",referral:true,revision:0,url:"https://example.com/evil"})'), 'catalog launch arbitrary URL accepted')
+    assert(await rejected(contents, 'window.idleproject.launchCatalogGame({id:"fixture-alpha",name:"X",referral:true,revision:0})'), 'stale catalog revision accepted')
     foreign = new BrowserWindow({ show: false, webPreferences: {
       preload, partition: 'security-foreign', sandbox: true, contextIsolation: true, nodeIntegration: false
     } })
@@ -57,6 +59,7 @@ export async function verifyCoreSecurity(chrome: BrowserWindow, preload: string)
     assert(await rejected(foreign.webContents, 'window.idleproject.getCatalogSnapshot()'), 'foreign renderer received catalog')
     assert(await rejected(foreign.webContents, 'window.idleproject.refreshCatalog("manual")'), 'foreign renderer reached catalog transport')
     assert(await rejected(foreign.webContents, 'window.idleproject.getCatalogImage("missing")'), 'foreign renderer reached catalog assets')
+    assert(await rejected(foreign.webContents, 'window.idleproject.launchCatalogGame({id:"fixture-alpha",name:"X",referral:true,revision:Number.MAX_SAFE_INTEGER})'), 'foreign renderer reached catalog launch')
     console.log('Verified trusted catalog IPC, offline verification gate and foreign sender rejection')
     foreign.destroy()
     foreign = undefined

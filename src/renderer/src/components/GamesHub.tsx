@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react'
 import { Button } from '@heroui/react'
-import { Gamepad2, Search, Plus, RefreshCw, ArrowLeft, X, Globe, Star, Library, Handshake, HeartHandshake, Play, ArrowUpRight, Info, Leaf, Swords, Castle, Compass, Sprout, Timer } from 'lucide-react'
+import { Gamepad2, Search, Plus, RefreshCw, ArrowLeft, X, Globe, Star, Library, Handshake, HeartHandshake, Play, Info, Leaf, Swords, Castle, Compass, Sprout, Timer } from 'lucide-react'
 import { coverTheme } from '@shared/catalog/coverTheme'
 import { ArtworkQueue } from '@shared/catalog/artworkQueue'
-import { catalogSections, hubCategoryKeys, hubText, primaryCatalogUrl, categoryLabel } from '@shared/catalog/hubView'
+import { catalogSections, hubCategoryKeys, hubText, categoryLabel } from '@shared/catalog/hubView'
 import { localizedText } from '@shared/catalog/search'
 import { matchCatalogTabs } from '@shared/catalog/matching'
 import type { CatalogEntry } from '@shared/catalog/types'
@@ -73,9 +73,10 @@ function Artwork({ entry, eager = false, locale }: { entry: CatalogEntry; eager?
   </div>
 }
 
-function GameDetails({ entry, locale, onBack, match }: { entry: CatalogEntry; locale: Locale; onBack: () => void; match: ReturnType<typeof matchCatalogTabs> }) {
+function GameDetails({ entry, revision, locale, onBack, match }: { entry: CatalogEntry; revision: number; locale: Locale; onBack: () => void; match: ReturnType<typeof matchCatalogTabs> }) {
   const h = (key: Parameters<typeof hubText>[1]) => hubText(locale,key)
   const hasReferral = Boolean(entry.referral)
+  const launch = (referral: boolean) => useAppStore.getState().setDialog({id:'catalog-launch',entry,revision,referral})
   return <section data-game-details aria-label={h('details')} className="flex min-w-0 flex-col gap-5">
     <div className="flex items-center justify-between gap-2">
       <Button size="sm" variant="ghost" onPress={onBack}><ArrowLeft className="size-4" />{h('back')}</Button>
@@ -107,15 +108,15 @@ function GameDetails({ entry, locale, onBack, match }: { entry: CatalogEntry; lo
           <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-hairline bg-canvas">{hasReferral ? <HeartHandshake className="size-5" aria-hidden="true"/> : <Gamepad2 className="size-5" aria-hidden="true"/>}</div>
           <div className="min-w-0">
             <h3 className="text-base font-semibold">{h(hasReferral?'supportTitle':'openGame')}</h3>
-            <p className="mt-1 text-sm leading-relaxed text-muted">{h(hasReferral?'supportIntro':'browserNotice')}</p>
+            <p className="mt-1 text-sm leading-relaxed text-muted">{h(hasReferral?'supportIntro':'launchNotice')}</p>
           </div>
         </div>
         {entry.referral ? <p className="break-words text-xs leading-relaxed text-muted">{localizedText(entry.referral.disclosure,locale)}</p> : null}
-        <a data-primary-game-link href={primaryCatalogUrl(entry)} target="_blank" rel="noopener noreferrer" className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-foreground px-4 py-3 text-center text-sm font-semibold text-background transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-ink"><Play className="size-4 shrink-0" aria-hidden="true"/>{h(hasReferral?'supportAction':'visit')}<ArrowUpRight className="size-4 shrink-0" aria-hidden="true"/></a>
-        {hasReferral ? <a data-official-game-link href={entry.canonicalUrl} target="_blank" rel="noopener noreferrer" className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-center text-xs font-medium text-muted underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ink">{h('visitOfficial')}<ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true"/></a> : null}
-        <p className="text-center text-[11px] leading-relaxed text-muted">{h('browserNotice')}</p>
+        <button type="button" data-primary-game-link onClick={()=>launch(hasReferral)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-foreground px-4 py-3 text-center text-sm font-semibold text-background transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-ink"><Play className="size-4 shrink-0" aria-hidden="true"/>{h(hasReferral?'supportAction':'visit')}</button>
+        {hasReferral ? <button type="button" data-official-game-link onClick={()=>launch(false)} className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-center text-xs font-medium text-muted underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ink">{h('launchNoReferral')}</button> : null}
+        <p className="text-center text-[11px] leading-relaxed text-muted">{h('launchNotice')}</p>
         {entry.referral ? <details className="border-t border-hairline pt-3 text-xs"><summary className="cursor-pointer font-medium text-muted">{h('supportDisclosure')}</summary><p className="mt-2 break-all select-text text-muted">{entry.referral.url}</p></details> : null}
-        <p className="text-[11px] leading-relaxed text-muted">{h('later')}</p>
+
       </section>
       <section data-game-info aria-label={h('gameInfo')} className="min-w-0 rounded-2xl border border-hairline p-5">
         <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold"><Info className="size-4" aria-hidden="true"/>{h('gameInfo')}</h3>
@@ -208,7 +209,7 @@ export function GamesHub() {
         <span role="status" aria-live="polite">{busy ? h(data ? 'checking' : 'loading') : failed || data?.error ? h(data ? 'error' : 'catalogUnavailable') : h('ready')}{catalog ? ' · '+h('revision')+' '+catalog.revision : ''}</span>
         {Object.values(snapshot.accounts).some(account => account.status === 'running') ? <span>{h('background')}</span> : null}
       </div>
-      {detail ? <GameDetails entry={detail} locale={locale} match={match(detail)} onBack={closeDetails}/> : <>
+      {detail ? <GameDetails entry={detail} revision={data!.catalog.revision} locale={locale} match={match(detail)} onBack={closeDetails}/> : <>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex min-w-48 flex-1 items-center gap-2 rounded-lg bg-field px-3"><Search className="size-4 text-muted" /><input ref={searchRef} aria-label={h('search')} placeholder={h('search')} value={query} maxLength={256} onChange={event=>setQuery(event.target.value)} className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none focus-visible:ring-1 focus-visible:ring-ink" /></div>
           <select aria-label={h('filter')} value={effectiveCategory} onChange={event=>setCategory(event.target.value)} className="h-9 max-w-56 rounded-lg bg-field px-3 text-sm text-foreground"><option value="">{h('categoryAll')}</option>{categories.map(key=><option key={key} value={key}>{categoryName(key)}</option>)}</select>

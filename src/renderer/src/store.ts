@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { CatalogEntry } from '@shared/catalog/types'
 import { nextHubView, initialHubView } from '@shared/catalog/hubView'
 import type { ShortcutCommand } from '@shared/shortcuts'
 import type { MetricsPayload, NavigationState, WorkspaceSnapshot } from '@shared/types'
@@ -15,6 +16,7 @@ export type DialogKind =
   | { id: 'tab-create' }
   | { id: 'tab-rename'; tabId: string }
   | { id: 'account-create' }
+  | { id: 'catalog-launch'; entry: CatalogEntry; revision: number; referral: boolean }
   | { id: 'account-rename'; accountId: string }
   | { id: 'settings'; tab?: 'updates' }
   | {

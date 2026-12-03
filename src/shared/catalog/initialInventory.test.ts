@@ -21,6 +21,7 @@ describe('initial curated inventory', () => {
     expect(primaryCatalogUrl(entry)).toBe(referral)
     expect(entry.categories).toContain(category)
     expect(entry.partner).toBeUndefined()
+    if(id==='pokeidle-io') expect(entry.featuredOrder).toBe(1)
     expect(entry.referral?.disclosure.en).toBeTruthy()
     expect(primaryCatalogUrl({...entry,referral:undefined})).toBe(official)
   })

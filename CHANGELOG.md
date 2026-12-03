@@ -11,6 +11,7 @@ All notable project changes are recorded here. Versioning follows semantic versi
 - Add a separately labeled partner section and maintainer-only cover metadata discovery, without runtime third-party image requests.
 - Seed the catalog with four reviewed game listings, local optimized game-supplied WebP covers and themed fallbacks, and a clearly disclosed referral-first visit action with a non-referral alternative.
 - Refine game details with responsive artwork, a prominent support CTA, source information, and bounded artwork retries.
+- Launch catalog games inside isolated named accounts, with referral or official first navigation, exact tab reuse and canonical persisted URLs. Feature PokeIdle.io editorially.
 - Open the Hub for empty or archived-only workspaces and keep running game sessions active behind it.
 ### Changed
 - Open the Hub from the new-tab action and start manual URL entry without a prefilled game or referral. Catalog-to-workspace actions and community curation remain future milestones.

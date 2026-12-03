@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": 3,
+  "revision": 4,
   "entries": [
     {
       "id": "pokeidle-io",
@@ -37,7 +37,8 @@
         "kind": "asset",
         "path": "catalog/assets/pokeidle-io.webp",
         "sha256": "616b2de1f3a1942605d7124e9b0fe7a962774d9a02ad8ce75b9c5d901e3e5aa9"
-      }
+      },
+      "featuredOrder": 1
     },
     {
       "id": "poke-idle-world",
