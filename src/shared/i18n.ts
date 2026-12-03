@@ -124,7 +124,28 @@ const en = {
   shortcutTaken: 'That shortcut is already assigned',
   updateGetting: 'Getting update',
   updateApply: 'Apply',
-  updateLater: 'Later'
+  updateLater: 'Later',
+  updates: "Updates",
+  updateCheck: "Check for updates",
+  updateDownload: "Download",
+  updateInstall: "Install and restart",
+  updateRetry: "Retry",
+  updateChecking: "Checking for updates…",
+  updateCurrent: "You're up to date",
+  updateAvailable: "Update available",
+  updateDownloaded: "Update downloaded",
+  updateDeferred: "Update deferred",
+  updateInstalling: "Saving and installing…",
+  updateDevelopment: "Update checks unavailable in development builds.",
+  updateManualPackage: "Use a manual update for this package.",
+  updateNotConfigured: "Automatic updates are not configured for this build.",
+  updateIdle: "Ready to check for updates.",
+  updateCheckError: "Unable to check for updates. Retry when connected.",
+  updateDownloadError: "Download failed. Retry the download.",
+  updateInstallError: "Installation could not start. Your workspace remains open.",
+  updateInstalledVersion: "Installed version:",
+  updateNotes: "Release notes",
+  updateConsent: "Downloads and installation require your approval. Installation restarts the app."
 } as const
 
 const pt: Record<keyof typeof en, string> = {
@@ -252,7 +273,28 @@ const pt: Record<keyof typeof en, string> = {
   shortcutTaken: 'Esse atalho já está em uso',
   updateGetting: 'Baixando atualização',
   updateApply: 'Aplicar',
-  updateLater: 'Depois'
+  updateLater: 'Depois',
+  updates: "Atualizações",
+  updateCheck: "Verificar atualizações",
+  updateDownload: "Baixar",
+  updateInstall: "Instalar e reiniciar",
+  updateRetry: "Tentar novamente",
+  updateChecking: "Verificando atualizações…",
+  updateCurrent: "Você está atualizado",
+  updateAvailable: "Atualização disponível",
+  updateDownloaded: "Atualização baixada",
+  updateDeferred: "Atualização adiada",
+  updateInstalling: "Salvando e instalando…",
+  updateDevelopment: "A verificação não está disponível em builds de desenvolvimento.",
+  updateManualPackage: "Atualize este pacote manualmente.",
+  updateNotConfigured: "As atualizações automáticas não estão configuradas neste build.",
+  updateIdle: "Pronto para verificar atualizações.",
+  updateCheckError: "Não foi possível verificar. Tente novamente quando estiver conectado.",
+  updateDownloadError: "Falha no download. Tente baixar novamente.",
+  updateInstallError: "Não foi possível iniciar a instalação. Seu workspace permanece aberto.",
+  updateInstalledVersion: "Versão instalada:",
+  updateNotes: "Notas da versão",
+  updateConsent: "O download e a instalação exigem sua aprovação. A instalação reinicia o aplicativo."
 }
 
 const es: Record<keyof typeof en, string> = {
@@ -380,7 +422,28 @@ const es: Record<keyof typeof en, string> = {
   shortcutTaken: 'Ese atajo ya está asignado',
   updateGetting: 'Obteniendo actualización',
   updateApply: 'Aplicar',
-  updateLater: 'Después'
+  updateLater: 'Después',
+  updates: "Actualizaciones",
+  updateCheck: "Buscar actualizaciones",
+  updateDownload: "Descargar",
+  updateInstall: "Instalar y reiniciar",
+  updateRetry: "Reintentar",
+  updateChecking: "Buscando actualizaciones…",
+  updateCurrent: "Estás al día",
+  updateAvailable: "Actualización disponible",
+  updateDownloaded: "Actualización descargada",
+  updateDeferred: "Actualización aplazada",
+  updateInstalling: "Guardando e instalando…",
+  updateDevelopment: "La búsqueda no está disponible en compilaciones de desarrollo.",
+  updateManualPackage: "Actualiza este paquete manualmente.",
+  updateNotConfigured: "Las actualizaciones automáticas no están configuradas en esta compilación.",
+  updateIdle: "Listo para buscar actualizaciones.",
+  updateCheckError: "No se pudo buscar. Reintenta cuando tengas conexión.",
+  updateDownloadError: "La descarga falló. Vuelve a intentarlo.",
+  updateInstallError: "No se pudo iniciar la instalación. Tu espacio de trabajo sigue abierto.",
+  updateInstalledVersion: "Versión instalada:",
+  updateNotes: "Notas de la versión",
+  updateConsent: "La descarga y la instalación requieren tu aprobación. La instalación reinicia la aplicación."
 }
 
 const zhHans: Record<keyof typeof en, string> = {
@@ -508,7 +571,28 @@ const zhHans: Record<keyof typeof en, string> = {
   shortcutTaken: '该快捷键已被占用',
   updateGetting: '正在获取更新',
   updateApply: '应用',
-  updateLater: '稍后'
+  updateLater: '稍后',
+  updates: "更新",
+  updateCheck: "检查更新",
+  updateDownload: "下载",
+  updateInstall: "安装并重启",
+  updateRetry: "重试",
+  updateChecking: "正在检查更新…",
+  updateCurrent: "已是最新版本",
+  updateAvailable: "有可用更新",
+  updateDownloaded: "更新已下载",
+  updateDeferred: "已推迟更新",
+  updateInstalling: "正在保存并安装…",
+  updateDevelopment: "开发版本不支持检查更新。",
+  updateManualPackage: "请手动更新此软件包。",
+  updateNotConfigured: "此版本尚未配置自动更新。",
+  updateIdle: "可以检查更新。",
+  updateCheckError: "检查更新失败。请联网后重试。",
+  updateDownloadError: "下载失败。请重试。",
+  updateInstallError: "无法开始安装。工作区保持打开。",
+  updateInstalledVersion: "已安装版本：",
+  updateNotes: "发行说明",
+  updateConsent: "下载和安装均需您的确认。安装会重启应用。"
 }
 
 export type MessageKey = keyof typeof en

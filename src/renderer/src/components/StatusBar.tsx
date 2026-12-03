@@ -1,4 +1,4 @@
-import { Button } from '@heroui/react'
+import { updateLabel } from './UpdateSettings'
 import { formatBytes, formatCpu, formatUptime, t, type MessageKey } from '@shared/i18n'
 import { hasGpuMetrics } from '@shared/metricsAggregate'
 import { RUNNING_START_WARN_AFTER } from '@shared/metricsDisplay'
@@ -59,30 +59,10 @@ export function StatusBar() {
       <span>
         {t(locale, 'uptime')} {formatUptime(aggregate?.uptimeMs ?? 0)}
       </span>
-      {updateStatus.phase === 'getting' ? <span>{t(locale, 'updateGetting')}</span> : null}
-      {updateStatus.phase === 'ready' ? (
-        <>
-          <span>
-            {t(locale, 'version')}
-            {updateStatus.version}
-          </span>
-          <Button
-            size="sm"
-            variant="secondary"
-            className="h-6 min-h-0 px-2 text-xs text-signal"
-            onPress={() => void window.idleproject.updateCommand('apply')}
-          >
-            {t(locale, 'updateApply')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-6 min-h-0 px-2 text-xs"
-            onPress={() => void window.idleproject.updateCommand('later')}
-          >
-            {t(locale, 'updateLater')}
-          </Button>
-        </>
+      {!['idle', 'disabled', 'current'].includes(updateStatus.phase) ? (
+        <button className="max-w-44 truncate text-signal" title={t(locale, updateLabel(updateStatus))} onClick={() => useAppStore.getState().setDialog({ id: 'settings', tab: 'updates' })}>
+          {updateStatus.phase === 'downloading' ? updateStatus.percent + '%' : t(locale, updateLabel(updateStatus))}
+        </button>
       ) : null}
       <button className="text-muted hover:text-foreground" onClick={() => void window.idleproject.openDiagnostics().then(ok => { if (!ok) useAppStore.getState().setRuntimeIssue('renderer-operation') }).catch(() => useAppStore.getState().setRuntimeIssue('renderer-operation'))}>{t(locale, 'runtimeDiagnostics')}</button>
       {version ? <span title={version} aria-label={'Version ' + version}>v{version}</span> : null}

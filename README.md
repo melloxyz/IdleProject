@@ -72,6 +72,14 @@ Publication is a separate owner-authorized action: create and push an exact matc
 
 If publication fails, use the failed-job rerun with the original run's retained artifacts. Matching draft files are reused; conflicts, missing checks, unexpected files, moved tags and partial published releases fail closed. Never delete or overwrite published assets. A rebuilt binary can have a different hash even for the same commit: review conflicting drafts explicitly rather than clobbering them. Tags and releases require repository write access; owner approval is procedural, not a separate GitHub environment approval or protected-tag guarantee. Do not manually move tags. No new service or signing certificate is required by this workflow. Real publishing and update testing remain separate approved activities.
 
+### Integrated updates
+
+Settings > Updates displays the installed version, update availability, plain-text release notes, download progress and explicit download/install/retry/defer controls. The updater is designed for Windows x64 NSIS only; Portable, macOS and Linux require manual replacement. Development and verification profiles never connect to an update feed.
+
+The production trust gate is deliberately closed in this baseline. A reviewed publisher trust configuration (R5) and isolated real upgrade validation (R6) are required before activation. Once approved, checks occur at launch and every six hours while idle/current; an explicit retry is required after failure. The client selects only newer releases in its current channel, validates the published asset metadata and native manifest, uses electron-updater with automatic download/installation disabled, and rechecks SHA-256/SHA-512 before applying. The workspace and live account storage are flushed before installation. An old 0.1.0 build must be replaced manually once to acquire the integrated updater.
+
+Checksums establish integrity, not independent publisher identity. No unsigned production updater activation, update server, credentials, or paid service is introduced here.
+
 ### Release metadata
 
 The distribution verification job assembles the exact platform artifacts, verifies the Windows NSIS blockmap, generates deterministic release notes from the current version's changelog, and emits SHA-256 checksums for all assets. The Windows NSIS manifest is YAML-compatible JSON: `latest.yml` for stable versions and `prerelease.yml` for 0.x or suffixed versions. Platform-specific `update-<channel>-<platform>.json` manifests identify files, SHA-256/SHA-512, sizes and roles. The NSIS candidate manifest references only Setup, never Portable. Linux, macOS and Portable remain manual distribution paths; their metadata does not imply automatic installation support. The Windows manifest uses an explicit channel filename, not a claim that GitHub's prerelease flag automatically selects the correct feed.

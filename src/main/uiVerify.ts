@@ -51,6 +51,18 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
     await until(async()=> (await state()).tabs.find(tab=>tab.id===tabId)?.layout==='single','change layout')
     await click('settings','header')
     await until(()=>run('Boolean(document.querySelector("[role=dialog]"))'),'settings')
+    await until(async () => run('Array.from(document.querySelectorAll("[role=tab]")).some(b=>b.textContent.trim()==='+JSON.stringify(t((await state()).locale,'updates'))+')'), 'updates tab')
+    const selectTab = async (key: MessageKey) => {
+      const label = t((await state()).locale, key)
+      await until(() => run('(()=>{const el=[...document.querySelectorAll("[role=tab]")].find(e=>e.textContent.trim()==='+JSON.stringify(label)+');if(!el)return false;el.click();return true})()'), 'tab '+key)
+    }
+    await selectTab('updates')
+    await until(async () => run('document.querySelector("[role=dialog]").textContent.includes('+JSON.stringify(t((await state()).locale,'updateDevelopment'))+')'), 'updater disabled in isolated verification')
+    assert(await run('window.idleproject.getUpdateStatus().then(s=>s.phase==="disabled" && s.reason==="development")'), 'disabled updater IPC status')
+    await run('window.idleproject.updateCommand("apply")')
+    assert(await run('window.idleproject.getUpdateStatus().then(s=>s.phase==="disabled")'), 'disabled updater accepted install')
+    await selectTab('settingsGeneral')
+
     await click('themeLight','[role=dialog]')
     await until(async()=> (await state()).theme==='light' && await run('document.documentElement.classList.contains("light")'),'change theme')
     // Exercise actual IPC and persistence via settings controls; only native dialog responses are stubbed.

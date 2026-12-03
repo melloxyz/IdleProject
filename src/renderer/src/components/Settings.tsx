@@ -14,6 +14,7 @@ import {
 import { LOCALES } from '@shared/types'
 import { dispatch, useAppStore } from '../store'
 import { ShellModal } from './ShellModal'
+import { UpdateSettings } from './UpdateSettings'
 
 const SHORTCUT_LABELS: Record<ShortcutCommand, MessageKey> = {
   'tab-new': 'newTab',
@@ -37,7 +38,7 @@ const SHORTCUT_LABELS: Record<ShortcutCommand, MessageKey> = {
   'account-restore-last': 'restoreLastSet'
 }
 
-export function SettingsModal({ onClose }: { onClose: () => void }) {
+export function SettingsModal({ onClose, tab }: { onClose: () => void; tab?: 'updates' }) {
   const locale = useAppStore((state) => state.snapshot.locale)
   const capturing = useAppStore((state) => state.shortcutCapturing)
 
@@ -57,7 +58,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     >
       <Tabs
         className="w-full"
-        defaultSelectedKey="general"
+        defaultSelectedKey={tab ?? 'general'}
         onSelectionChange={(key) => {
           if (String(key) !== 'shortcuts') {
             useAppStore.getState().setShortcutCapturing(null)
@@ -70,6 +71,10 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
               {t(locale, 'settingsGeneral')}
               <Tabs.Indicator />
             </Tabs.Tab>
+            <Tabs.Tab id="updates">
+              {t(locale, 'updates')}
+              <Tabs.Indicator />
+            </Tabs.Tab>
             <Tabs.Tab id="shortcuts">
               {t(locale, 'shortcuts')}
               <Tabs.Indicator />
@@ -78,6 +83,9 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         </Tabs.ListContainer>
         <Tabs.Panel id="general" className="pt-4">
           <GeneralSettings />
+        </Tabs.Panel>
+        <Tabs.Panel id="updates" className="pt-4">
+          <UpdateSettings />
         </Tabs.Panel>
         <Tabs.Panel id="shortcuts" className="pt-4">
           <ShortcutsSettings />
