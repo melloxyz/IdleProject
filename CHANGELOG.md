@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-03
+
+### Added
+- Add an internal local native extension registry with reviewed data-only installation, version updates, account-scoped consent and atomic persistence. No public extension UI or execution yet.
+
 ## [0.4.1] - 2026-12-03
 
 ### Added

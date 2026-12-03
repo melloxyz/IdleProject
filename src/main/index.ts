@@ -24,6 +24,7 @@ import { normalizeUrl } from '@shared/urls'
 import { accountIdsToWipe, applyAction, emptySnapshot, exportGameList, exportMetadata, gameListImportActions, type WorkspaceAction } from '@shared/workspace'
 import { attachAccountLoop, bindAccountLoop } from './accountLoop'
 import { verifyIsolation } from './isolationVerify'
+import { verifyExtensionRegistry } from './extensions/registryVerify'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
 import { guardCatalogRestart, verifyCatalogRestart, type CatalogRestartPhase } from './catalogRestartVerify'
 import { verifyCoreSecurity } from './securityVerify'
@@ -682,6 +683,7 @@ async function startPrimary(): Promise<void> {
         }
         await verifyUi(mainWindow)
         await verifyCoreSecurity(mainWindow, preloadPath)
+        await verifyExtensionRegistry(app.getVersion())
       }
       const code = await verifyIsolation()
       if (code === 0) {

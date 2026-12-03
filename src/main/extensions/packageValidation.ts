@@ -10,9 +10,9 @@ function decode(bytes: Uint8Array): string {
   catch { return rejectExtension('invalid-json') }
 }
 
-// In-memory verification only. EE2 must safely read/extract immutable package
-// bytes, enforce archive boundaries and authenticate provenance separately.
-export function validateExtensionPackage(entries: readonly ExtensionPackageEntry[], currentVersion: string): ExtensionManifest {
+// Verify all bytes independently of compatibility so installed but incompatible
+// packages can remain disabled and removable after a host version change.
+export function inspectExtensionPackage(entries: readonly ExtensionPackageEntry[]): ExtensionManifest {
   if (!Array.isArray(entries) || entries.length === 0 || entries.length > extensionLimits.files + 1) rejectExtension('limit')
   const inventory = new Map<string, Uint8Array>()
   let total = 0
@@ -28,7 +28,6 @@ export function validateExtensionPackage(entries: readonly ExtensionPackageEntry
   const raw = inventory.get('manifest.json')
   if (!raw) rejectExtension('invalid-inventory')
   const manifest = parseExtensionManifest(decode(raw))
-  if (!extensionCompatible(manifest, currentVersion)) rejectExtension('incompatible')
   if (inventory.size !== manifest.files.length + 1) rejectExtension('invalid-inventory')
   for (const file of manifest.files) {
     const bytes = inventory.get(file.path)
@@ -36,5 +35,10 @@ export function validateExtensionPackage(entries: readonly ExtensionPackageEntry
     if (bytes.length !== file.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) rejectExtension('integrity')
     parseExtensionJson(decode(bytes), extensionLimits.resourceBytes)
   }
+  return manifest
+}
+export function validateExtensionPackage(entries: readonly ExtensionPackageEntry[], currentVersion: string): ExtensionManifest {
+  const manifest = inspectExtensionPackage(entries)
+  if (!extensionCompatible(manifest, currentVersion)) rejectExtension('incompatible')
   return manifest
 }
