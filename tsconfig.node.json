@@ -23,6 +23,8 @@
   "include": [
     "electron.vite.config.ts",
     "vitest.config.ts",
+    "extension-sdk.vite.config.ts",
+    "src/sdk/**/*.ts",
     "src/main/**/*.ts",
     "src/preload/**/*.ts",
     "src/shared/**/*.ts"

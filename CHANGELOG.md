@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-03
+
+### Added
+- Add the local extension SDK, deterministic package builder, verification CLI and static panel example using the host validators.
+
 ## [0.4.6] - 2026-12-03
 
 ### Security
