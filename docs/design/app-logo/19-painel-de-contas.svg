@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Painel de contas</title>
+  <desc id="desc">Uma coluna lateral com dois marcadores de conta ao lado de duas sessões abertas.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M7 4H13V28H7Q3 28 3 24V8Q3 4 7 4Z M6 10V14H10V10Z M6 18V22H10V18Z M17 4H25Q29 4 29 8V14H17Z M17 18H29V24Q29 28 25 28H17Z"/>
+</svg>

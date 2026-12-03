@@ -1,5 +1,16 @@
 # Exploração de símbolo do IdleProject
 
+## Painel de contas
+
+![Painel de contas a 16, 32 e 64 px em fundos claro e escuro](painel-de-contas.png)
+
+A coluna esquerda representa a lista de contas da interface. Os dois recortes remetem aos marcadores dessa lista. Os blocos à direita representam sessões de jogo abertas no painel. Os cantos externos arredondados dão unidade ao símbolo.
+
+As seis amostras foram renderizadas no Chromium a 1× e inspecionadas a 16, 32 e 64 px em fundos claro e escuro. A 16 px, os dois recortes e o vão entre as sessões continuam visíveis.
+
+[SVG](19-painel-de-contas.svg) · [Prancha HTML](painel-de-contas.html)
+
+
 ## Perfis, sessões em paralelo e retomada
 
 ![Perfis agrupados, Em paralelo e Retomada em fundos claro e escuro](perfis.png)
