@@ -27,3 +27,5 @@ Review each request manually. Confirm the official HTTPS destination, actual gam
 - Test update from the previous revision and offline fallback when changing schema/transport.
 
 GH6 will consolidate a step-by-step owner guide with live update verification and full quality checklist. This document does not imply any game-specific permission, registration, reward or partnership guarantee.
+
+Manual completo em portugues: [GUIA-PT-BR.md](GUIA-PT-BR.md).

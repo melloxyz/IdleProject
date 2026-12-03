@@ -1,5 +1,7 @@
 # Games Hub catalog contract (schema 1)
 
+**Current operations:** [Manual em portugues](GUIA-PT-BR.md), [Curator workflow](CURATION.md), [GH6 quality checkpoint](QUALITY.md). The sections below record historical milestones; use the current guides for actual runtime and publication behavior.
+
 The catalog is curated by the maintainer. The empty revision 0 is intentional; no real games or artwork are approved yet. Catalog Foundation is not a runtime integration.
 
 - Official source: `catalog/games.json` in this repository. Future refresh uses the fixed HTTPS raw GitHub URL on main. No user-supplied endpoint.
@@ -60,3 +62,5 @@ Maintainer approval (2026-12-03): the project owner confirmed authorization to p
 ## Current curator workflow
 
 See [CURATION.md](CURATION.md) for the current submission, publication, revision and refresh workflow. Earlier sections are historical milestones.
+
+Manual completo em portugues: [GUIA-PT-BR.md](GUIA-PT-BR.md).
