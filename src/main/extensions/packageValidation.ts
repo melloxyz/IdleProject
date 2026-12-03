@@ -1,0 +1,40 @@
+import { createHash } from 'node:crypto'
+import {
+  extensionCompatible, extensionLimits, isExtensionResourcePath, parseExtensionJson,
+  parseExtensionManifest, rejectExtension, type ExtensionManifest
+} from '../../shared/extensions/manifest'
+
+export type ExtensionPackageEntry = Readonly<{ path: string; bytes: Uint8Array }>
+function decode(bytes: Uint8Array): string {
+  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) }
+  catch { return rejectExtension('invalid-json') }
+}
+
+// In-memory verification only. EE2 must safely read/extract immutable package
+// bytes, enforce archive boundaries and authenticate provenance separately.
+export function validateExtensionPackage(entries: readonly ExtensionPackageEntry[], currentVersion: string): ExtensionManifest {
+  if (!Array.isArray(entries) || entries.length === 0 || entries.length > extensionLimits.files + 1) rejectExtension('limit')
+  const inventory = new Map<string, Uint8Array>()
+  let total = 0
+  for (const entry of entries) {
+    if (!entry || (entry.path !== 'manifest.json' && !isExtensionResourcePath(entry.path))) rejectExtension('invalid-path')
+    if (inventory.has(entry.path)) rejectExtension('invalid-inventory')
+    const max = entry.path === 'manifest.json' ? extensionLimits.manifestBytes : extensionLimits.resourceBytes
+    if (!(entry.bytes instanceof Uint8Array) || !entry.bytes.length || entry.bytes.length > max) rejectExtension('limit')
+    total += entry.bytes.length
+    if (total > extensionLimits.packageBytes) rejectExtension('limit')
+    inventory.set(entry.path, Uint8Array.from(entry.bytes))
+  }
+  const raw = inventory.get('manifest.json')
+  if (!raw) rejectExtension('invalid-inventory')
+  const manifest = parseExtensionManifest(decode(raw))
+  if (!extensionCompatible(manifest, currentVersion)) rejectExtension('incompatible')
+  if (inventory.size !== manifest.files.length + 1) rejectExtension('invalid-inventory')
+  for (const file of manifest.files) {
+    const bytes = inventory.get(file.path)
+    if (!bytes) rejectExtension('invalid-inventory')
+    if (bytes.length !== file.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) rejectExtension('integrity')
+    parseExtensionJson(decode(bytes), extensionLimits.resourceBytes)
+  }
+  return manifest
+}
