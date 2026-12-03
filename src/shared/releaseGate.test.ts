@@ -10,6 +10,25 @@ const uploaded = files.map(file => ({ ...file, state: 'uploaded' }))
 const draft = { id: 5, tag_name: 'v0.1.0', draft: true, prerelease: true }
 
 describe('release publication gate', () => {
+  it('waits for an exact newly created draft to become visible without creating another', async () => {
+    const { confirmCreatedDraft } = await import(modulePath)
+    let reads = 0
+    let waits = 0
+    const result = confirmCreatedDraft(draft, 'v0.1.0', true, () => ++reads < 3 ? null : draft, () => { waits++ })
+    expect(result).toEqual(draft)
+    expect(reads).toBe(3)
+    expect(waits).toBe(2)
+  })
+  it('fails closed on a changed draft or exhausted visibility checks', async () => {
+    const { confirmCreatedDraft } = await import(modulePath)
+    for (const value of [{ ...draft, id: 6 }, { ...draft, draft: false }, { ...draft, prerelease: false }]) {
+      expect(() => confirmCreatedDraft(draft, 'v0.1.0', true, () => value, () => undefined)).toThrow()
+    }
+    let reads = 0
+    expect(() => confirmCreatedDraft(draft, 'v0.1.0', true, () => { reads++; return null }, () => undefined)).toThrow('Draft not visible')
+    expect(reads).toBe(6)
+    expect(() => confirmCreatedDraft({ ...draft, draft: false }, 'v0.1.0', true, () => draft, () => undefined)).toThrow()
+  })
   it('requires exact successful main push checks', async () => {
     const { verifyRun } = await import(modulePath)
     expect(() => verifyRun('CI', sha, [success])).not.toThrow()
