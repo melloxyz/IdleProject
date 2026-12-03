@@ -1,0 +1,20 @@
+import { join } from 'node:path'
+import { CatalogDisk, hashBytes } from './catalog/disk'
+
+/** Called only by the isolated verification entrypoint; never part of the public inventory. */
+export async function seedHubFixture(profile: string): Promise<void> {
+  const disk = new CatalogDisk(join(profile,'games-catalog-verify'))
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR5sAAAAASUVORK5CYII=', 'base64')
+  const sha256 = hashBytes(png)
+  const entry = (id:string,name:string,category:string) => ({
+    id,name,description:{en:'Synthetic catalog fixture',pt:'Aventura épica'},canonicalUrl:'https://example.com/'+id,
+    categories:[category],tags:['fixture'],enabled:true,reviewedAt:'2026-12-03',sources:['https://example.com/about']
+  })
+  const entries = [
+    {...entry('fixture-alpha','Fixture Alpha','idle'),featuredOrder:1,image:{kind:'asset',path:'catalog/assets/fixture-alpha.png',sha256},referral:{url:'https://example.com/fixture-alpha?ref=fixture',disclosure:{en:'Synthetic disclosure only',pt:'Indicação de teste'}}},
+    entry('fixture-beta','Fixture Beta','rpg'),
+    {...entry('fixture-disabled','Fixture Disabled','idle'),enabled:false}
+  ]
+  await disk.saveImage(sha256,png)
+  await disk.save({raw:JSON.stringify({schemaVersion:1,revision:Number.MAX_SAFE_INTEGER,entries}),etag:null,checkedAt:0})
+}

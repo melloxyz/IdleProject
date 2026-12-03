@@ -2,6 +2,7 @@ import { isWebUrl } from '@shared/security'
 import type { ReactNode } from 'react'
 import {
   ArrowLeft,
+  Gamepad2,
   ArrowRight,
   Home,
   LayoutGrid,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react'
 import { Button, Dropdown, Label } from '@heroui/react'
 import { t } from '@shared/i18n'
+import { hubText } from '@shared/catalog/hubView'
 import type { LayoutMode, Locale } from '@shared/types'
 import { activeAccount, archivedTabs, visibleTabs } from '@shared/workspace'
 import { dispatch, useAppStore } from '../store'
@@ -85,13 +87,14 @@ function RecentlyClosed({ locale }: { locale: Locale }) {
 
 export function Chrome() {
   const snapshot = useAppStore((state) => state.snapshot)
+  const hubOpen = useAppStore(state => state.hubOpen)
   const nav = useAppStore((state) => state.nav)
   const urlDraft = useAppStore((state) => state.urlDraft)
   const platform = useAppStore((state) => state.platform)
   const locale = snapshot.locale
   const tabs = visibleTabs(snapshot)
-  const tab = tabs.find((item) => item.id === snapshot.activeTabId) ?? null
-  const account = activeAccount(snapshot)
+  const tab = hubOpen ? null : tabs.find((item) => item.id === snapshot.activeTabId) ?? null
+  const account = hubOpen ? null : activeAccount(snapshot)
   const accountNav = account ? nav[account.id] : undefined
 
   const go = (kind: 'back' | 'forward' | 'reload' | 'home') => {
@@ -113,8 +116,9 @@ export function Chrome() {
       <div className="app-drag flex h-9 items-stretch">
         {platform === 'darwin' ? <div className="w-[72px] shrink-0" /> : null}
         <div className="chrome-tabstrip min-w-0 flex-1">
+        <button type="button" className={`chrome-tab hub-tab ${hubOpen ? 'is-active' : ''}`} aria-label={hubText(locale,'title')} aria-current={hubOpen ? 'page' : undefined} onClick={() => useAppStore.getState().setHubOpen(true)}><span className="chrome-tab-surface"/><span className="chrome-tab-label flex items-center gap-1.5"><Gamepad2 className="size-4 shrink-0"/>{hubText(locale,'title')}</span></button>
         {tabs.map((item) => {
-          const active = item.id === snapshot.activeTabId
+          const active = !hubOpen && item.id === snapshot.activeTabId
           return (
             <div
               key={item.id}
@@ -123,7 +127,7 @@ export function Chrome() {
               onDoubleClick={() => useAppStore.getState().setDialog({ id: 'tab-rename', tabId: item.id })}
             >
               <span className="chrome-tab-surface" />
-              <span className="chrome-tab-label">{item.name}</span>
+              <button type="button" className="chrome-tab-label" aria-current={active ? 'page' : undefined} onClick={event => {event.stopPropagation();void dispatch({ type: 'tab/activate', id: item.id })}}>{item.name}</button>
               <button
                 type="button"
                 className="chrome-tab-close"
@@ -142,7 +146,7 @@ export function Chrome() {
           type="button"
           className="chrome-tab-new"
           aria-label={t(locale, 'newTab')}
-          onClick={() => useAppStore.getState().setDialog({ id: 'tab-create' })}
+          onClick={() => useAppStore.getState().setHubOpen(true)}
         >
           <Plus className="size-4" />
         </button>
@@ -170,7 +174,7 @@ export function Chrome() {
       </div>
 
       <div className="flex h-11 items-center gap-1 bg-canvas px-2">
-        <IconButton label={t(locale, 'back')} disabled={!accountNav?.canGoBack} onPress={() => go('back')}>
+        <IconButton label={hubOpen ? hubText(locale,'return') : t(locale, 'back')} disabled={hubOpen ? !tabs.length : !accountNav?.canGoBack} onPress={() => hubOpen ? useAppStore.getState().setHubOpen(false) : go('back')}>
           <ArrowLeft className="size-4" />
         </IconButton>
         <IconButton label={t(locale, 'forward')} disabled={!accountNav?.canGoForward} onPress={() => go('forward')}>
@@ -184,7 +188,7 @@ export function Chrome() {
         </IconButton>
         <input
           id="url-bar"
-          value={urlDraft}
+          value={hubOpen ? '' : urlDraft}
           disabled={!account}
           aria-label={t(locale, 'urlBar')}
           className="h-8 flex-1 rounded-full border-0 bg-field px-3 font-mono text-xs text-foreground outline-none ring-0 focus:ring-2 focus:ring-ink"
@@ -212,19 +216,19 @@ export function Chrome() {
           <RotateCw className="size-4" />
         </IconButton>
         <div className="mx-1 h-5 w-px bg-hairline" />
-        <IconButton label={t(locale, 'layoutGrid')} onPress={() => setLayout('grid')}>
+        <IconButton label={t(locale, 'layoutGrid')} disabled={!tab} onPress={() => setLayout('grid')}>
           <LayoutGrid className={`size-4 ${tab?.layout === 'grid' ? 'text-signal' : ''}`} />
         </IconButton>
-        <IconButton label={t(locale, 'layoutSingle')} onPress={() => setLayout('single')}>
+        <IconButton label={t(locale, 'layoutSingle')} disabled={!tab} onPress={() => setLayout('single')}>
           <Square className={`size-4 ${tab?.layout === 'single' ? 'text-signal' : ''}`} />
         </IconButton>
-        <IconButton label={t(locale, 'layoutColumns')} onPress={() => setLayout('columns')}>
+        <IconButton label={t(locale, 'layoutColumns')} disabled={!tab} onPress={() => setLayout('columns')}>
           <Columns2 className={`size-4 ${tab?.layout === 'columns' ? 'text-signal' : ''}`} />
         </IconButton>
-        <IconButton label={t(locale, 'layoutRows')} onPress={() => setLayout('rows')}>
+        <IconButton label={t(locale, 'layoutRows')} disabled={!tab} onPress={() => setLayout('rows')}>
           <Rows2 className={`size-4 ${tab?.layout === 'rows' ? 'text-signal' : ''}`} />
         </IconButton>
-        <IconButton label={t(locale, 'layoutFree')} onPress={() => setLayout('free')}>
+        <IconButton label={t(locale, 'layoutFree')} disabled={!tab} onPress={() => setLayout('free')}>
           <Move className={`size-4 ${tab?.layout === 'free' ? 'text-signal' : ''}`} />
         </IconButton>
       </div>

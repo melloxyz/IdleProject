@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Button, Input, Label, TextField } from '@heroui/react'
 import { t } from '@shared/i18n'
 import { isWebUrl } from '@shared/security'
-import { defaultGameUrl } from '@shared/defaultGame'
+import { hubText } from '@shared/catalog/hubView'
 import { tabById } from '@shared/workspace'
 import { dispatch, runDialogCommand, useAppStore } from '../store'
 import { SettingsModal } from './Settings'
@@ -138,7 +138,9 @@ function PromptModal({
 function TabModal({ onClose }: { onClose: () => void }) {
   const locale = useAppStore((state) => state.snapshot.locale)
   const [name, setName] = useState('')
-  const [url, setUrl] = useState(() => defaultGameUrl(import.meta.env.VITE_IDLEPROJECT_DEFAULT_GAME_URL))
+  const [url, setUrl] = useState('')
+  const [pending, setPending] = useState(false)
+  const [failed, setFailed] = useState(false)
   const valid = isWebUrl(url, true)
   return (
     <ShellModal
@@ -151,10 +153,10 @@ function TabModal({ onClose }: { onClose: () => void }) {
             {t(locale, 'cancel')}
           </Button>
           <Button
-            isDisabled={!valid}
+            isDisabled={!valid || pending}
             onPress={() => {
-              void dispatch({ type: 'tab/create', name, baseUrl: url })
-              onClose()
+              setPending(true); setFailed(false)
+              void dispatch({ type: 'tab/create', name, baseUrl: url }).then(onClose).catch(() => {setFailed(true);setPending(false)})
             }}
           >
             {t(locale, 'create')}
@@ -165,12 +167,13 @@ function TabModal({ onClose }: { onClose: () => void }) {
       <div className="flex flex-col gap-3">
         <TextField value={name} onChange={setName}>
           <Label>{t(locale, 'createTabName')}</Label>
-          <Input placeholder="PokeIdle" />
+          <Input placeholder={hubText(locale,'namePlaceholder')} />
         </TextField>
-        <TextField value={url} onChange={setUrl} isInvalid={!valid}>
+        <TextField value={url} onChange={setUrl} isInvalid={url.length > 0 && !valid}>
           <Label>{t(locale, 'createTabUrl')}</Label>
           <Input placeholder={t(locale, 'urlPlaceholder')} />
         </TextField>
+        {failed ? <p role="alert" className="text-sm text-muted">{t(locale,'runtimeOperationFailed')}</p> : null}
       </div>
     </ShellModal>
   )

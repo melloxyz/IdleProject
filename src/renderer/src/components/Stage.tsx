@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ExternalLink,
   RotateCw,
@@ -15,11 +15,14 @@ import { t } from '@shared/i18n'
 import type { Rect, StageReport } from '@shared/types'
 import { accountsForTab, visibleTabs } from '@shared/workspace'
 import { dispatch, useAppStore } from '../store'
+import { GamesHub } from './GamesHub'
 
 const emptyRect: Rect = { x: 0, y: 0, width: 0, height: 0 }
 
 export function Stage() {
   const snapshot = useAppStore((state) => state.snapshot)
+  const hubOpen = useAppStore(state => state.hubOpen)
+  const hydrated = useAppStore(state => state.hydrated)
   const dialog = useAppStore((state) => state.dialog)
   const popoverOpen = useAppStore((state) => state.popoverOpen)
   const urlFocused = useAppStore((state) => state.urlFocused)
@@ -33,7 +36,7 @@ export function Stage() {
   const firstAccount = accounts[0]
   const panels = tab ? layoutPanels(stage, tab, snapshot.accounts) : []
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = ref.current
     if (!node) {
       return
@@ -43,8 +46,8 @@ export function Stage() {
       const nextStage = { x: box.x, y: box.y, width: box.width, height: box.height }
       setStage(previous => sameRect(previous, nextStage) ? previous : nextStage)
       const nextPanels = tab ? layoutPanels(nextStage, tab, snapshot.accounts) : []
-      const nextReport = { stage: nextStage, overlayOpen: dialog.id !== 'none' || popoverOpen,
-        chromeEditable: urlFocused, panels: nextPanels }
+      const nextReport = { stage: nextStage, overlayOpen: hubOpen || !hydrated || dialog.id !== 'none' || popoverOpen,
+        chromeEditable: urlFocused, panels: hubOpen ? [] : nextPanels }
       if (!sameStageReport(lastReport.current, nextReport)) {
         window.idleproject.reportStage(nextReport)
         lastReport.current = nextReport
@@ -58,11 +61,11 @@ export function Stage() {
       observer.disconnect()
       window.removeEventListener('resize', report)
     }
-  }, [tab, snapshot.activeTabId, snapshot.accounts, dialog.id, popoverOpen, urlFocused])
+  }, [tab, snapshot.activeTabId, snapshot.accounts, dialog.id, popoverOpen, urlFocused, hubOpen, hydrated])
 
   return (
     <section ref={ref} className="relative h-full overflow-hidden bg-background">
-      {!tab ? (
+      {!hydrated ? null : hubOpen ? <GamesHub /> : !tab ? (
         <div className="flex h-full items-center justify-center">
           <div className="max-w-md px-6 text-center">
             <p className="text-2xl font-semibold">{t(locale, 'emptyTitle')}</p>

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { nextHubView, initialHubView } from '@shared/catalog/hubView'
 import type { ShortcutCommand } from '@shared/shortcuts'
 import type { MetricsPayload, NavigationState, WorkspaceSnapshot } from '@shared/types'
 import type { UpdateStatus } from '@shared/updateStatus'
@@ -26,6 +27,9 @@ export type DialogKind =
 
 type AppStore = {
   snapshot: WorkspaceSnapshot
+  hubOpen: boolean
+  hydrated: boolean
+  setHubOpen: (value: boolean) => void
   metrics: MetricsPayload | null
   nav: Record<string, NavigationState>
   urlDraft: string
@@ -55,6 +59,9 @@ type AppStore = {
 
 export const useAppStore = create<AppStore>((set) => ({
   snapshot: emptySnapshot(),
+  hubOpen: true,
+  hydrated: false,
+  setHubOpen: hubOpen => set(state => ({ hubOpen: hubOpen || initialHubView(state.snapshot.tabs) })),
   metrics: null,
   nav: {},
   urlDraft: '',
@@ -69,7 +76,7 @@ export const useAppStore = create<AppStore>((set) => ({
   popoverOpen: false,
   runtimeIssue: null,
   setRuntimeIssue: runtimeIssue => set({ runtimeIssue }),
-  setSnapshot: (snapshot) => set({ snapshot }),
+  setSnapshot: (snapshot) => set(state => ({ snapshot, hydrated: true, hubOpen: state.hydrated ? nextHubView(state.hubOpen, state.snapshot.activeTabId, snapshot.activeTabId, snapshot.tabs) : initialHubView(snapshot.tabs) })),
   setMetrics: (metrics) => set({ metrics }),
   setUpdateStatus: (updateStatus) => set({ updateStatus }),
   setNav: (nav) =>
@@ -90,6 +97,7 @@ export async function dispatch(action: WorkspaceAction): Promise<WorkspaceSnapsh
   const snapshot = await window.idleproject.dispatch(action)
   const store = useAppStore.getState()
   store.setSnapshot(snapshot)
+  if (action.type === 'tab/activate' || action.type === 'tab/create' || action.type === 'tab/reopen') store.setHubOpen(false)
   if (!store.urlFocused) {
     const account = activeAccount(snapshot)
     const currentNav = account ? store.nav[account.id] : undefined

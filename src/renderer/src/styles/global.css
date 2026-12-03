@@ -299,3 +299,6 @@ textarea {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
+
+.hub-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); }
+.hub-tab { flex: 0 0 auto; min-width: 120px; }

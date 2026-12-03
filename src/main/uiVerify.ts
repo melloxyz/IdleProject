@@ -4,6 +4,8 @@ import { once } from 'node:events'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { t, type MessageKey } from '@shared/i18n'
+import { hubText, type HubKey } from '@shared/catalog/hubView'
+import { LOCALES } from '@shared/types'
 import type { WorkspaceSnapshot } from '@shared/types'
 import { liveViews } from './views'
 
@@ -24,6 +26,10 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
     const js = '(()=>{const root=document.querySelector('+JSON.stringify(scope)+');if(!root)return false;const el=[...root.querySelectorAll("button,[role=button]")].find(e=>!e.disabled&&e.getAttribute("aria-disabled")!=="true"&&(e.getAttribute("aria-label")==='+JSON.stringify(label)+'||e.textContent.trim()==='+JSON.stringify(label)+'));if(!el)return false;el.click();return true})()'
     await until(()=>run(js),'button '+key)
   }
+  const clickHub = async (key: HubKey, scope = '#games-hub') => {
+    const label = hubText((await state()).locale,key)
+    await until(()=>run('(()=>{const root=document.querySelector('+JSON.stringify(scope)+');if(!root)return false;const b=[...root.querySelectorAll("button")].find(e=>!e.disabled&&(e.getAttribute("aria-label")==='+JSON.stringify(label)+'||e.textContent.trim()==='+JSON.stringify(label)+'));if(!b)return false;b.click();return true})()'),'Hub '+key)
+  }
   const fill = async (index: number, value: string) => {
     await until(()=>run('(()=>{const el=document.querySelectorAll("[role=dialog] input")[ '+index+' ];if(!el)return false;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,'+JSON.stringify(value)+');el.dispatchEvent(new Event("input",{bubbles:true}));return true})()'),'input '+index)
   }
@@ -33,7 +39,33 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
     server.listen(0,'127.0.0.1');await once(server,'listening')
     const address=server.address();assert(address&&typeof address!=='string','fixture address')
     const url='http://127.0.0.1:'+address.port+'/'
-    await until(()=>run('Boolean(document.querySelector("footer") && document.querySelector("[role=dialog] input"))'),'initial dialog')
+    await until(()=>run('Boolean(document.querySelector("#games-hub") && !document.querySelector("[role=dialog]"))'),'initial Games Hub')
+    await until(()=>run('document.querySelector("#games-hub").textContent.includes("Fixture Alpha") && document.querySelector("#games-hub").textContent.includes("Fixture Beta")'),'synthetic catalog')
+    assert(await run('!document.querySelector("#games-hub").textContent.includes("Fixture Disabled")'),'disabled catalog entry visible')
+    await until(()=>run('Boolean(document.querySelector("#games-hub img"))'),'verified local artwork')
+    const setSearch = (value:string) => run('(()=>{const el=document.querySelector("#games-hub input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,'+JSON.stringify(value)+');el.dispatchEvent(new Event("input",{bubbles:true}));return true})()')
+    await setSearch('unmatched-query')
+    await until(()=>run('!document.querySelector("#games-hub").textContent.includes("Fixture Alpha")'),'search no results')
+    await clickHub('clear')
+    await until(()=>run('document.querySelector("#games-hub").textContent.includes("Fixture Alpha")'),'clear filters')
+    await run('(()=>{const el=document.querySelector("#games-hub select");el.value="rpg";el.dispatchEvent(new Event("change",{bubbles:true}))})()')
+    await until(()=>run('!document.querySelector("#games-hub").textContent.includes("Fixture Alpha") && document.querySelector("#games-hub").textContent.includes("Fixture Beta")'),'category filter')
+    await clickHub('clear')
+    await until(()=>run('(()=>{const b=[...document.querySelectorAll("#games-hub button")].find(e=>e.textContent.includes("Fixture Alpha"));if(!b)return false;b.click();return true})()'),'details')
+    await until(()=>run('document.querySelector("#games-hub").textContent.includes("https://example.com/fixture-alpha?ref=fixture")'),'explicit referral disclosure')
+    assert((await state()).tabs.length===0,'catalog browsing created workspace tabs')
+    await clickHub('back')
+    for (const locale of LOCALES) {
+      await run('window.idleproject.dispatch('+JSON.stringify({type:'prefs/locale',locale})+')')
+      await until(()=>run('document.querySelector("#games-hub h1")?.textContent==='+JSON.stringify(hubText(locale,'title'))),'Hub locale '+locale)
+    }
+    await run('window.idleproject.dispatch({type:"prefs/locale",locale:"pt"})')
+    await run('window.idleproject.dispatch({type:"prefs/theme",theme:"light"})')
+    await until(()=>run('document.documentElement.classList.contains("light") && Boolean(document.querySelector("#games-hub"))'),'light Hub')
+    await run('window.idleproject.dispatch({type:"prefs/theme",theme:"dark"})')
+    await clickHub('manual')
+    await until(()=>run('document.querySelectorAll("[role=dialog] input").length===2'),'manual dialog')
+    assert(await run('[...document.querySelectorAll("[role=dialog] input")].every(e=>e.value==="")'),'manual game prefilled')
     await until(()=>run('document.querySelector("footer").textContent.includes('+JSON.stringify('v'+app.getVersion())+')'),'visible runtime version')
     assert(await run('window.idleproject.getVersion().then(v=>v==='+JSON.stringify(app.getVersion())+')'),'IPC version mismatch')
     await fill(0,'E2E Game');await fill(1,'file:///blocked')
@@ -47,6 +79,35 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
     const accountId=Object.values((await state()).accounts).find(a=>a.name==='E2E Player')!.id
     await click('startAccount','main')
     await until(async()=>liveViews().get(accountId)?.view.webContents.getURL()===url && !liveViews().get(accountId)?.view.webContents.isLoadingMainFrame(),'start account')
+    await until(()=>run('!document.querySelector("#games-hub")'),'game stage after manual creation')
+    const native = liveViews().get(accountId)!.view
+    await native.webContents.executeJavaScript('localStorage.setItem("hub-session","retained");window.hubTicks=0;setInterval(()=>window.hubTicks++,50)')
+    await click('newTab','header')
+    await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Hub via plus')
+    await until(async()=>!native.getVisible(),'native game hidden')
+    const ticks=await native.webContents.executeJavaScript('window.hubTicks')
+    await wait(350)
+    assert(await native.webContents.executeJavaScript('window.hubTicks')>ticks,'background game stopped')
+    assert((await state()).accounts[accountId].status==='running' && liveViews().get(accountId)?.view===native,'Hub recreated or stopped account')
+    await clickHub('return','body > #root header')
+    await until(async()=>native.getVisible(),'native game restored')
+    assert(await native.webContents.executeJavaScript('localStorage.getItem("hub-session")')==='retained','Hub lost session')
+    await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setPoppedOut',id:accountId,poppedOut:true})+')')
+    await until(async()=>Boolean(liveViews().get(accountId)?.poppedOut),'native popout')
+    await click('newTab','header')
+    await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Hub with popout')
+    assert(native.getVisible() && Boolean(liveViews().get(accountId)?.poppedOut),'Hub hid popout')
+    await run('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))')
+    await until(()=>run('!document.querySelector("#games-hub")'),'Escape returns game')
+    await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setPoppedOut',id:accountId,poppedOut:false})+')')
+    await until(async()=>native.getVisible() && !liveViews().get(accountId)?.poppedOut,'pop-in restored')
+    await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/close',id:tabId})+')')
+    await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'all archived Hub')
+    assert((await state()).accounts[accountId].status==='running','archiving stopped account')
+    await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/reopen',id:tabId})+')')
+    await until(()=>run('!document.querySelector("#games-hub")'),'reopen game')
+    await until(async()=>native.getVisible(),'reopened native view')
+    console.log('Verified Games Hub startup, catalog details/search/filter/locales/theme, manual URL, background ticks, popout, Escape and archive/reopen')
     await click('layoutSingle','header')
     await until(async()=> (await state()).tabs.find(tab=>tab.id===tabId)?.layout==='single','change layout')
     await click('settings','header')

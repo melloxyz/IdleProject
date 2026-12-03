@@ -24,6 +24,7 @@ import { verifyIsolation } from './isolationVerify'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
 import { verifyCoreSecurity } from './securityVerify'
 import { verifyUi } from './uiVerify'
+import { seedHubFixture } from './hubVerifyFixture'
 import { verifyPerformance } from './performanceVerify'
 import { collectMetrics } from './metrics'
 import { shouldSampleMetrics } from '@shared/performance'
@@ -443,7 +444,7 @@ async function chooseJsonOpenPath(title: string): Promise<string | null> {
 }
 
 function registerIpc(): void {
-  const catalogDisk = new CatalogDisk(join(app.getPath('userData'), 'games-catalog'))
+  const catalogDisk = new CatalogDisk(join(app.getPath('userData'), verifying ? 'games-catalog-verify' : 'games-catalog'))
   const catalogEngine = new CatalogEngine(JSON.stringify(bundledCatalog), catalogDisk, undefined, Date.now, !verifying)
   const catalogImages = new CatalogImages(catalogEngine, catalogDisk, app.getAppPath(), undefined, Date.now, !verifying)
   trustedHandle('idleproject:catalogSnapshot', () => catalogEngine.snapshot())
@@ -635,6 +636,7 @@ async function startPrimary(): Promise<void> {
       if (process.env.IDLEPROJECT_VERIFY_RESULT === '1' && (portable || process.env.IDLEPROJECT_VERIFY_PROFILE)) {
         bindAppSession({ getSnapshot: () => snapshot, iconPath })
         installViewCallbacks()
+        if (process.env.IDLEPROJECT_VERIFY_PERFORMANCE !== '1') await seedHubFixture(app.getPath('userData'))
         registerIpc()
         createWindow(false)
         if (!mainWindow) throw new Error('Verification shell unavailable')
