@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IdleProject · Exploração de símbolo</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #e8e7e4; color: #171818; font: 15px system-ui, sans-serif; }
+main { max-width: 1040px; margin: auto; padding: 32px; }
+header { border-top: 3px solid; padding: 24px 0; }
+h1 { margin: 0; font-size: 32px; letter-spacing: -.04em; }
+header p, figcaption span { margin: 6px 0 0; color: #505251; }
+article { display: grid; grid-template-columns: 172px repeat(2,minmax(0,1fr)); margin-bottom: 12px; }
+article h2 { margin: 0; align-self: center; font-size: 17px; }
+figure { display: grid; grid-template-columns: repeat(3,1fr); margin: 0; padding: 10px 10px 14px; background: #fff; }
+figure.dark { background: #171818; color: #fff; }
+.dark img { filter: invert(1); }
+figcaption { grid-column: 1 / -1; font-size: 12px; margin: 0 0 6px 10px; }
+.sample { display: grid; grid-template-rows: 64px auto; place-items: center; gap: 6px; font-size: 12px; }
+@media (max-width: 650px) {
+  main { padding: 16px; }
+  article { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  article h2 { grid-column: 1 / -1; padding: 6px 0; }
+  figure { padding-inline: 0; }
+}
+@media (max-width: 360px) {
+  article { grid-template-columns: 1fr; }
+}
+</style>
+<main>
+  <header>
+    <h1>IdleProject</h1>
+    <p>Partições · Ajustes para leitura em escala reduzida</p>
+  </header>
+  <article aria-label="Refinado">
+    <h2>Refinado</h2>
+    <figure>
+      <figcaption>Fundo claro</figcaption>
+      <div class="sample"><img src="11-particoes-refinado.svg" alt="" width="16" height="16"><span>16 px</span></div>
+      <div class="sample"><img src="11-particoes-refinado.svg" alt="" width="32" height="32"><span>32 px</span></div>
+      <div class="sample"><img src="11-particoes-refinado.svg" alt="" width="64" height="64"><span>64 px</span></div>
+    </figure>
+    <figure class="dark">
+      <figcaption>Fundo escuro</figcaption>
+      <div class="sample"><img src="11-particoes-refinado.svg" alt="" width="16" height="16"><span>16 px</span></div>
+      <div class="sample"><img src="11-particoes-refinado.svg" alt="" width="32" height="32"><span>32 px</span></div>
+      <div class="sample"><img src="11-particoes-refinado.svg" alt="" width="64" height="64"><span>64 px</span></div>
+    </figure>
+  </article>
+  <article aria-label="Otimizado">
+    <h2>Otimizado</h2>
+    <figure>
+      <figcaption>Fundo claro</figcaption>
+      <div class="sample"><img src="12-particoes-otimizado.svg" alt="" width="16" height="16"><span>16 px</span></div>
+      <div class="sample"><img src="12-particoes-otimizado.svg" alt="" width="32" height="32"><span>32 px</span></div>
+      <div class="sample"><img src="12-particoes-otimizado.svg" alt="" width="64" height="64"><span>64 px</span></div>
+    </figure>
+    <figure class="dark">
+      <figcaption>Fundo escuro</figcaption>
+      <div class="sample"><img src="12-particoes-otimizado.svg" alt="" width="16" height="16"><span>16 px</span></div>
+      <div class="sample"><img src="12-particoes-otimizado.svg" alt="" width="32" height="32"><span>32 px</span></div>
+      <div class="sample"><img src="12-particoes-otimizado.svg" alt="" width="64" height="64"><span>64 px</span></div>
+    </figure>
+  </article>
+</main>
+</html>

@@ -1,5 +1,14 @@
 # Exploração de símbolo do IdleProject
 
+## Partições em escala reduzida
+
+![Partições refinado e otimizado em fundos claro e escuro](particoes-escala.png)
+
+No [SVG otimizado](12-particoes-otimizado.svg), o contorno externo ocupa 12 × 12 px sobre a grade de 16 px. Os marcadores passaram de 5 para 6 unidades de largura na grade vetorial de 32 e ganharam cantos suaves. O corte diagonal e a simetria por rotação preservam a silhueta aprovada.
+
+A [comparação](particoes-escala.html) foi renderizada no Chromium a 1× e inspecionada a 16, 32 e 64 px nos dois fundos. O corte e os marcadores permanecem distinguíveis no menor tamanho.
+
+
 ## Partições refinado
 
 ![Partições original e refinado em fundos claro e escuro](refino-particoes.png)

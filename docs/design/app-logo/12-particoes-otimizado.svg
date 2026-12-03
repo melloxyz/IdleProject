@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Partições</title>
+  <desc id="desc">Duas câmaras separadas por um corte diagonal, com um marcador de sessão em cada lado.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M14 4H20L9 28Q4 28 4 22V15Q4 4 14 4Z M7 12Q6 12 6 13V15Q6 16 7 16H11Q12 16 12 15V13Q12 12 11 12Z M18 28H12L23 4Q28 4 28 10V17Q28 28 18 28Z M25 20Q26 20 26 19V17Q26 16 25 16H21Q20 16 20 17V19Q20 20 21 20Z"/>
+</svg>
