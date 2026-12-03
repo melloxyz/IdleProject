@@ -11,6 +11,9 @@ jobs:
   validate:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -24,13 +27,18 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Verify exact version tag and main ancestry
+      - name: Verify exact version tag, changelog and main ancestry
         shell: bash
         env:
           TAG: ${{ github.ref_name }}
         run: |
           node scripts/release-assets.mjs tag "$TAG"
+          node scripts/release-version.mjs check
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
+      - name: Require successful main checks on the exact release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-publish.mjs checks "$GITHUB_REPOSITORY" "$(git rev-parse HEAD)"
       - run: pnpm check:private
       - name: Block high and critical dependency advisories
         run: pnpm audit --audit-level high
@@ -40,9 +48,10 @@ jobs:
   publish:
     needs: [validate, build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -56,15 +65,9 @@ jobs:
           path: release-assets
           merge-multiple: true
       - run: node scripts/release-assets.mjs finalize
-      - name: Publish complete release from a draft
+      - name: Verify draft assets and publish exactly once
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          args=(--draft --verify-tag --generate-notes --title "$TAG")
-          channel="$(node scripts/release-assets.mjs channel "${TAG#v}")"
-          if [[ "$channel" == prerelease ]]; then args+=(--prerelease); fi
-          gh release create "$TAG" release-assets/* "${args[@]}"
-          gh release edit "$TAG" --draft=false
+        run: node scripts/release-publish.mjs publish "$GITHUB_REPOSITORY" "$(git rev-parse HEAD)" "$TAG"

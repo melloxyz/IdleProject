@@ -31,6 +31,17 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Verify version and changelog
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node scripts/release-version.mjs check
+          if [[ -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
+            base_version="$(git show "$BASE_SHA:package.json" | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).version')"
+            node scripts/release-version.mjs check "$base_version"
+          fi
+
       - run: pnpm check:private
       - run: pnpm lint
       - run: pnpm test

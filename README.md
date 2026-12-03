@@ -59,4 +59,17 @@ CI runs lint, unit tests, typecheck, build and real Electron UI integration, iso
 
 The app follows semantic versioning (MAJOR.MINOR.PATCH). The canonical version is the version field in package.json; Electron reports that same version to the interface and the distribution filenames derive from it. The first internal baseline is 0.1.0. During initial development, 0.x versions are not stable public releases. Increment PATCH for fixes and MINOR for feature milestones. The first stable public release will be 1.0.0 only after explicit approval. Optional alpha, beta or rc suffixes identify test candidates. Git tags use v followed by the exact package version. All 0.x and suffixed releases are marked as prereleases by CI. See CHANGELOG.md for recorded milestones.
 
-Run pnpm verify:isolation after building to exercise the real UI and core in a temporary isolated profile. Run pnpm verify:performance after building for the synthetic multi-session benchmark. Neither command requires real game credentials. Keep the repository private until the owner approves general testing.
+### Preparing an approved version
+
+A normal feature or CI fix does not increment the application version and never triggers publication. Add user-facing changes under `## [Unreleased]` in CHANGELOG.md. For an explicitly approved version, create a dedicated version branch from main and run:
+
+    corepack pnpm@10.34.0 release:prepare <approved-version>
+    corepack pnpm@10.34.0 release:check
+
+The command requires a strictly higher SemVer version and pending notes, updates only package.json and CHANGELOG.md, and does not commit, push, tag or publish. Review the diff, open a version PR, merge only with owner approval, and confirm CI, CodeQL and dependency security on the exact main commit. CI rejects downgrades and mismatched changelog entries.
+
+Publication is a separate owner-authorized action: create and push an exact matching version tag on the reviewed main commit. Do not tag an unapproved version. The Release workflow checks tag/version consistency, main ancestry, the latest successful main-push checks for that SHA, and a fresh dependency audit. It builds all four platform packages using the existing distribution workflow, checks the complete file inventory and local SHA-256 manifest, and uploads missing files into a draft. Each remote asset must have the expected name, size, uploaded state and SHA-256 digest before publication. Re-running with the identical assets is safe; a complete matching published release is never changed.
+
+If publication fails, use the failed-job rerun with the original run's retained artifacts. Matching draft files are reused; conflicts, missing checks, unexpected files, moved tags and partial published releases fail closed. Never delete or overwrite published assets. A rebuilt binary can have a different hash even for the same commit: review conflicting drafts explicitly rather than clobbering them. Tags and releases require repository write access; owner approval is procedural, not a separate GitHub environment approval or protected-tag guarantee. Do not manually move tags. No new service or signing certificate is required by this workflow. Real publishing and update testing remain separate approved activities.
+
+Run pnpm verify:isolation after building to exercise the real UI and core in a temporary isolated profile. Run pnpm verify:performance after building for the synthetic multi-session benchmark. Neither command requires real game credentials. The repository is public for hosted quality and security checks; public beta and distribution still require owner approval.
