@@ -8,7 +8,7 @@ const platforms = {
   'win-x64': [prefix + '-setup-x64.exe', prefix + '-portable-x64.exe'],
   'mac-x64': [prefix + '-mac-x64.dmg'],
   'mac-arm64': [prefix + '-mac-arm64.dmg'],
-  'linux-x64': [prefix + '-linux-x64.AppImage']
+  'linux-x64': [prefix + '-linux-x86_64.AppImage']
 }
 // Release version policy: no build metadata in distributed filenames or tags.
 function releaseChannel(value) {

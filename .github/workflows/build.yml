@@ -63,10 +63,21 @@ jobs:
       - name: macOS packaged application smoke
         if: runner.os == 'macOS'
         shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
-          app="$(find dist -type d -name IdleProject.app -print -quit)"
-          test -n "$app"
-          node scripts/verify-isolation.mjs "$app/Contents/MacOS/IdleProject"
+          case "$ARCH" in
+            x64) app="dist/mac/IdleProject.app"; expected="x86_64" ;;
+            arm64) app="dist/mac-arm64/IdleProject.app"; expected="arm64" ;;
+            *) echo "Unsupported macOS architecture: $ARCH" >&2; exit 1 ;;
+          esac
+          executable="$app/Contents/MacOS/IdleProject"
+          test -x "$executable"
+          actual="$(lipo -archs "$executable")"
+          echo "Smoke executable: $executable; architecture: $actual; runner: $(uname -m)"
+          test "$actual" = "$expected"
+          test "$(uname -m)" = "$expected"
+          node scripts/verify-isolation.mjs "$executable"
       - name: Collect distribution and SBOM
         shell: bash
         env:
