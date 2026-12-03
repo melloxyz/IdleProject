@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">Retorno</title>
+  <path d="M216 74A100 100 0 1 0 216 182A16 16 0 0 0 188 166A68 68 0 1 1 188 90A16 16 0 0 0 216 74Z"/>
+  <rect x="113" y="101" width="54" height="54" rx="12"/>
+</svg>
