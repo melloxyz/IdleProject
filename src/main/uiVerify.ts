@@ -1,5 +1,7 @@
 import { app, dialog, type BrowserWindow, type Session } from 'electron'
 import { createServer } from 'node:http'
+import { createHash } from 'node:crypto'
+import { extensionText } from '@shared/extensions/centerText'
 import { once } from 'node:events'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -187,6 +189,63 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
       assert(await liveViews().get(c.id)!.view.webContents.executeJavaScript('localStorage.getItem("catalog-account")')===null,'duplicate partition leaked')
       assert(await liveViews().get(a.id)!.view.webContents.executeJavaScript('localStorage.getItem("catalog-account")')==='first','duplicate changed original partition')
       assert(visits.filter(u=>u===fixtureUrl+'?ref=fixture').length===1,'existing open or duplicate reapplied referral')
+      // Actual shell IPC and UI, with only OS dialog responses stubbed.
+      const packageFile=join(app.getPath('userData'),'e2e-extension.idleext')
+      const makePackage=async(version:string)=>{
+        const panel=Buffer.from(JSON.stringify({title:'Synthetic extension',text:'<script>not executable</script>'}))
+        const manifest={schemaVersion:1,id:'fixture.reader',version,engine:'>=0.4.0 <1.0.0',name:{en:'Fixture reader'},description:{en:'Synthetic local package'},scope:{kind:'game',origins:['https://example.com']},permissions:['panel.render','game.state.read'],files:[{path:'panel.json',size:panel.length,sha256:createHash('sha256').update(panel).digest('hex')}]}
+        await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(manifest)).toString('base64')},{path:'panel.json',base64:panel.toString('base64')}]}))
+      }
+      await makePackage('1.0.0')
+      await click('settings','header')
+      const extClick=async(key:Parameters<typeof extensionText>[1])=>{
+        const label=extensionText((await state()).locale,key)
+        await until(()=>run('(()=>{const b=[...document.querySelectorAll("[role=dialog] button,[role=dialog] [role=tab]")].find(e=>!e.disabled&&e.getAttribute("aria-disabled")!=="true"&&e.textContent.trim()==='+JSON.stringify(label)+');if(!b)return false;b.click();return true})()'),'extension '+key)
+      }
+      await extClick('title')
+      await until(()=>run('Boolean(document.querySelector("[data-testid=extension-center]"))'),'extension center')
+      dialog.showOpenDialog=async()=>({canceled:false,filePaths:[packageFile]})
+      dialog.showMessageBox=async()=>({response:0,checkboxChecked:false})
+      await extClick('install')
+      await until(()=>run('document.querySelector("[data-testid=extension-center]")?.getAttribute("aria-busy")==="false" && window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries.length===0)'),'cancelled extension install')
+      dialog.showMessageBox=async()=>({response:1,checkboxChecked:false})
+      await extClick('install')
+      await until(()=>run('document.querySelector("[data-testid=extension-center]").textContent.includes("Fixture reader")'),'installed extension rendered')
+      await until(()=>run('(()=>{const e=document.querySelector("[data-testid=extension-center] select");if(!e)return false;e.value='+JSON.stringify(a.id)+';e.dispatchEvent(new Event("change",{bubbles:true}));return true})()'),'select extension account')
+      await extClick('enable')
+      await until(()=>run('document.querySelector("[data-testid=extension-center]").textContent.includes("<script>not executable</script>")'),'static panel displayed as text')
+      assert(await run('!document.querySelector("[data-testid=extension-center] script")'),'panel executed as HTML')
+      assert(await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries[0].accounts.filter(a=>a.enabled).length===1)'),'extension consent isolation')
+      await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:a.id,status:'closed'})+')')
+      await until(()=>run('window.idleproject.extensionCommand({kind:"list"}).then(s=>!s.entries[0].accounts.find(a=>a.id==='+JSON.stringify(a.id)+').live && s.entries[0].panel===null)'),'closed account panel ineligible')
+      await until(()=>run('!document.querySelector("[data-testid=extension-center]").textContent.includes("<script>not executable</script>")'),'closed account panel hidden')
+      await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:a.id,status:'running'})+')')
+      await until(()=>run('document.querySelector("[data-testid=extension-center]").textContent.includes("<script>not executable</script>")'),'restarted account panel restored')
+      await makePackage('1.1.0')
+      await extClick('install')
+      await until(()=>run('document.querySelector("[data-testid=extension-center]").textContent.includes("1.1.0")'),'extension updated')
+      assert(await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>!s.entries[0].accounts.some(a=>a.enabled)&&s.entries[0].panel===null)'),'extension update retained consent')
+      await extClick('enable')
+      await until(()=>run('document.querySelector("[data-testid=extension-center]").textContent.includes("<script>not executable</script>")'),'updated panel enabled')
+      await extClick('disable')
+      await until(()=>run('window.idleproject.extensionCommand({kind:"list"}).then(s=>!s.entries[0].accounts.some(a=>a.enabled))'),'explicit panel disable')
+      await extClick('enable')
+      await until(()=>run('document.querySelector("[data-testid=extension-center]").textContent.includes("<script>not executable</script>")'),'panel reenabled')
+      const disk=JSON.parse(await readFile(join(app.getPath('userData'),'extensions.registry.json'),'utf8'))
+      assert(JSON.stringify(JSON.parse(disk.payload)[0].consents[0].permissions)==='["panel.render"]','unimplemented permissions granted')
+      await run('window.idleproject.clearSession('+JSON.stringify(a.id)+')')
+      await until(()=>run('window.idleproject.extensionCommand({kind:"list"}).then(s=>!s.entries[0].accounts.some(a=>a.enabled))'),'clear session revoked panel consent')
+      await extClick('remove')
+      await until(()=>run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries.length===0)'),'extension removed')
+      for(const locale of LOCALES){
+        await run('window.idleproject.dispatch('+JSON.stringify({type:'prefs/locale',locale})+')')
+        await until(()=>run('document.querySelector("[data-testid=extension-center] h3")?.textContent==='+JSON.stringify(extensionText(locale,'title'))),'extension locale '+locale)
+      }
+      await run('window.idleproject.dispatch({type:"prefs/locale",locale:"pt"})')
+      await click('save','[role=dialog]')
+      await until(()=>run('!document.querySelector("[role=dialog]")'),'extension settings close')
+      dialog.showOpenDialog=originalOpen;dialog.showMessageBox=originalMessage
+      console.log('Verified EE5 native extension center: cancelled install, local package install, per-account consent, plain-text panel, update revocation, removal, four locales')
       await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/delete',id:c.tabId,wipeAccounts:true})+')')
       await until(async()=>!liveViews().has(c.id),'cleanup duplicate fixture')
       await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/delete',id:a.tabId,wipeAccounts:true})+')')

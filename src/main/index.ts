@@ -27,6 +27,8 @@ import { verifyIsolation } from './isolationVerify'
 import { verifyExtensionRegistry } from './extensions/registryVerify'
 import { verifyExtensionIsolation } from './extensions/isolationVerify'
 import { verifyCapabilityBroker } from './extensions/brokerVerify'
+import { ExtensionCenter } from './extensions/center'
+import { REGISTRY_FILE } from './extensions/registry'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
 import { guardCatalogRestart, verifyCatalogRestart, type CatalogRestartPhase } from './catalogRestartVerify'
 import { verifyCoreSecurity } from './securityVerify'
@@ -136,6 +138,7 @@ function trustedHandle(channel: string, handler: (...args: unknown[]) => unknown
 
 function rejectPayload(): never { recordDiagnostic('ipc-rejected'); throw new Error('Invalid IPC payload') }
 let snapshot: WorkspaceSnapshot = emptySnapshot()
+let extensionCenter: ExtensionCenter | undefined
 let saveTimer: NodeJS.Timeout | null = null
 let workspaceReady = false
 let importing = false
@@ -210,6 +213,11 @@ function recoverGame(id: string): void {
 function installViewCallbacks(): void {
   const lastTouch = new Map<string, number>()
   setViewCallbacks({
+    sessionChanged: (id,url) => {
+      extensionCenter?.sessionChanged(id,url)
+      const contents=mainWindow?.webContents
+      if(contents&&!contents.isDestroyed()&&!contents.isCrashed()) {try{contents.send('idleproject:extensionChanged')}catch{/* Shell closing. */}}
+    },
     navigation: nav => {
       const contents = mainWindow?.webContents
       if (contents && !contents.isDestroyed() && !contents.isCrashed()) contents.send('idleproject:navigation', nav)
@@ -266,6 +274,9 @@ function broadcast(): void {
 function applyDispatchEffects(action: WorkspaceAction, before: WorkspaceSnapshot): void {
   if (action.type === 'prefs/launchAtStartup') {
     app.setLoginItemSettings({ openAtLogin: action.value })
+  }
+  if (before.accounts !== snapshot.accounts && action.type !== 'account/touch') for (const id of Object.keys(before.accounts)) {
+    if (!Object.hasOwn(snapshot.accounts,id) || before.accounts[id].homeUrl !== snapshot.accounts[id].homeUrl) void extensionCenter?.revokeAccount(id).catch(()=>{recordDiagnostic('session-clear-failed');sendIssue('session-clear-failed')})
   }
   for (const id of accountIdsToWipe(before, action)) {
     void clearAccountSession(id).catch(() => { recordDiagnostic('session-clear-failed'); sendIssue('session-clear-failed') })
@@ -425,7 +436,7 @@ async function protectWorkspaceFiles(file: string): Promise<void> {
   const compare = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value
   if (compare(profile) !== compare(parent)) return
   const name = basename(file).toLowerCase()
-  if ([STORE_FILE, BACKUP_FILE, 'workspace.enc', 'workspace.json'].includes(name) ||
+  if ([STORE_FILE, BACKUP_FILE, REGISTRY_FILE, 'workspace.enc', 'workspace.json'].includes(name) ||
       name.startsWith('workspace.pre-import-') || name.startsWith('workspace.corrupt-')) {
     throw new Error('Reserved internal workspace path')
   }
@@ -489,6 +500,11 @@ function registerIpc(): void {
     })
     return snapshot
   },2)
+  trustedHandle('idleproject:extensionCommand', command => {
+    const window = mainWindow
+    if (!extensionCenter || !window || window.isDestroyed()) return {status:'unavailable',entries:[]}
+    return extensionCenter.command(command, window, () => mainWindow === window && !importing && !quitPending && !updatePreparing)
+  },1)
   trustedHandle('idleproject:getState', () => snapshot)
   trustedHandle('idleproject:openDiagnostics', () => openDiagnostics())
   trustedHandle('idleproject:reportRuntimeIssue', (issue) => {
@@ -529,7 +545,7 @@ function registerIpc(): void {
   }, 1)
   trustedHandle('idleproject:clearSession', async (accountId) => {
     if (!validateAccountId(accountId, snapshot)) rejectPayload()
-    try { await clearAccountSession(accountId) } catch { recordDiagnostic('session-clear-failed'); sendIssue('session-clear-failed'); throw new Error('Session clear failed') }
+    try { await extensionCenter?.revokeAccount(accountId); await clearAccountSession(accountId) } catch { recordDiagnostic('session-clear-failed'); sendIssue('session-clear-failed'); throw new Error('Session clear failed') }
   }, 1)
   ipcMain.on('idleproject:reportStage', (event, ...args: unknown[]) => {
     if (trustedSender(event) && args.length === 1 && validateStage(args[0])) applyStage(args[0])
@@ -589,6 +605,7 @@ function registerIpc(): void {
       if (response.response !== 1 || importing || quitPending) return false
       importing = true
       try {
+        await extensionCenter?.revokeAll()
         cancelSaveTimer()
         // Retain local machine preferences; an imported document cannot change OS startup settings.
         const replacement = { ...next, launchAtStartup: snapshot.launchAtStartup, windowBounds: snapshot.windowBounds, blockSleepWhileRunning: snapshot.blockSleepWhileRunning }
@@ -653,6 +670,7 @@ function registerIpc(): void {
 
 async function startPrimary(): Promise<void> {
   recordDiagnostic('startup')
+  extensionCenter = await ExtensionCenter.open(app.getPath('userData'), app.getVersion(), () => snapshot)
   if (verifying) {
     try {
       if (upgradePhase && upgradeFixture) {
@@ -751,6 +769,7 @@ async function startPrimary(): Promise<void> {
         if (quitPending || importing || !workspaceReady) throw new Error('Workspace busy')
         updatePreparing = true
         quitPending = true
+        extensionCenter?.invalidateAll()
         cancelRecovery()
         cancelSaveTimer()
         await persistCurrent()
@@ -789,6 +808,7 @@ if (!gotTheLock) {
     if (fatalPending) return
     fatalPending = true
     quitPending = true
+    extensionCenter?.invalidateAll()
     cancelRecovery()
     cancelSaveTimer()
     recordDiagnostic('main-fatal')
@@ -814,6 +834,7 @@ if (!gotTheLock) {
     if (importing) { quitAfterImport = true; return }
     if (quitPending) return
     quitPending = true
+    extensionCenter?.invalidateAll()
     cancelRecovery()
     cancelSaveTimer()
     void (async () => {

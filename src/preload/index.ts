@@ -7,6 +7,12 @@ import type { WorkspaceAction } from '@shared/workspace'
 import type { RuntimeIssue } from '@shared/resilience'
 
 const api: IdleProjectAPI = {
+  extensionCommand: command => ipcRenderer.invoke('idleproject:extensionCommand', command),
+  onExtensionChanged: handler => {
+    const listen=()=>handler()
+    ipcRenderer.on('idleproject:extensionChanged',listen)
+    return ()=>ipcRenderer.removeListener('idleproject:extensionChanged',listen)
+  },
   getCatalogSnapshot: () => ipcRenderer.invoke('idleproject:catalogSnapshot'),
   refreshCatalog: mode => ipcRenderer.invoke('idleproject:catalogRefresh', mode),
   getCatalogImage: id => ipcRenderer.invoke('idleproject:catalogImage', id),
