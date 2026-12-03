@@ -22,6 +22,12 @@ type LiveView = {
 }
 
 const live = new Map<string, LiveView>()
+let failNextView=false
+/** Internal isolated restart fixture only; never exposed through IPC. */
+export function failNextViewForVerification():void {
+  if(!process.argv.includes('--verify-isolation') || !process.argv.includes('--verify-catalog-restart-seed') || process.env.IDLEPROJECT_VERIFY_RESULT!=='1') throw Error('Verification required')
+  failNextView=true
+}
 
 let chromeWindow: BrowserWindow | null = null
 let latestStage: StageReport | null = null
@@ -121,26 +127,33 @@ function createView(account: Account, initialUrl?: string): LiveView {
       spellcheck: false
     }
   })
-  view.setVisible(false)
-  view.webContents.setBackgroundThrottling(false)
-  view.webContents.setAudioMuted(account.muted)
-  view.webContents.setZoomFactor(account.zoomFactor)
-  attachSessionHandlers(account, view.webContents)
-  const item: LiveView = {
-    accountId: account.id,
-    view,
-    poppedOut: null,
-    lastActivityAt: null,
-    lastBounds: null,
-    crashed: false,
-    visible: false,
-    muted: account.muted,
-    zoomFactor: account.zoomFactor
+  try {
+    if(failNextView){failNextView=false;throw Error('Synthetic native creation failure')}
+    view.setVisible(false)
+    view.webContents.setBackgroundThrottling(false)
+    view.webContents.setAudioMuted(account.muted)
+    view.webContents.setZoomFactor(account.zoomFactor)
+    attachSessionHandlers(account, view.webContents)
+    const item: LiveView = {
+      accountId: account.id,
+      view,
+      poppedOut: null,
+      lastActivityAt: null,
+      lastBounds: null,
+      crashed: false,
+      visible: false,
+      muted: account.muted,
+      zoomFactor: account.zoomFactor
+    }
+    live.set(account.id, item)
+    const firstUrl=initialUrl ?? account.url
+    if (isWebUrl(firstUrl)) loadGame(account.id, view.webContents, firstUrl)
+    return item
+  } catch(error) {
+    live.delete(account.id)
+    if (!view.webContents.isDestroyed()) view.webContents.close({waitForBeforeUnload:false})
+    throw error
   }
-  live.set(account.id, item)
-  const firstUrl=initialUrl ?? account.url
-  if (isWebUrl(firstUrl)) loadGame(account.id, view.webContents, firstUrl)
-  return item
 }
 
 function destroyView(accountId: string): void {
@@ -221,7 +234,8 @@ export function applyStage(report: StageReport): void {
   }
 }
 
-export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap<string,string>): void {
+export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap<string,string>, launchTarget?: string): string | undefined {
+  let failed: string | undefined
   if (!chromeWindow || chromeWindow.isDestroyed()) {
     return
   }
@@ -243,8 +257,19 @@ export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap
     }
     let item = live.get(account.id)
     if (!item) {
-      item = createView(account,initialUrls?.get(account.id))
-      chromeWindow.contentView.addChildView(item.view)
+      try {
+        item = createView(account,initialUrls?.get(account.id))
+        chromeWindow.contentView.addChildView(item.view)
+      } catch(error) {
+        if(item) {
+          live.delete(account.id)
+          try { chromeWindow.contentView.removeChildView(item.view) }
+          finally { if(!item.view.webContents.isDestroyed()) item.view.webContents.close({waitForBeforeUnload:false}) }
+        }
+        if(account.id!==launchTarget) throw error
+        failed=account.id
+        continue
+      }
     }
     if (item.crashed) continue
     if (!item.view.webContents.isDestroyed()) {
@@ -268,6 +293,7 @@ export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap
   if (latestStage) {
     applyStage(latestStage)
   }
+  return failed
 }
 
 export function restartView(account: Account): void {

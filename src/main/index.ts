@@ -3,6 +3,7 @@ import { CatalogDisk } from './catalog/disk'
 import { CatalogEngine } from './catalog/engine'
 import { CatalogImages } from './catalog/images'
 import { planCatalogLaunch, validateCatalogLaunch } from '@shared/catalog/launch'
+import { LaunchReceipts, validLaunchId } from '@shared/catalog/launchReceipts'
 import { newId } from '@shared/ids'
 import { BrowserWindow, Menu, app, dialog, ipcMain, nativeImage, protocol, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { realpath, writeFile } from 'node:fs/promises'
@@ -24,6 +25,7 @@ import { accountIdsToWipe, applyAction, emptySnapshot, exportGameList, exportMet
 import { attachAccountLoop, bindAccountLoop } from './accountLoop'
 import { verifyIsolation } from './isolationVerify'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
+import { guardCatalogRestart, verifyCatalogRestart, type CatalogRestartPhase } from './catalogRestartVerify'
 import { verifyCoreSecurity } from './securityVerify'
 import { verifyUi } from './uiVerify'
 import { seedHubFixture } from './hubVerifyFixture'
@@ -77,6 +79,10 @@ const upgradeArgs = process.argv.filter(arg => arg.startsWith('--verify-upgrade-
 const upgradePhase: UpgradePhase | undefined = upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-seed' ? 'seed' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-check' ? 'check' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-rollback' ? 'rollback' : undefined
 if (upgradeArgs.length && (!verifying || !upgradePhase || process.env.IDLEPROJECT_VERIFY_RESULT !== '1')) throw new Error('Invalid isolated upgrade invocation')
 let upgradeFixture: ReturnType<typeof guardUpgradeProfile> | undefined
+const restartArgs=process.argv.filter(arg=>arg.startsWith('--verify-catalog-restart-'))
+const restartPhase:CatalogRestartPhase|undefined=restartArgs.length===1 && restartArgs[0]==='--verify-catalog-restart-seed'?'seed':restartArgs.length===1 && restartArgs[0]==='--verify-catalog-restart-check'?'check':undefined
+if(restartArgs.length && (!verifying || !restartPhase || upgradePhase || process.env.IDLEPROJECT_VERIFY_RESULT!=='1')) throw Error('Invalid catalog restart invocation')
+let restartFixture:ReturnType<typeof guardCatalogRestart>|undefined
 if (verifying && (process.env.IDLEPROJECT_VERIFY_RESULT !== '1' ||
     (!process.env.PORTABLE_EXECUTABLE_DIR && !process.env.IDLEPROJECT_VERIFY_PROFILE))) {
   console.error('Verification requires an isolated test profile; use pnpm verify:isolation')
@@ -89,6 +95,7 @@ try {
   portable = portablePath !== null
   const profile = portablePath ?? (verifying ? process.env.IDLEPROJECT_VERIFY_PROFILE : undefined)
   if (upgradePhase) upgradeFixture = guardUpgradeProfile(profile, portable, upgradePhase)
+  if(restartPhase) restartFixture=guardCatalogRestart(profile,portable)
   if (profile) {
     mkdirSync(profile, { recursive: true })
     app.setPath('userData', profile)
@@ -134,6 +141,7 @@ let quitPending = false
 let quitFlushed = false
 let updatePreparing = false
 let saveWarningShown = false
+const launchReceipts = new LaunchReceipts()
 const recoveryBudget = new RecoveryBudget()
 const shellBudget = new RecoveryBudget()
 const gameTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -261,16 +269,22 @@ function applyDispatchEffects(action: WorkspaceAction, before: WorkspaceSnapshot
   }
 }
 
-function afterSnapshotWrite(initialUrls?: ReadonlyMap<string,string>): void {
+function afterSnapshotWrite(initialUrls?: ReadonlyMap<string,string>, launchTarget?: string): void {
   pruneRecovery()
-  syncViews(snapshot,initialUrls)
+  const failed = syncViews(snapshot,initialUrls,launchTarget)
+  if (failed) {
+    // Preserve the account and its partition, but make its closed state explicit.
+    snapshot=applyAction(snapshot,{type:'account/setStatus',id:failed,status:'closed'})
+    recordDiagnostic('game-load-failed')
+    sendIssue('game-load-failed')
+  }
   syncSleepBlock(snapshot)
   syncDismissedSession(snapshot)
   broadcast()
   scheduleSave()
 }
 
-function commitAll(actions: WorkspaceAction[], initialUrls?: ReadonlyMap<string,string>): WorkspaceSnapshot {
+function commitAll(actions: WorkspaceAction[], initialUrls?: ReadonlyMap<string,string>, launchTarget?: string): WorkspaceSnapshot {
   if (actions.length === 0 || importing || quitPending) {
     return snapshot
   }
@@ -285,7 +299,7 @@ function commitAll(actions: WorkspaceAction[], initialUrls?: ReadonlyMap<string,
     if (action.type !== 'account/touch' && action.type !== 'window/bounds') needsNativeSync = true
   }
   if (snapshot === initial) return snapshot
-  if (needsNativeSync) afterSnapshotWrite(initialUrls)
+  if (needsNativeSync) afterSnapshotWrite(initialUrls,launchTarget)
   else { broadcast(); scheduleSave() }
   return snapshot
 }
@@ -458,16 +472,20 @@ function registerIpc(): void {
     if (typeof id !== 'string' || id.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) rejectPayload()
     return catalogImages.get(id as string)
   }, 1)
-  trustedHandle('idleproject:catalogLaunch', async request => {
-    if (!validateCatalogLaunch(request)) rejectPayload()
+  trustedHandle('idleproject:catalogLaunch', async (request,confirmation) => {
+    if (!validateCatalogLaunch(request) || !validLaunchId(confirmation)) rejectPayload()
     const catalog=(await catalogEngine.snapshot()).catalog
     if (importing || quitPending || updatePreparing || !workspaceReady || !mainWindow || mainWindow.isDestroyed()) throw new Error('Workspace is busy')
-    const plan=planCatalogLaunch(snapshot,catalog,request,{tabId:newId(),accountId:newId()})
-    if (!plan) rejectPayload()
-    // One synchronous commit; the first URL is consumed by the newly created native view only.
-    // Canonical URLs remain in the persisted workspace and all subsequent starts.
-    return commitAll(plan.actions,new Map([[plan.accountId,plan.initialUrl]]))
-  },1)
+    launchReceipts.run(confirmation,request,()=>{
+      const plan=planCatalogLaunch(snapshot,catalog,request,{tabId:newId(),accountId:newId()})
+      if (!plan) rejectPayload()
+      const start=plan.actions.find(action=>action.type==='account/setStatus' && action.status==='running')
+      const target=start?.type==='account/setStatus'?start.id:undefined
+      // Commit once; only a newly created native view receives the initial referral.
+      commitAll(plan.actions,plan.accountId===null?undefined:new Map([[plan.accountId,plan.initialUrl]]),target)
+    })
+    return snapshot
+  },2)
   trustedHandle('idleproject:getState', () => snapshot)
   trustedHandle('idleproject:openDiagnostics', () => openDiagnostics())
   trustedHandle('idleproject:reportRuntimeIssue', (issue) => {
@@ -640,7 +658,7 @@ async function startPrimary(): Promise<void> {
         beginQuit()
         return
       }
-      await verifyPersistence()
+      if(!restartPhase) await verifyPersistence()
       const loaded = await loadSnapshot()
       snapshot = loaded.snapshot
       workspaceReady = true
@@ -654,6 +672,11 @@ async function startPrimary(): Promise<void> {
         if (!mainWindow) throw new Error('Verification shell unavailable')
         if (process.env.IDLEPROJECT_VERIFY_PERFORMANCE === '1') {
           await verifyPerformance(mainWindow)
+          beginQuit()
+          return
+        }
+        if(restartPhase && restartFixture){
+          await verifyCatalogRestart(mainWindow,snapshot,loaded.source,restartPhase,restartFixture)
           beginQuit()
           return
         }

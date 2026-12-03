@@ -45,18 +45,29 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
     await until(()=>run('Boolean(document.querySelector("[aria-label=Parceiros]")) && document.querySelector("[aria-label=Parceiros]").textContent.includes("Fixture Beta") && document.querySelector("[aria-label=Parceiros]").textContent.includes("Patrocinado")'),'explicit partner placement')
     assert(await run('!document.querySelector("[aria-label=Parceiros]").textContent.includes("Fixture Alpha")'),'editorial game in partner placement')
     await until(()=>run('Boolean(document.querySelector(\'[data-game-id="fixture-beta"] [data-cover-theme="rpg"]\'))'),'category-based missing-cover fallback')
-    // With a partner section the first editorial cover may be outside the lazy-load viewport.
-    // Exercise the real scrolling behavior, rather than requiring offscreen artwork to load.
-    await until(()=>run('(()=>{const b=[...document.querySelectorAll("#games-hub button")].find(e=>e.textContent.includes("Fixture Alpha"));if(!b)return false;b.scrollIntoView({block:"center",behavior:"instant"});return true})()'),'scroll to editorial artwork')
-    await until(()=>run('[...document.querySelectorAll("#games-hub button")].some(b=>b.textContent.includes("Fixture Alpha") && [...b.querySelectorAll("img")].some(i=>i.complete && i.naturalWidth>0))'),'verified local artwork')
+    // Exercise actual paint/IntersectionObserver behavior in a visible Xvfb window.
+    // The test-only shell was previously hidden, which can suppress compositor updates.
+    // Do not force eager loading or mock the observer; still require a decoded rendered cover.
+    if(process.platform==='linux' && !win.isVisible()) win.showInactive()
+    const verifyCardArtwork=async(id:string)=>{
+      const key=JSON.stringify(id)
+      const source=await run('window.idleproject.getCatalogImage('+key+')') as string|null
+      assert(typeof source==='string' && /^data:image\/(png|jpeg|webp);base64,/.test(source),'artwork IPC '+id)
+      assert(await run('(async()=>{const i=new Image();i.src='+JSON.stringify(source)+';await i.decode();return i.naturalWidth>0 && i.naturalHeight>0})()'),'artwork decode '+id)
+      const target='[...document.querySelectorAll("#games-hub [data-game-id]")].find(b=>b.dataset.gameId==='+key+')'
+      try {
+        await until(()=>run('(()=>{const b='+target+';if(!b)return false;const art=b.querySelector("[data-artwork-state]"),r=art?.getBoundingClientRect(),hub=document.querySelector("#games-hub").getBoundingClientRect();if(!r||r.height<=0)return false;if(r.bottom<=hub.top||r.top>=hub.bottom||r.bottom<=0||r.top>=innerHeight){b.scrollIntoView({block:"center",behavior:"instant"});return false}return [...b.querySelectorAll("img")].some(i=>i.complete&&i.naturalWidth>0)})()'),'rendered artwork '+id)
+      } catch(error) {
+        const diagnostic=await run('(()=>{const b='+target+';const art=b?.querySelector("[data-artwork-state]");const r=art?.getBoundingClientRect();return {visibility:document.visibilityState,artworkState:art?.dataset.artworkState,rect:r?{top:r.top,bottom:r.bottom,height:r.height}:null,viewport:innerHeight,scroll:document.querySelector("#games-hub")?.scrollTop}})()')
+        console.error('Artwork verification diagnostic',id,JSON.stringify(diagnostic))
+        throw error
+      }
+    }
+    await verifyCardArtwork('fixture-alpha')
     const curated = await run('window.idleproject.getCatalogSnapshot().then(s=>s.catalog.entries.filter(e=>!e.id.startsWith("fixture-") && e.enabled && e.image?.kind==="asset").map(e=>({id:e.id,name:e.name})))') as {id:string;name:string}[]
     for (const game of curated) {
       const query = JSON.stringify(game.name)
-      const image = await run('window.idleproject.getCatalogImage('+JSON.stringify(game.id)+')') as string | null
-      assert(typeof image==='string' && /^data:image\/(png|jpeg|webp);base64,/.test(image),'bundled artwork IPC '+game.id)
-      assert(await run('(async()=>{const i=new Image();i.src='+JSON.stringify(image)+';await i.decode();return i.naturalWidth>0 && i.naturalHeight>0})()'),'bundled artwork decode '+game.id)
-      await until(()=>run('(()=>{const b=[...document.querySelectorAll("#games-hub button")].find(e=>e.textContent.includes('+query+'));if(!b)return false;b.scrollIntoView({block:"center",behavior:"instant"});return true})()'),'scroll to '+game.id)
-      await until(()=>run('[...document.querySelectorAll("#games-hub button")].some(b=>b.textContent.includes('+query+') && [...b.querySelectorAll("img")].some(i=>i.complete && i.naturalWidth>0))'),'bundled card '+game.id)
+      await verifyCardArtwork(game.id)
       await until(()=>run('(()=>{const b=[...document.querySelectorAll("#games-hub button")].find(e=>e.textContent.includes('+query+'));if(!b)return false;b.click();return true})()'),'open curated details '+game.id)
       await until(()=>run('Boolean(document.querySelector("[data-game-details]") && document.querySelector("[data-game-support]") && document.querySelector("[data-game-info]"))'),'organized details '+game.id)
       await until(()=>run('Boolean(document.querySelector("[data-game-details] img")?.naturalWidth>0)'),'detail cover '+game.id)
@@ -104,9 +115,13 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
     }
     app.on('session-created',captureSession)
     try {
-      const confirmLaunch=async (mode:'primary'|'official',name:string,url:string) => {
+      const confirmLaunch=async (mode:'primary'|'official',name:string,url:string,duplicateName?:string) => {
         await run('document.querySelector("[data-'+mode+'-game-link]").click()')
         await until(()=>run('document.querySelector("[data-launch-url]")?.textContent==='+JSON.stringify(url)),'launch confirmation destination')
+        if(duplicateName) {
+          await until(()=>run('(()=>{const e=document.querySelector("[data-launch-tab]");if(!e)return false;e.value="@new";e.dispatchEvent(new Event("change",{bubbles:true}));return true})()'),'explicit new tab choice')
+          await fill(1,duplicateName)
+        }
         await fill(0,name)
         const confirm=hubText((await state()).locale,'launchConfirm')
         await until(()=>run('(()=>{const b=[...document.querySelectorAll("[role=dialog] button")].find(b=>!b.disabled&&b.textContent.trim()==='+JSON.stringify(confirm)+');if(!b)return false;b.click();return true})()'),'confirm internal launch')
@@ -136,11 +151,48 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
       await until(async()=>liveViews().get(a.id)?.view.webContents.getURL()===fixtureUrl && !liveViews().get(a.id)?.view.webContents.isLoadingMainFrame(),'restart uses canonical URL')
       assert((await state()).accounts[a.id].url===fixtureUrl,'referral persisted')
       assert(visits.filter(u=>u===fixtureUrl+'?ref=fixture').length===1,'referral reapplied')
+      const revisit=async()=>{
+        await click('newTab','header')
+        await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Hub for existing game')
+        await until(()=>run('(()=>{const b=document.querySelector(\'[data-game-id="fixture-alpha"]\');if(!b)return false;b.click();return true})()'),'existing game details')
+      }
+      const openExisting=async(accountId?:string)=>{
+        await until(()=>run('(()=>{const b=document.querySelector("[data-existing-game-link]");if(!b)return false;b.click();return true})()'),'open existing dialog')
+        await until(()=>run('Boolean(document.querySelector("[data-existing-tab]") && document.querySelector("[data-existing-account]"))'),'existing account choices')
+        if(accountId) await run('(()=>{const e=document.querySelector("[data-existing-account]");e.value='+JSON.stringify(accountId)+';e.dispatchEvent(new Event("change",{bubbles:true}))})()')
+        const label=hubText((await state()).locale,'workspaceOpen')
+        await until(()=>run('(()=>{const b=[...document.querySelectorAll("[role=dialog] button")].find(b=>!b.disabled&&b.textContent.trim()==='+JSON.stringify(label)+');if(!b)return false;b.click();return true})()'),'confirm existing selection')
+        await until(()=>run('!document.querySelector("#games-hub") && !document.querySelector("[role=dialog]")'),'existing game stage')
+      }
+      await revisit()
+      await openExisting(b.id)
+      assert((await state()).tabs.length===1 && Object.keys((await state()).accounts).length===2,'existing open created extra account')
+      assert((await state()).tabs[0].activeAccountId===b.id && liveViews().get(b.id)?.view.webContents===second,'running account replaced')
+      await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:b.id,status:'closed'})+')')
+      await until(async()=>!liveViews().has(b.id),'closed existing account')
+      await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/close',id:a.tabId})+')')
+      await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'archived catalog tab Hub')
+      await until(()=>run('(()=>{const b=document.querySelector(\'[data-game-id="fixture-alpha"]\');if(!b)return false;b.click();return true})()'),'archived game details')
+      await openExisting()
+      assert(!(await state()).tabs[0].archived && (await state()).accounts[b.id].status==='closed','open tab started account implicitly')
+      await revisit()
+      await openExisting(b.id)
+      await until(async()=>liveViews().get(b.id)?.view.webContents.getURL()===fixtureUrl && !liveViews().get(b.id)?.view.webContents.isLoadingMainFrame(),'reopen existing closed account')
+      assert(Object.keys((await state()).accounts).length===2,'reopen created account')
+      await revisit()
+      const c=await confirmLaunch('official','Duplicate player',fixtureUrl,'Separate fixture')
+      assert(c.tabId!==a.tabId && (await state()).tabs.some(t=>t.id===c.tabId && t.name==='Separate fixture'),'explicit duplicate tab missing')
+      assert((await state()).tabs.length===2 && Object.keys((await state()).accounts).length===3,'duplicate launch count')
+      assert(await liveViews().get(c.id)!.view.webContents.executeJavaScript('localStorage.getItem("catalog-account")')===null,'duplicate partition leaked')
+      assert(await liveViews().get(a.id)!.view.webContents.executeJavaScript('localStorage.getItem("catalog-account")')==='first','duplicate changed original partition')
+      assert(visits.filter(u=>u===fixtureUrl+'?ref=fixture').length===1,'existing open or duplicate reapplied referral')
+      await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/delete',id:c.tabId,wipeAccounts:true})+')')
+      await until(async()=>!liveViews().has(c.id),'cleanup duplicate fixture')
       await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/delete',id:a.tabId,wipeAccounts:true})+')')
       await until(async()=>!(await state()).tabs.length && !liveViews().has(a.id) && !liveViews().has(b.id),'cleanup launch fixtures')
       await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Hub after cleanup')
     } finally { app.removeListener('session-created',captureSession) }
-    console.log('Verified internal referral and official launches, isolated named accounts, tab reuse, and canonical restart')
+    console.log('Verified internal referral and official launches, isolated named accounts, tab reuse, existing account open/reopen, explicit duplicate and canonical restart')
     for (const locale of LOCALES) {
       await run('window.idleproject.dispatch('+JSON.stringify({type:'prefs/locale',locale})+')')
       await until(()=>run('document.querySelector("#games-hub h1")?.textContent==='+JSON.stringify(hubText(locale,'title'))),'Hub locale '+locale)

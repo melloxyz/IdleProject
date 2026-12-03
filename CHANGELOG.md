@@ -4,6 +4,16 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
+### Added
+- Open existing catalog game tabs and accounts, including archived tabs, without creating another account.
+- Create explicitly named independent game tabs and isolated accounts from the Games Hub.
+- Verify catalog account metadata, cookies and localStorage across complete application restarts.
+### Fixed
+- Prevent duplicate confirmed catalog launches, reject stale first-tab choices, and preserve a closed account if native view creation fails.
+- Strengthen real artwork smoke-test diagnostics and visibility on Linux without disabling image assertions.
+
 ## [0.2.0] - 2026-12-03
 
 ### Added

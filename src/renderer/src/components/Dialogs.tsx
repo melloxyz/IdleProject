@@ -74,6 +74,10 @@ export function Dialogs() {
     )
   }
 
+  if (dialog.id === 'catalog-open') {
+    return <CatalogOpenModal key={dialog.entry.id} entry={dialog.entry} revision={dialog.revision} onClose={close}/>
+  }
+
   if (dialog.id === 'catalog-launch') {
     return <CatalogLaunchModal key={dialog.entry.id+':'+dialog.referral} entry={dialog.entry} revision={dialog.revision} referral={dialog.referral} onClose={close}/>
   }
@@ -186,6 +190,59 @@ function TabModal({ onClose }: { onClose: () => void }) {
   )
 }
 
+function CatalogOpenModal({ entry, revision, onClose }: {
+  entry: CatalogEntry; revision: number; onClose: () => void
+}) {
+  const snapshot=useAppStore(state=>state.snapshot)
+  const locale=snapshot.locale
+  const h=(key:Parameters<typeof hubText>[1])=>hubText(locale,key)
+  const matches=matchCatalogTabs(entry,snapshot.tabs)
+  const candidates=[...matches.visible,...matches.archived]
+  const [chosen,setChosen]=useState(()=>candidates.length===1?candidates[0]:'')
+  const [accountId,setAccountId]=useState('')
+  const [pending,setPending]=useState(false)
+  const [failed,setFailed]=useState(false)
+  const busy=useRef(false)
+  const [confirmation]=useState(()=>crypto.randomUUID())
+  const tab=candidates.includes(chosen)?snapshot.tabs.find(t=>t.id===chosen):undefined
+  const accounts=(tab?.accountOrder??[]).map(id=>snapshot.accounts[id]).filter(a=>a?.tabId===tab?.id)
+  const valid=Boolean(tab && (!accountId || accounts.some(a=>a.id===accountId)))
+  const close=()=>{if(!busy.current)onClose()}
+  const submit=async()=>{
+    if(!valid || !tab || busy.current) return
+    busy.current=true;setPending(true);setFailed(false)
+    try {
+      const next=await window.idleproject.launchCatalogGame({id:entry.id,revision,openExisting:true,tabId:tab.id,...(accountId?{accountId}:{})},confirmation)
+      const store=useAppStore.getState()
+      store.setSnapshot(next);store.setHubOpen(false);store.setDialog({id:'none'})
+    } catch {busy.current=false;setPending(false);setFailed(true)}
+  }
+  return <ShellModal title={h('workspaceTitle')} onClose={close} keyboardDismissDisabled={pending} footer={<>
+    <Button variant="secondary" isDisabled={pending} onPress={close}>{t(locale,'cancel')}</Button>
+    <Button isDisabled={!valid||pending} onPress={()=>void submit()}>{h('workspaceOpen')}</Button>
+  </>}>
+    <div className="flex flex-col gap-3">
+      <div className="rounded-xl border border-hairline bg-canvas-soft p-3">
+        <h3 className="text-sm font-semibold">{entry.name}</h3>
+        <p className="mt-1 text-xs leading-relaxed text-muted">{h('workspaceReuseNotice')}</p>
+      </div>
+      <label className="flex flex-col gap-1 text-sm">{h('workspaceChoose')}
+        <select data-existing-tab className="rounded-lg border border-hairline bg-field p-2" value={chosen} onChange={e=>{setChosen(e.target.value);setAccountId('')}} disabled={pending}>
+          <option value="" disabled>{h('workspaceChoose')}</option>
+          {candidates.map(id=>{const item=snapshot.tabs.find(t=>t.id===id)!;return <option key={id} value={id}>{item.name} ({item.accountOrder.length}){item.archived?' · '+h('launchArchived'):''}</option>})}
+        </select>
+      </label>
+      {tab ? <label className="flex flex-col gap-1 text-sm">{h('workspaceAccount')}
+        <select data-existing-account className="rounded-lg border border-hairline bg-field p-2" value={accountId} onChange={e=>setAccountId(e.target.value)} disabled={pending}>
+          <option value="">{h('workspaceTabOnly')}</option>
+          {accounts.map(a=><option key={a.id} value={a.id}>{a.name} · {h(a.status==='running'?'workspaceRunning':'workspaceClosed')}</option>)}
+        </select>
+      </label>:null}
+      {failed?<p role="alert" className="text-xs text-muted">{h('launchError')}</p>:null}
+    </div>
+  </ShellModal>
+}
+
 function CatalogLaunchModal({ entry, revision, referral, onClose }: {
   entry: CatalogEntry; revision: number; referral: boolean; onClose: () => void
 }) {
@@ -194,20 +251,25 @@ function CatalogLaunchModal({ entry, revision, referral, onClose }: {
   const h = (key: Parameters<typeof hubText>[1]) => hubText(locale,key)
   const matches = matchCatalogTabs(entry,snapshot.tabs)
   const candidates = [...matches.visible,...matches.archived]
-  const [chosen,setChosen] = useState('')
+  const [chosen,setChosen] = useState(()=>candidates.length===0?'@first':candidates.length===1?candidates[0]:'')
+  const [tabName,setTabName] = useState(entry.name)
   const [name,setName] = useState('')
   const [pending,setPending] = useState(false)
   const [failed,setFailed] = useState(false)
   const busy = useRef(false)
-  const tabId = candidates.length===1 ? candidates[0] : candidates.includes(chosen)?chosen:undefined
-  const request = {id:entry.id,name,revision,referral,...(tabId?{tabId}:{})}
-  const valid = validateCatalogLaunch(request) && (candidates.length<=1 || Boolean(tabId))
+  const [confirmation]=useState(()=>crypto.randomUUID())
+  const duplicate = chosen==='@new'
+  const tabId = candidates.includes(chosen)?chosen:undefined
+  const firstTab = chosen==='@first' && candidates.length===0
+  const newTab = duplicate || firstTab
+  const request = {id:entry.id,name,revision,referral,...(firstTab?{newTabName:tabName,firstTab:true as const}:duplicate?{newTabName:tabName}:tabId?{tabId}:{})}
+  const valid = validateCatalogLaunch(request) && (newTab || Boolean(tabId)) && (!newTab || Boolean(tabName.trim()))
   const close = () => { if(!busy.current) onClose() }
   const submit = async () => {
     if(!valid || busy.current) return
     busy.current=true;setPending(true);setFailed(false)
     try {
-      const next=await window.idleproject.launchCatalogGame(request)
+      const next=await window.idleproject.launchCatalogGame(request,confirmation)
       const store=useAppStore.getState()
       store.setSnapshot(next);store.setHubOpen(false);store.setDialog({id:'none'})
     } catch {
@@ -225,16 +287,19 @@ function CatalogLaunchModal({ entry, revision, referral, onClose }: {
         <p className="mt-2 text-xs leading-relaxed text-muted">{h(referral?'launchReferral':'launchOfficial')}</p>
         <p data-launch-url className="mt-1 break-all text-[11px] select-text text-muted">{referral?entry.referral?.url:entry.canonicalUrl}</p>
       </div>
-      {candidates.length>1 ? <label className="flex flex-col gap-1 text-sm">{h('launchTab')}
-        <select className="rounded-lg border border-hairline bg-field p-2" value={chosen} onChange={e=>setChosen(e.target.value)} disabled={pending}>
+      {candidates.length>0 || !firstTab ? <label className="flex flex-col gap-1 text-sm">{h('launchTab')}
+        <select data-launch-tab className="rounded-lg border border-hairline bg-field p-2" value={chosen} onChange={e=>setChosen(e.target.value)} disabled={pending}>
           <option value="" disabled>{h('launchTab')}</option>
           {candidates.map(id=>{const tab=snapshot.tabs.find(t=>t.id===id)!;return <option key={id} value={id}>{tab.name} ({tab.accountOrder.length}){tab.archived?' · '+h('launchArchived'):''}</option>})}
+          <option value="@new">{h('workspaceDuplicate')}</option>
         </select>
       </label> : null}
+      {duplicate?<p className="text-xs text-muted">{h('workspaceDuplicateNotice')}</p>:null}
       <p className="text-xs text-muted">{h('launchNewAccount')}</p>
       <TextField value={name} onChange={setName} autoFocus isDisabled={pending}>
         <Label>{t(locale,'createAccountName')}</Label><Input maxLength={256}/>
       </TextField>
+      {newTab?<TextField value={tabName} onChange={setTabName} isDisabled={pending}><Label>{h('workspaceTabName')}</Label><Input maxLength={256}/></TextField>:null}
       {failed ? <p role="alert" className="text-xs text-muted">{h('launchError')}</p> : null}
     </div>
   </ShellModal>
