@@ -64,18 +64,19 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
       }
     }
     await verifyCardArtwork('fixture-alpha')
+    assert(await run('(()=>{const a=document.querySelector("[data-community-link=suggest]"),b=document.querySelector("[data-community-link=partner]");return a?.href==="https://github.com/melloxyz/IdleProject/issues/new?template=game-suggestion.yml" && b?.href==="https://github.com/melloxyz/IdleProject/issues/new?template=partner-request.yml" && a.target==="_blank" && b.target==="_blank" && !!document.querySelector("[data-community-panel] details")})()'),'fixed public community destinations and copy fallback')
     const curated = await run('window.idleproject.getCatalogSnapshot().then(s=>s.catalog.entries.filter(e=>!e.id.startsWith("fixture-") && e.enabled && e.image?.kind==="asset").map(e=>({id:e.id,name:e.name})))') as {id:string;name:string}[]
     for (const game of curated) {
-      const query = JSON.stringify(game.name)
+      const key = JSON.stringify(game.id)
       await verifyCardArtwork(game.id)
-      await until(()=>run('(()=>{const b=[...document.querySelectorAll("#games-hub button")].find(e=>e.textContent.includes('+query+'));if(!b)return false;b.click();return true})()'),'open curated details '+game.id)
+      await until(()=>run('(()=>{const b=[...document.querySelectorAll("#games-hub [data-game-id]")].find(e=>e.dataset.gameId==='+key+');if(!b)return false;b.click();return true})()'),'open curated details '+game.id)
       await until(()=>run('Boolean(document.querySelector("[data-game-details]") && document.querySelector("[data-game-support]") && document.querySelector("[data-game-info]"))'),'organized details '+game.id)
       await until(()=>run('Boolean(document.querySelector("[data-game-details] img")?.naturalWidth>0)'),'detail cover '+game.id)
       assert(await run('document.activeElement?.hasAttribute("data-game-title") && document.querySelector("#games-hub").scrollTop===0'),'details focus and scroll reset '+game.id)
-      assert(await run('document.querySelector("[data-primary-game-link]").textContent.includes('+JSON.stringify(hubText((await state()).locale,'supportAction'))+')'),'support CTA '+game.id)
-      assert(await run('document.querySelector("[data-primary-game-link]").tagName==="BUTTON" && document.querySelector("[data-official-game-link]").tagName==="BUTTON" && !document.querySelector("#games-hub a")'),'internal launch controls '+game.id)
       const entry=await run('window.idleproject.getCatalogSnapshot().then(s=>s.catalog.entries.find(e=>e.id==='+JSON.stringify(game.id)+'))') as {canonicalUrl:string;referral?:{url:string}}
-      for (const mode of ['primary','official']) {
+      assert(await run('document.querySelector("[data-primary-game-link]").textContent.includes('+JSON.stringify(hubText((await state()).locale,entry.referral?'supportAction':'visit'))+')'),'primary CTA '+game.id)
+      assert(await run('document.querySelector("[data-primary-game-link]").tagName==="BUTTON" && Boolean(document.querySelector("[data-official-game-link]"))==='+Boolean(entry.referral)+' && !document.querySelector("#games-hub a")'),'internal launch controls '+game.id)
+      for (const mode of entry.referral?['primary','official']:['primary']) {
         await run('document.querySelector("[data-'+mode+'-game-link]").click()')
         await until(()=>run('document.querySelector("[data-launch-url]")?.textContent==='+JSON.stringify(mode==='primary'?entry.referral?.url??entry.canonicalUrl:entry.canonicalUrl)),'exact '+mode+' launch destination '+game.id)
         assert((await state()).tabs.length===0,'unconfirmed dialog mutated workspace')

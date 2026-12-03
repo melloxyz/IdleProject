@@ -16,7 +16,7 @@ export async function seedHubFixture(profile: string): Promise<void> {
     {...entry('fixture-alpha','Fixture Alpha','idle'),featuredOrder:1,image:{kind:'asset',path:'catalog/assets/fixture-alpha.png',sha256},referral:{url:'https://example.com/fixture-alpha?ref=fixture',disclosure:{en:'Synthetic disclosure only',pt:'Indicação de teste'}}},
     {...entry('fixture-beta','Fixture Beta','rpg'),partner:{order:1,paid:true,disclosure:{en:'Synthetic sponsored placement',pt:'Patrocinio demonstrativo'}}},
     {...entry('fixture-disabled','Fixture Disabled','idle'),enabled:false},
-    ...parseCatalog(JSON.stringify(bundledCatalog)).entries.filter(item => item.enabled && item.image?.kind === 'asset').slice(0,4)
+    ...parseCatalog(JSON.stringify(bundledCatalog)).entries.filter(item => !item.id.startsWith('fixture-') && item.enabled && item.image?.kind === 'asset').slice(0,4).map(item=>({...item,partner:undefined,featuredOrder:undefined}))
   ]
   await disk.saveImage(sha256,png)
   await disk.save({raw:JSON.stringify({schemaVersion:2,revision:Number.MAX_SAFE_INTEGER,entries}),etag:null,checkedAt:0})

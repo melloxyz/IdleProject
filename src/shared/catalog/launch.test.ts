@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { planCatalogLaunch, validateCatalogLaunch } from './launch'
 import { emptySnapshot, applyAction, exportMetadata } from '../workspace'
-import { parseCatalog } from './validation'
-import { readFileSync } from 'node:fs'
+import { launchFixture } from './launchFixture'
 import type { WorkspaceSnapshot } from '../types'
 
-const catalog = parseCatalog(readFileSync('catalog/games.json','utf8'))
-const entry = catalog.entries.find(e=>e.id==='pokeidle-io')!
+const catalog = launchFixture
+const entry = catalog.entries[0]
 const request = {id:entry.id,name:'Player 1',referral:true,revision:catalog.revision}
 const ids = {tabId:'tab-new',accountId:'account-new'}
 const reduce = (s:WorkspaceSnapshot, plan:NonNullable<ReturnType<typeof planCatalogLaunch>>) => plan.actions.reduce(applyAction,s)
@@ -19,7 +18,7 @@ describe('internal catalog launch',()=>{
     expect(next.accounts[ids.accountId]).toMatchObject({name:'Player 1',url:entry.canonicalUrl,homeUrl:entry.canonicalUrl,status:'running'})
     expect(next.tabs[0].activeAccountId).toBe(ids.accountId)
     expect(p.initialUrl).toBe(entry.referral!.url)
-    expect(JSON.stringify(exportMetadata(next))).not.toContain('YQNZNDA')
+    expect(JSON.stringify(exportMetadata(next))).not.toContain('?ref=fixture')
   })
   it('reuses exact existing tabs, preserves earlier accounts and reopens archived tabs',()=>{
     let s=applyAction(emptySnapshot(),{type:'tab/create',id:'existing',name:'Custom name',baseUrl:entry.canonicalUrl})

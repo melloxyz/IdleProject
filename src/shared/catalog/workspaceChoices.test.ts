@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { planCatalogLaunch, validateCatalogLaunch } from './launch'
 import { emptySnapshot, applyAction } from '../workspace'
-import { parseCatalog } from './validation'
-import { readFileSync } from 'node:fs'
+import { launchFixture } from './launchFixture'
 
-const catalog=parseCatalog(readFileSync('catalog/games.json','utf8'))
-const entry=catalog.entries.find(e=>e.id==='pokeidle-io')!
+const catalog=launchFixture
+const entry=catalog.entries[0]
 const base={id:entry.id,revision:catalog.revision}
 const ids={tabId:'fresh-tab',accountId:'fresh-account'}
 const fixture=()=>{

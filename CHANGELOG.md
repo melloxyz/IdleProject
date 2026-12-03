@@ -4,6 +4,12 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
+### Added
+- Add public game suggestion and developer partnership forms, fixed community links and a curator publication guide.
+- Validate every catalog asset and enforce monotonic inventory revisions in CI without locking the initial game list.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

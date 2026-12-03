@@ -24,6 +24,15 @@ export function categoryLabel(locale: Locale, key: string): string {
 }
 const messages = {
   "en": {
+    "communityTitle": "Help grow the Games Hub",
+    "communityInfo": "Suggest a game or request a developer partnership. The maintainer reviews every submission.",
+    "communitySuggest": "Suggest a game",
+    "communityPartner": "Request a partnership",
+    "communityPublic": "Opens GitHub in your default browser. Issues are public and require a GitHub account. Do not include passwords, tokens or personal account data.",
+    "communityCopy": "Copy link",
+    "communityCopied": "Link copied",
+    "communityCopyFailed": "Select and copy the link below.",
+    "communityLinks": "Submission links",
     "workspaceOpen": "Open existing game",
     "workspaceTitle": "Open in workspace",
     "workspaceTabOnly": "Open tab without starting an account",
@@ -101,6 +110,15 @@ const messages = {
     "namePlaceholder": "Game name"
   },
   "pt": {
+    "communityTitle": "Ajude a expandir o Games Hub",
+    "communityInfo": "Sugira um jogo ou solicite uma parceria de desenvolvedor. Todas as solicitações passam por curadoria.",
+    "communitySuggest": "Sugerir um jogo",
+    "communityPartner": "Solicitar parceria",
+    "communityPublic": "Abre o GitHub no navegador padrão. As issues são públicas e exigem uma conta GitHub. Não inclua senhas, tokens ou dados pessoais das contas.",
+    "communityCopy": "Copiar link",
+    "communityCopied": "Link copiado",
+    "communityCopyFailed": "Selecione e copie o link abaixo.",
+    "communityLinks": "Links para solicitação",
     "workspaceOpen": "Abrir jogo existente",
     "workspaceTitle": "Abrir no workspace",
     "workspaceTabOnly": "Abrir aba sem iniciar conta",
@@ -178,6 +196,15 @@ const messages = {
     "namePlaceholder": "Nome do jogo"
   },
   "es": {
+    "communityTitle": "Ayuda a ampliar Games Hub",
+    "communityInfo": "Sugiere un juego o solicita una colaboración de desarrollador. El mantenedor revisa cada solicitud.",
+    "communitySuggest": "Sugerir un juego",
+    "communityPartner": "Solicitar colaboración",
+    "communityPublic": "Abre GitHub en el navegador predeterminado. Las incidencias son públicas y requieren una cuenta de GitHub. No incluyas contraseñas, tokens ni datos personales de cuentas.",
+    "communityCopy": "Copiar enlace",
+    "communityCopied": "Enlace copiado",
+    "communityCopyFailed": "Selecciona y copia el enlace de abajo.",
+    "communityLinks": "Enlaces de solicitud",
     "workspaceOpen": "Abrir juego existente",
     "workspaceTitle": "Abrir en el espacio de trabajo",
     "workspaceTabOnly": "Abrir pestaña sin iniciar cuenta",
@@ -255,6 +282,15 @@ const messages = {
     "namePlaceholder": "Nombre del juego"
   },
   "zh-Hans": {
+    "communityTitle": "帮助扩展 Games Hub",
+    "communityInfo": "推荐游戏或申请开发者合作。维护者会审核每项申请。",
+    "communitySuggest": "推荐游戏",
+    "communityPartner": "申请合作",
+    "communityPublic": "在默认浏览器中打开 GitHub。议题公开且需要 GitHub 账户。请勿填写密码、令牌或个人账户数据。",
+    "communityCopy": "复制链接",
+    "communityCopied": "已复制链接",
+    "communityCopyFailed": "请选择并复制下方链接。",
+    "communityLinks": "申请链接",
     "workspaceOpen": "打开现有游戏",
     "workspaceTitle": "在工作区中打开",
     "workspaceTabOnly": "打开标签页但不启动账户",

@@ -1,0 +1,47 @@
+name: Suggest a game / Sugerir jogo
+description: Propose a game for the curated Games Hub (public submission).
+title: "[Game] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is a public issue. Do not include credentials, referral tokens, private account data or personal contact information. Suggestions are reviewed, not automatically published. You may write in English or Portuguese.
+  - type: input
+    id: game
+    attributes:
+      label: Game name / Nome do jogo
+    validations:
+      required: true
+  - type: input
+    id: website
+    attributes:
+      label: Official HTTPS website / Site oficial HTTPS
+      description: Use the official address without a referral or redirect.
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description and categories / Descricao e categorias
+      description: Describe gameplay, tags, language and why the game fits the Hub.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Public sources and rules / Fontes publicas e regras
+      description: Include public evidence and game rules, especially multiple-account restrictions.
+    validations:
+      required: true
+  - type: input
+    id: cover
+    attributes:
+      label: Optional public cover source / Fonte publica da capa (opcional)
+      description: Identify artwork and permission or license; never paste an expiring signed URL.
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Publication / Publicacao
+      options:
+        - label: I understand this is public and maintainer review is required.
+          required: true

@@ -1,46 +1,33 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync,lstatSync,realpathSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { resolve,dirname } from 'node:path'
 import { parseCatalog } from './validation'
-import { primaryCatalogUrl, categoryLabel } from './hubView'
+import { validateCatalogPublication,assertCatalogRevision } from './publication'
+import { categoryLabel } from './hubView'
 import { LOCALES } from '../types'
-import { rasterInfo, verifyRaster } from '../../main/catalog/raster'
+import { IMAGE_LIMIT } from '../../main/catalog/disk'
 
-const inventory = () => parseCatalog(readFileSync('catalog/games.json', 'utf8'))
-describe('initial curated inventory', () => {
-  const expected = [
-    ['pokeidle-io', 'https://pokeidle.io/', 'https://pokeidle.io/?ref=YQNZNDA', 'pokemon'],
-    ['poke-idle-world', 'https://poke.idleworld.online/', 'https://poke.idleworld.online/?ref=TAWD4KX', 'pokemon'],
-    ['poke-legacy-online', 'https://pokelegacyonline.com.br/', 'https://pokelegacyonline.com.br/?ref=231AD2FBC7', 'pokemon'],
-    ['baiak-idle', 'https://baiakidle.com/', 'https://baiakidle.com/?ref=XBEESDYT', 'tibia']
-  ] as const
-  it.each(expected)('preserves canonical URL and prioritizes disclosed referral for %s', (id, official, referral, category) => {
-    const entry = inventory().entries.find(e=>e.id===id)!
-    expect(entry).toBeDefined()
-    expect(entry.canonicalUrl).toBe(official)
-    expect(entry.referral?.url).toBe(referral)
-    expect(primaryCatalogUrl(entry)).toBe(referral)
-    expect(entry.categories).toContain(category)
-    expect(entry.partner).toBeUndefined()
-    if(id==='pokeidle-io') expect(entry.featuredOrder).toBe(1)
-    expect(entry.referral?.disclosure.en).toBeTruthy()
-    expect(primaryCatalogUrl({...entry,referral:undefined})).toBe(official)
-  })
-  it('bundled covers are verified raster files within the size and dimension budget', () => {
-    for(const entry of inventory().entries) {
-      if(!expected.some(([id])=>id===entry.id)) continue
-      const image=entry.image!
-      expect(image.kind).toBe('asset')
-      if(image.kind!=='asset') throw new Error('Expected cover')
-      const data=readFileSync(image.path)
-      expect(image.path).toMatch(/\.webp$/)
-      expect(data.length).toBeLessThan(100*1024)
-      expect(verifyRaster(data,image.path,image.sha256)).not.toBeNull()
-      expect(rasterInfo(data)).toMatchObject({width:640,height:360})
+describe('publishable catalog inventory',()=>{
+  it('validates every reviewed listing and actual bundled raster, independently of inventory size or referral choices',()=>{
+    const root=realpathSync('catalog/assets')
+    const next=parseCatalog(readFileSync('catalog/games.json','utf8'))
+    validateCatalogPublication(next,path=>{
+      const file=resolve(path)
+      const stat=lstatSync(file)
+      if(!stat.isFile() || stat.size>IMAGE_LIMIT || dirname(realpathSync(file))!==root)throw Error('Unsafe or oversized catalog asset: '+path)
+      return readFileSync(file)
+    })
+    const base=process.env.CATALOG_BASE_SHA
+    if(base && base!=='0000000000000000000000000000000000000000') {
+      if(!/^[a-f0-9]{40}$/.test(base))throw Error('Invalid catalog baseline')
+      const previous=parseCatalog(execFileSync('git',['show',base+':catalog/games.json'],{encoding:'utf8',maxBuffer:2*1024*1024}))
+      assertCatalogRevision(previous,next)
     }
   })
   it('localizes category labels and leaves other categories readable',()=>{
     for(const locale of LOCALES) {
-      expect(categoryLabel(locale,'pokemon')).toBe('Pokémon')
+      expect(categoryLabel(locale,'pokemon')).toBe('Pok\u00e9mon')
       expect(categoryLabel(locale,'tibia')).toBe('Tibia')
       expect(categoryLabel(locale,'idle-rpg')).toBe('idle rpg')
     }
