@@ -70,7 +70,7 @@ if (mode === 'checks') {
     findRelease,
     listAssets: id => pages(base + '/releases/' + id + '/assets?per_page=100'),
     createDraft: () => {
-      const args = ['release', 'create', tag, '--repo', repo, '--draft', '--verify-tag', '--generate-notes', '--title', tag]
+      const args = ['release', 'create', tag, '--repo', repo, '--draft', '--verify-tag', '--notes-file', 'release-assets/release-notes.txt', '--title', tag]
       if (prerelease) args.push('--prerelease')
       gh(...args)
       return findRelease()
