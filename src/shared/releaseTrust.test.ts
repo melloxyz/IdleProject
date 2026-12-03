@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { mkdtemp, mkdir, readFile, writeFile, rm, readdir } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, rm, readdir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 // @ts-expect-error Release scripts are native ESM and are tested directly.
@@ -72,7 +72,7 @@ describe('release trust', () => {
   it('stages a newer portable side by side, leaving executable and profile unchanged', async () => {
     const f = await fixture()
     const result = await stagePortable({ ...f, ...policy, attest: proof })
-    expect(result.destination).toBe(join(f.installed, name))
+    expect(result.destination).toBe(join(await realpath(f.installed), name))
     expect((await readFile(result.destination)).equals(bytes)).toBe(true)
     expect(await readFile(f.previous, 'utf8')).toBe('previous binary')
     expect(await readFile(join(f.profile, 'synthetic-session.txt'), 'utf8')).toBe('unchanged')
