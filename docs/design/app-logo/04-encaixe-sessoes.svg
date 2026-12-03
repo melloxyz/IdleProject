@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Encaixe · Sessões</title>
+  <desc id="desc">Duas telas sobrepostas, separadas por um vão. Cada tela tem um indicador de sessão.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M4 2H22V6H8V22H4Z M12 12H28V28H12Z M16 16V24H24V16Z M10 8H14V10H10Z M18 18H22V20H18Z"/>
+</svg>
