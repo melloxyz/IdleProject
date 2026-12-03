@@ -28,7 +28,8 @@ export class ExtensionCenter {
     if(!url||this.snapshot().accounts[id]?.status!=='running')return
     try{const origin=new URL(url).origin;if(isExtensionOrigin(origin))this.generations.activate(id,origin)}catch{/* Fail closed. */}
   }
-  invalidateAll():void {this.epoch++;this.generations.invalidateAll()}
+  cancelPending():void {this.epoch++}
+  invalidateAll():void {this.cancelPending();this.generations.invalidateAll()}
   private constructor(private registry:ExtensionRegistry|null,private readonly snapshot:()=>WorkspaceSnapshot) {}
   static async open(root:string,version:string,snapshot:()=>WorkspaceSnapshot) {
     try { return new ExtensionCenter(await ExtensionRegistry.open(root,version,id=>accountOrigin(snapshot(),id)),snapshot) }
@@ -61,8 +62,9 @@ export class ExtensionCenter {
     const locale=this.snapshot().locale
     const t=(key:Parameters<typeof extensionText>[1])=>extensionText(locale,key)
     const epoch=this.epoch
-    const active=()=>this.epoch===epoch&&this.registry===registry&&allowed()&&!window.isDestroyed()
+    const active=()=>this.epoch===epoch&&this.registry===registry&&allowed()&&!window.isDestroyed()&&!window.webContents.isCrashed()
     const confirm=async(message:string,detail:string)=>{
+      if(!active()) return false
       const response=await dialog.showMessageBox(window,{type:'warning',title:t('title'),message,detail,buttons:[t('cancel'),t('confirm')],defaultId:0,cancelId:0,noLink:true})
       return response.response===1&&active()
     }

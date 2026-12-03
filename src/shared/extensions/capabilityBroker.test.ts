@@ -80,6 +80,16 @@ describe('EE4 capability broker', () => {
       expect(vi.getTimerCount()).toBe(0)
     } finally { vi.useRealTimers() }
   })
+  it('reclaims all stale leases before enforcing the global cap', async () => {
+    let revision=1
+    const broker=new CapabilityBroker(()=>({digest,origin,revision,permissions:['game.state.read']}),()=>({origin,generation:1}),async()=>({name:'Synthetic',level:1}))
+    const leases=Array.from({length:64},(_,i)=>broker.open('example.reader'+i,accountId,digest))
+    expect(()=>broker.open('example.extra',accountId,digest)).toThrow()
+    revision++
+    const lease=broker.open('example.extra',accountId,digest)
+    await expect(broker.read(lease)).resolves.toEqual({name:'Synthetic',level:1})
+    await expect(broker.read(leases[0])).rejects.toThrow()
+  })
   it('rechecks authorization after awaited read', async () => {
     const f = fixture(), lease = f.broker.open(id, accountId, digest)
     f.read.mockImplementationOnce(async () => {

@@ -31,6 +31,11 @@ describe('EE1 manifest contract', () => {
     expect(extensionCompatible(m, '0.6.0')).toBe(false)
     expect(extensionCompatible(m, '0.5.0-beta.1')).toBe(false)
   })
+  it('rejects invisible format characters in approval metadata', () => {
+    for (const value of ['safe\u200bname', 'safe\u200fname', 'safe\u061cname', 'safe\ufeffname']) {
+      expect(() => parse({...fixture(),name:{en:value}})).toThrow()
+    }
+  })
   it('allows universal extensions without game access', () => {
     const m = parse({ ...fixture(), scope: { kind: 'universal' }, permissions: ['panel.render'] })
     expect(extensionMatchesOrigin(m, 'https://other.test')).toBe(true)

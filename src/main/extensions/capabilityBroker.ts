@@ -39,13 +39,13 @@ export class CapabilityBroker {
   constructor(private readonly authority: ResolveAuthority, private readonly live: ResolveLive, private readonly provider: ReadProvider) {}
 
   open(extension: string, accountId: string, digest: string): Lease {
-    if (!exact(extensionId, extension) || !exact(uuid, accountId) || !exact(sha, digest) ||
-        this.grants.size >= MAX_LEASES) return denied()
+    if (!exact(extensionId, extension) || !exact(uuid, accountId) || !exact(sha, digest)) return denied()
     for (const g of this.grants.values()) {
-      if (g.lease.extension === extension && g.lease.accountId === accountId) {
-        if (this.valid(g)) return denied()
-        this.close(g.lease)
-      }
+      if (!this.valid(g)) this.close(g.lease)
+    }
+    if (this.grants.size >= MAX_LEASES) return denied()
+    for (const g of this.grants.values()) {
+      if (g.lease.extension === extension && g.lease.accountId === accountId) return denied()
     }
     const a = this.authority(extension, accountId), l = this.live(accountId)
     if (!a || !l || a.digest !== digest || a.origin !== l.origin || !isExtensionOrigin(l.origin) ||

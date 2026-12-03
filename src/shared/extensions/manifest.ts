@@ -112,7 +112,7 @@ function localized(value: unknown, max: number): LocalizedText {
   const item = fields(value, ['en'], ['pt', 'es', 'zh-Hans'])
   for (const text of Object.values(item)) {
     if (typeof text !== 'string' || text.length > max || !text.trim() || text.trim() !== text ||
-        [...text].some(c => {
+        /\p{Cf}/u.test(text) || [...text].some(c => {
           const n = c.codePointAt(0)!
           return n < 32 || (n >= 127 && n <= 159) || (n >= 0x202a && n <= 0x202e) ||
             (n >= 0x2066 && n <= 0x2069) || (n >= 0xd800 && n <= 0xdfff) || c === '<' || c === '>'

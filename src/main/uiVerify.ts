@@ -235,6 +235,10 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
       assert(JSON.stringify(JSON.parse(disk.payload)[0].consents[0].permissions)==='["panel.render"]','unimplemented permissions granted')
       await run('window.idleproject.clearSession('+JSON.stringify(a.id)+')')
       await until(()=>run('window.idleproject.extensionCommand({kind:"list"}).then(s=>!s.entries[0].accounts.some(a=>a.enabled))'),'clear session revoked panel consent')
+      // Session clearing starts a native reload; wait for its generation and UI refresh
+      // before clicking a mutation control that can be replaced during reconciliation.
+      await until(async()=>Boolean(liveViews().get(a.id)&&!liveViews().get(a.id)!.view.webContents.isLoadingMainFrame() && await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries[0].accounts.find(a=>a.id==='+JSON.stringify(a.id)+')?.live===true)')),'session reload settled')
+      await until(()=>run('(()=>{const c=document.querySelector("[data-testid=extension-center]");return c?.getAttribute("aria-busy")==="false"&&c.textContent.includes("Fixture reader")&&!c.textContent.includes("<script>not executable</script>")})()'),'extension center settled after reload')
       await extClick('remove')
       await until(()=>run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries.length===0)'),'extension removed')
       for(const locale of LOCALES){
