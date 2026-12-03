@@ -41,7 +41,7 @@ export async function verifyCoreSecurity(chrome: BrowserWindow, preload: string)
     assert(await rejected(contents, 'window.idleproject.dispatch({type:"tab/create",name:"bad",baseUrl:"file:///secret"})'), 'unsafe URL accepted')
 
     assert(await rejected(contents, 'window.idleproject.updateCommand({url:"https://evil.invalid"})'), 'invalid updater command accepted')
-    assert(await contents.executeJavaScript('window.idleproject.getCatalogSnapshot().then(s=>s.catalog.schemaVersion===1)'), 'catalog snapshot IPC denied')
+    assert(await contents.executeJavaScript('window.idleproject.getCatalogSnapshot().then(s=>[1,2].includes(s.catalog.schemaVersion))'), 'catalog snapshot IPC denied')
     assert(await contents.executeJavaScript('window.idleproject.refreshCatalog("manual").then(s=>s.error==="offline")'), 'verification catalog network gate failed')
     assert(await contents.executeJavaScript('window.idleproject.getCatalogImage("missing").then(v=>v===null)'), 'unknown catalog image accepted')
     assert(await rejected(contents, 'window.idleproject.refreshCatalog("https://evil.invalid")'), 'invalid catalog mode accepted')

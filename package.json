@@ -27,6 +27,7 @@
     "check:private": "node scripts/check-private.mjs",
     "release:prepare": "node scripts/release-version.mjs prepare",
     "release:check": "node scripts/release-version.mjs check",
+    "catalog:cover": "node scripts/catalog-cover.mjs",
     "verify:performance": "node scripts/verify-performance.mjs"
   },
   "dependencies": {

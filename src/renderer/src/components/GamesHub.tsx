@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useRef } from 'react'
 import { Button } from '@heroui/react'
-import { Gamepad2, Search, Plus, RefreshCw, ArrowLeft, X, Globe, Star, Library } from 'lucide-react'
+import { Gamepad2, Search, Plus, RefreshCw, ArrowLeft, X, Globe, Star, Library, Handshake } from 'lucide-react'
+import { ArtworkQueue } from '@shared/catalog/artworkQueue'
 import { catalogSections, hubCategoryKeys, hubText } from '@shared/catalog/hubView'
 import { localizedText } from '@shared/catalog/search'
 import { matchCatalogTabs } from '@shared/catalog/matching'
@@ -9,6 +10,8 @@ import type { CatalogSnapshot, CatalogRefreshMode } from '@shared/catalog/status
 import type { Locale } from '@shared/types'
 import { useAppStore } from '../store'
 
+const artworkQueue = new ArtworkQueue()
+
 function Artwork({ entry }: { entry: CatalogEntry }) {
   const [src, setSrc] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -16,15 +19,18 @@ function Artwork({ entry }: { entry: CatalogEntry }) {
   useEffect(() => {
     if (!digest || !ref.current) return
     let cancelled = false
+    let release: (() => void) | undefined
     const observer = new IntersectionObserver(items => {
       if (!items.some(item => item.isIntersecting)) return
       observer.disconnect()
-      void window.idleproject.getCatalogImage(entry.id).then(value => {
+      const task = artworkQueue.acquire(entry.id + ':' + digest, () => window.idleproject.getCatalogImage(entry.id))
+      release = task.release
+      void task.result.then(value => {
         if (!cancelled && value && /^data:image\/(png|jpeg|webp);base64,/.test(value)) setSrc(value)
       }).catch(() => undefined)
     }, { rootMargin: '160px' })
     observer.observe(ref.current)
-    return () => { cancelled = true; observer.disconnect() }
+    return () => { cancelled = true; release?.(); observer.disconnect() }
   }, [entry.id, digest])
   return <div ref={ref} className="relative flex aspect-[16/9] items-center justify-center overflow-hidden rounded-lg bg-field text-muted">
     {src ? <img src={src} alt="" className="size-full object-cover" onError={() => setSrc(null)} /> : <Gamepad2 className="size-9 opacity-50" aria-hidden="true" />}
@@ -64,7 +70,7 @@ export function GamesHub() {
   const catalog = data?.catalog
   const categories = useMemo(() => catalog ? hubCategoryKeys(catalog) : [], [catalog])
   const effectiveCategory = categories.includes(category) ? category : ''
-  const sections = useMemo(() => catalog ? catalogSections(catalog, locale, query, effectiveCategory) : { all: [], featured: [] }, [catalog, locale, query, effectiveCategory])
+  const sections = useMemo(() => catalog ? catalogSections(catalog, locale, query, effectiveCategory) : { all: [], partners: [], featured: [] }, [catalog, locale, query, effectiveCategory])
   const detail = catalog?.entries.find(entry => entry.id === selected && entry.enabled)
   const manual = () => useAppStore.getState().setDialog({ id: 'tab-create' })
   const openDetails = (entry: CatalogEntry) => setSelected(entry.id)
@@ -102,6 +108,7 @@ export function GamesHub() {
             <p className="break-all text-xs select-text"><strong>{h('official')}: </strong>{detail.canonicalUrl}</p>
             <p className="text-xs text-muted">{h('reviewed')}: {detail.reviewedAt}</p>
             <div className="text-xs"><strong>{h('source')}</strong>{detail.sources.map(source => <p key={source} className="break-all select-text text-muted">{source}</p>)}</div>
+            {detail.partner ? <div className="rounded-lg border border-hairline p-3 text-xs"><strong>{h(detail.partner.paid ? 'sponsored' : 'partner')}</strong><p className="mt-1 break-words text-muted">{localizedText(detail.partner.disclosure,locale)}</p></div> : null}
             {detail.referral ? <div className="rounded-lg bg-canvas-soft p-3 text-xs"><strong>{h('referral')}</strong><p className="break-words">{localizedText(detail.referral.disclosure,locale)}</p><p className="break-all select-text text-muted">{detail.referral.url}</p></div> : null}
             <p className="text-xs text-muted">{h('later')}</p>
           </div>
@@ -112,6 +119,7 @@ export function GamesHub() {
           <select aria-label={h('filter')} value={effectiveCategory} onChange={event=>setCategory(event.target.value)} className="h-9 max-w-56 rounded-lg bg-field px-3 text-sm text-foreground"><option value="">{h('categoryAll')}</option>{categories.map(key=><option key={key} value={key}>{categoryName(key)}</option>)}</select>
           {query || effectiveCategory ? <Button size="sm" variant="ghost" onPress={()=>{setQuery('');setCategory('')}}>{h('clear')}</Button> : null}
         </div>
+        {sections.partners.length > 0 ? <section aria-label={h('partners')}><div className="mb-3"><h2 className="flex items-center gap-2 text-sm font-semibold"><Handshake className="size-4" />{h('partners')}</h2><p className="mt-1 text-xs text-muted">{h('partnerInfo')}</p></div><div className="hub-grid">{sections.partners.map(entry=><GameCard key={entry.id} entry={entry} locale={locale} match={match(entry)} onOpen={()=>openDetails(entry)} />)}</div></section> : null}
         {sections.featured.length > 0 ? <section><h2 className="mb-3 flex items-center gap-2 text-sm font-semibold"><Star className="size-4" />{h('featured')}</h2><div className="hub-grid">{sections.featured.map(entry=><GameCard key={entry.id} entry={entry} locale={locale} match={match(entry)} onOpen={()=>openDetails(entry)} />)}</div></section> : null}
         <section aria-label={h('all')}>
           <h2 className="mb-3 text-sm font-semibold">{h('all')} <span className="ml-1 font-normal text-muted">{sections.all.length}</span></h2>
@@ -131,6 +139,7 @@ function GameCard({entry,locale,match,onOpen}:{entry:CatalogEntry;locale:Locale;
     <Artwork key={entry.id+JSON.stringify(entry.image)} entry={entry}/>
     <div className="space-y-1.5 px-1 py-2">
       <p className="truncate text-sm font-semibold">{entry.name}</p>
+      {entry.partner ? <span className="inline-flex rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium text-muted">{hubText(locale,entry.partner.paid?'sponsored':'partner')}</span> : null}
       <p className="flex items-center gap-1 truncate text-xs text-muted"><Globe className="size-3 shrink-0" />{new URL(entry.canonicalUrl).hostname}</p>
       <p className="line-clamp-2 break-words text-xs text-muted">{localizedText(entry.description,locale)}</p>
       {match.visible.length || match.archived.length ? <p className="text-xs font-medium">{match.visible.length ? hubText(locale,'added') : hubText(locale,'archived')}</p> : null}

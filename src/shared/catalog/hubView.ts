@@ -12,13 +12,18 @@ export function nextHubView(hub: boolean, previous: string | null, active: strin
 }
 export function catalogSections(catalog: GameCatalog, locale: Locale, query: string, category: string) {
   const all = searchCatalog(catalog, locale, query, category || undefined)
-  return { all, featured: all.filter(entry => entry.featuredOrder !== undefined) }
+  const partners = all.filter(entry => entry.partner).sort((a,b) => a.partner!.order - b.partner!.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0,3)
+  return { all, partners, featured: all.filter(entry => !entry.partner && entry.featuredOrder !== undefined) }
 }
 export function hubCategoryKeys(catalog: GameCatalog): string[] {
   return [...new Set(catalog.entries.filter(entry => entry.enabled).flatMap(entry => entry.categories))].sort()
 }
 const messages = {
   "en": {
+    "partners": "Partners",
+    "partner": "Partner",
+    "sponsored": "Sponsored",
+    "partnerInfo": "Partner placements are separate from editorial recommendations.",
     "title": "Games Hub",
     "subtitle": "Discover browser games for your workspace.",
     "manual": "Add by URL",
@@ -54,6 +59,10 @@ const messages = {
     "namePlaceholder": "Game name"
   },
   "pt": {
+    "partners": "Parceiros",
+    "partner": "Parceiro",
+    "sponsored": "Patrocinado",
+    "partnerInfo": "As parcerias são separadas dos destaques editoriais.",
     "title": "Games Hub",
     "subtitle": "Descubra jogos de navegador para seu workspace.",
     "manual": "Adicionar por URL",
@@ -89,6 +98,10 @@ const messages = {
     "namePlaceholder": "Nome do jogo"
   },
   "es": {
+    "partners": "Socios",
+    "partner": "Socio",
+    "sponsored": "Patrocinado",
+    "partnerInfo": "Las colaboraciones se separan de las recomendaciones editoriales.",
     "title": "Games Hub",
     "subtitle": "Descubre juegos de navegador para tu espacio de trabajo.",
     "manual": "Añadir por URL",
@@ -124,6 +137,10 @@ const messages = {
     "namePlaceholder": "Nombre del juego"
   },
   "zh-Hans": {
+    "partners": "合作伙伴",
+    "partner": "合作伙伴",
+    "sponsored": "赞助",
+    "partnerInfo": "合作推广与编辑推荐分开。",
     "title": "游戏中心",
     "subtitle": "发现适合工作区的网页游戏。",
     "manual": "通过网址添加",
