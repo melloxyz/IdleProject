@@ -1,0 +1,15 @@
+{
+  "pokeidle-io": {
+    "url": "https://media.discordapp.net/attachments/1535043245594247331/1537619797003472926/image.png",
+    "note": "Owner supplied a working signed Discord media URL. Signature is intentionally not stored; obtain a fresh link for reimport."
+  },
+  "poke-idle-world": {
+    "url": "https://topidle.com/uploads/1f137455cd5e8e47b5629f20e480ae16.webp"
+  },
+  "baiak-idle": {
+    "url": "https://topidle.com/assets/banners/baiak-idle.webp"
+  },
+  "poke-legacy-online": {
+    "url": "https://www.pokelegacyonline.com.br/lp/img/logo.webp"
+  }
+}

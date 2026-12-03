@@ -44,6 +44,7 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
     assert(await run('!document.querySelector("#games-hub").textContent.includes("Fixture Disabled")'),'disabled catalog entry visible')
     await until(()=>run('Boolean(document.querySelector("[aria-label=Parceiros]")) && document.querySelector("[aria-label=Parceiros]").textContent.includes("Fixture Beta") && document.querySelector("[aria-label=Parceiros]").textContent.includes("Patrocinado")'),'explicit partner placement')
     assert(await run('!document.querySelector("[aria-label=Parceiros]").textContent.includes("Fixture Alpha")'),'editorial game in partner placement')
+    await until(()=>run('Boolean(document.querySelector(\'[data-game-id="fixture-beta"] [data-cover-theme="rpg"]\'))'),'category-based missing-cover fallback')
     // With a partner section the first editorial cover may be outside the lazy-load viewport.
     // Exercise the real scrolling behavior, rather than requiring offscreen artwork to load.
     await until(()=>run('(()=>{const b=[...document.querySelectorAll("#games-hub button")].find(e=>e.textContent.includes("Fixture Alpha"));if(!b)return false;b.scrollIntoView({block:"center",behavior:"instant"});return true})()'),'scroll to editorial artwork')

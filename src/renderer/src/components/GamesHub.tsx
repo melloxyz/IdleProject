@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react'
 import { Button } from '@heroui/react'
-import { Gamepad2, Search, Plus, RefreshCw, ArrowLeft, X, Globe, Star, Library, Handshake, HeartHandshake, Play, ArrowUpRight, Info } from 'lucide-react'
+import { Gamepad2, Search, Plus, RefreshCw, ArrowLeft, X, Globe, Star, Library, Handshake, HeartHandshake, Play, ArrowUpRight, Info, Leaf, Swords, Castle, Compass, Sprout, Timer } from 'lucide-react'
+import { coverTheme } from '@shared/catalog/coverTheme'
 import { ArtworkQueue } from '@shared/catalog/artworkQueue'
 import { catalogSections, hubCategoryKeys, hubText, primaryCatalogUrl, categoryLabel } from '@shared/catalog/hubView'
 import { localizedText } from '@shared/catalog/search'
@@ -11,8 +12,11 @@ import type { Locale } from '@shared/types'
 import { useAppStore } from '../store'
 
 const artworkQueue = new ArtworkQueue()
+const fallbackIcons = { pokemon: Leaf, tibia: Castle, strategy: Compass, simulation: Sprout, rpg: Swords, idle: Timer, generic: Gamepad2 }
 
 function Artwork({ entry, eager = false, locale }: { entry: CatalogEntry; eager?: boolean; locale: Locale }) {
+  const theme = coverTheme(entry)
+  const FallbackIcon = fallbackIcons[theme]
   const [src, setSrc] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -60,7 +64,12 @@ function Artwork({ entry, eager = false, locale }: { entry: CatalogEntry; eager?
   }, [entry.id, digest, eager])
   return <div ref={ref} data-artwork-state={src ? 'loaded' : failed || !digest ? 'fallback' : 'pending'} className="relative flex aspect-[16/9] w-full items-center justify-center overflow-hidden rounded-lg bg-field text-muted">
     {src ? <img src={src} alt="" draggable={false} className="absolute inset-0 size-full object-cover" onError={() => { setSrc(null); setFailed(true) }} /> :
-      <div className="flex min-w-0 flex-col items-center gap-2 px-3 text-center"><Gamepad2 className="size-8 opacity-50" aria-hidden="true" /><span className="max-w-full truncate text-xs font-medium">{entry.name}</span>{failed ? <span className="text-[10px]">{hubText(locale,'coverUnavailable')}</span> : null}</div>}
+      <div data-cover-theme={theme} className="hub-cover-fallback absolute inset-0 flex min-w-0 flex-col items-center justify-center gap-2 overflow-hidden px-4 text-center">
+        <span className="hub-cover-emblem"><FallbackIcon className="size-8" aria-hidden="true"/></span>
+        <span className="relative max-w-full truncate text-sm font-semibold">{entry.name}</span>
+        {entry.categories[0] ? <span className="relative text-[10px] font-medium opacity-80">{categoryLabel(locale,entry.categories[0])}</span> : null}
+        {failed ? <span className="relative text-[10px] opacity-75">{hubText(locale,'coverUnavailable')}</span> : null}
+      </div>}
   </div>
 }
 
@@ -75,7 +84,7 @@ function GameDetails({ entry, locale, onBack, match }: { entry: CatalogEntry; lo
     <div className="hub-detail-hero overflow-hidden rounded-2xl border border-hairline bg-canvas-soft p-4 md:p-5">
       <figure className="min-w-0">
         <Artwork key={entry.id+JSON.stringify(entry.image)} entry={entry} eager locale={locale}/>
-        {entry.image?.kind==='asset' ? <figcaption className="mt-2 text-[11px] text-muted">{h('coverIllustrative')}</figcaption> : null}
+
       </figure>
       <div className="flex min-w-0 flex-col justify-center gap-3">
         <div className="flex flex-wrap items-center gap-1.5">

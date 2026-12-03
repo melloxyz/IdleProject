@@ -305,3 +305,16 @@ textarea {
 
 .hub-detail-hero { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); align-items: center; }
 .hub-detail-panels { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); align-items: start; }
+
+/* Self-contained tag-based covers; no external assets or animation. */
+.hub-cover-fallback { --cover-a:#26354a; --cover-b:#121b2c; --cover-accent:#b9cbe7; color:#f6f8fb; background:radial-gradient(ellipse at 80% 15%,var(--cover-a),transparent 62%),linear-gradient(145deg,var(--cover-a),var(--cover-b)); }
+.hub-cover-fallback::before,.hub-cover-fallback::after { content:"";position:absolute;border:1px solid color-mix(in srgb,var(--cover-accent) 23%,transparent);border-radius:50%;width:75%;aspect-ratio:1;pointer-events:none; }
+.hub-cover-fallback::before { top:-55%;right:-20%; }
+.hub-cover-fallback::after { bottom:-60%;left:-22%; }
+.hub-cover-emblem { position:relative;display:grid;place-items:center;width:54px;height:54px;border:1px solid color-mix(in srgb,var(--cover-accent) 46%,transparent);border-radius:16px;background:color-mix(in srgb,var(--cover-b) 72%,transparent);color:var(--cover-accent); }
+.hub-cover-fallback[data-cover-theme="pokemon"] { --cover-a:#225747;--cover-b:#102d32;--cover-accent:#a9e9ab; }
+.hub-cover-fallback[data-cover-theme="tibia"] { --cover-a:#65482f;--cover-b:#2a2022;--cover-accent:#ffd199; }
+.hub-cover-fallback[data-cover-theme="rpg"] { --cover-a:#564478;--cover-b:#241d39;--cover-accent:#e3c8ff; }
+.hub-cover-fallback[data-cover-theme="strategy"] { --cover-a:#31526f;--cover-b:#17283b;--cover-accent:#b0dcff; }
+.hub-cover-fallback[data-cover-theme="simulation"] { --cover-a:#3e654d;--cover-b:#1e382d;--cover-accent:#d6edaa; }
+.hub-cover-fallback[data-cover-theme="idle"] { --cover-a:#4b4b70;--cover-b:#252a46;--cover-accent:#cad0ff; }
