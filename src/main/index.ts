@@ -26,6 +26,7 @@ import { attachAccountLoop, bindAccountLoop } from './accountLoop'
 import { verifyIsolation } from './isolationVerify'
 import { verifyExtensionRegistry } from './extensions/registryVerify'
 import { verifyExtensionIsolation } from './extensions/isolationVerify'
+import { verifyCapabilityBroker } from './extensions/brokerVerify'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
 import { guardCatalogRestart, verifyCatalogRestart, type CatalogRestartPhase } from './catalogRestartVerify'
 import { verifyCoreSecurity } from './securityVerify'
@@ -686,6 +687,7 @@ async function startPrimary(): Promise<void> {
         await verifyCoreSecurity(mainWindow, preloadPath)
         await verifyExtensionRegistry(app.getVersion())
         await verifyExtensionIsolation(mainWindow)
+        await verifyCapabilityBroker(app.getVersion())
       }
       const code = await verifyIsolation()
       if (code === 0) {

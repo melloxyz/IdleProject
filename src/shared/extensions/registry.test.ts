@@ -164,6 +164,23 @@ describe('EE2 registry', () => {
   })
 })
 
+describe('EE4 registry authority', () => {
+  it('invalidates authority synchronously, including failed changes, and rotates revision', async () => {
+    const r = await open(), p = await install(r)
+    await r.enable(p.manifest.id, accountA, origin, ['panel.render'], p.digest)
+    const before = r.authority(p.manifest.id, accountA)!
+    expect(before.permissions).toEqual(['panel.render'])
+    const failure = r.enable(p.manifest.id, accountA, origin, ['storage.local'], p.digest)
+    expect(r.authority(p.manifest.id, accountA)).toBeNull()
+    await expect(failure).rejects.toThrow()
+    expect(r.authority(p.manifest.id, accountA)?.revision).toBeGreaterThan(before.revision)
+    const disable = r.disable(p.manifest.id, accountA)
+    expect(r.authority(p.manifest.id, accountA)).toBeNull()
+    await disable
+    expect(r.authority(p.manifest.id, accountA)).toBeNull()
+  })
+})
+
 describe('EE2 additional trust and lifecycle boundaries', () => {
   it('requires exact reviewed version even for a stale or omitted consent digest', async () => {
     const r = await open(), p = await install(r)
