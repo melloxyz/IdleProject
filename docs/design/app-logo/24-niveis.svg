@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Níveis</title>
+  <desc id="desc">Telas sobrepostas e uma escada de pixels que representa progressão.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M3 5H22V9H7V21H3Z M10 12H29V27H10Z M13 15V24H26V15Z M15 20H18V18H21V16H24V23H15Z"/>
+</svg>

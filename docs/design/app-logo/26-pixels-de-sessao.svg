@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Pixels de sessão</title>
+  <desc id="desc">Duas telas empilhadas com um pixel de jogo em cada conta.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M4 4H24V14H4Z M7 7V11H21V7Z M8 18H28V28H8Z M11 21V25H25V21Z M9 8H12V10H9Z M20 22H23V24H20Z"/>
+</svg>

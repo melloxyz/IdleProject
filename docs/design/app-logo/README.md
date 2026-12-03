@@ -1,5 +1,19 @@
 # Exploração de símbolo do IdleProject
 
+## Jogos idle, contas e telas
+
+![Quatro símbolos com referências a jogos idle, contas e telas](jogos-idle.png)
+
+- **Progresso em paralelo** mostra duas contas evoluindo em ritmos diferentes, cada uma na sua tela. É direto, mas pode lembrar indicadores de bateria.
+- **Níveis** sobrepõe duas telas e usa uma escada de pixels para sugerir progressão de jogo. É a referência mais clara a games, embora o degrau fique mais sutil a 16 px.
+- **Revezamento** coloca duas sessões dentro de um ciclo para sugerir continuidade. A silhueta é forte, mas pode lembrar sincronização.
+- **Pixels de sessão** empilha duas telas com um token em posições diferentes. É limpo e remete a pixel art, mas o progresso idle fica implícito.
+
+**Recomendação: Níveis.** Combina a leitura de múltiplas telas com um detalhe de jogo em uma só silhueta.
+
+A [prancha HTML](jogos-idle.html) contém 24 amostras, inspecionadas no Chromium a 1×.
+
+
 ## Quatro símbolos a partir da interface
 
 ![Painel de contas, Contas ativas, Sessão destacada e Abas de jogo](interface.png)

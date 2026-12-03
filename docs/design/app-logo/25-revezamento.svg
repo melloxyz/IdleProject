@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Revezamento</title>
+  <desc id="desc">Duas sessões distintas mantidas dentro de um ciclo.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M4 12Q4 4 12 4H23V1L30 7L23 13V10H12Q9 10 9 13H4Z M28 20Q28 28 20 28H9V31L2 25L9 19V22H20Q23 22 23 19H28Z M11 13H15V19H11Z M17 13H21V19H17Z"/>
+</svg>

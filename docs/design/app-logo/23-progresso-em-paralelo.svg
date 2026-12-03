@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Progresso em paralelo</title>
+  <desc id="desc">Duas telas de jogo com barras de progresso em estágios diferentes.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M3 6H14V26H3Z M5 8V24H12V8Z M18 6H29V26H18Z M20 8V24H27V8Z M7 18H10V22H7Z M22 12H25V22H22Z"/>
+</svg>
