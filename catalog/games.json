@@ -1,5 +1,155 @@
 {
   "schemaVersion": 1,
-  "revision": 0,
-  "entries": []
+  "revision": 1,
+  "entries": [
+    {
+      "id": "pokeidle-io",
+      "name": "PokeIdle.io",
+      "description": {
+        "en": "Unofficial fan-made browser MMO with automated hunting, battles and loot.",
+        "pt": "MMO de fãs para navegador, com caçadas automáticas, batalhas e coleta de loot."
+      },
+      "canonicalUrl": "https://pokeidle.io/",
+      "categories": [
+        "pokemon"
+      ],
+      "tags": [
+        "idle",
+        "pokemon",
+        "mmorpg"
+      ],
+      "enabled": true,
+      "reviewedAt": "2026-12-03",
+      "sources": [
+        "https://pokeidle.io/",
+        "https://pokeidle.io/terms"
+      ],
+      "referral": {
+        "url": "https://pokeidle.io/?ref=YQNZNDA",
+        "disclosure": {
+          "en": "This referral link may provide rewards to the IdleProject maintainer and helps support the project. The official link without referral is also available.",
+          "pt": "Este link de indicação pode gerar recompensas para o mantenedor do IdleProject e ajuda a apoiar o projeto. O link oficial sem indicação também está disponível.",
+          "es": "Este enlace de referido puede generar recompensas para el responsable de IdleProject y ayuda a apoyar el proyecto. También está disponible el enlace oficial sin referido.",
+          "zh-Hans": "此推荐链接可能为 IdleProject 维护者带来奖励，以支持项目。也可以使用不含推荐参数的官方网址。"
+        }
+      },
+      "image": {
+        "kind": "asset",
+        "path": "catalog/assets/pokeidle-io.jpg",
+        "sha256": "e3f6b4f365aba63a556d42022a19cc77ae5b1fd7dda75c1f342a6b1229117c22"
+      }
+    },
+    {
+      "id": "poke-idle-world",
+      "name": "Poke Idle World",
+      "description": {
+        "en": "Pokémon-inspired browser game with hunting, progression and creature collection.",
+        "pt": "Jogo de navegador inspirado em Pokémon, com caçadas, progressão e coleção de criaturas."
+      },
+      "canonicalUrl": "https://poke.idleworld.online/",
+      "categories": [
+        "pokemon"
+      ],
+      "tags": [
+        "idle",
+        "pokemon",
+        "rpg"
+      ],
+      "enabled": true,
+      "reviewedAt": "2026-12-03",
+      "sources": [
+        "https://poke.idleworld.online/",
+        "https://poke.idleworld.online/rules",
+        "https://poke.idleworld.online/pokepedia"
+      ],
+      "referral": {
+        "url": "https://poke.idleworld.online/?ref=TAWD4KX",
+        "disclosure": {
+          "en": "This referral link may provide rewards to the IdleProject maintainer and helps support the project. The official link without referral is also available.",
+          "pt": "Este link de indicação pode gerar recompensas para o mantenedor do IdleProject e ajuda a apoiar o projeto. O link oficial sem indicação também está disponível.",
+          "es": "Este enlace de referido puede generar recompensas para el responsable de IdleProject y ayuda a apoyar el proyecto. También está disponible el enlace oficial sin referido.",
+          "zh-Hans": "此推荐链接可能为 IdleProject 维护者带来奖励，以支持项目。也可以使用不含推荐参数的官方网址。"
+        }
+      },
+      "image": {
+        "kind": "asset",
+        "path": "catalog/assets/poke-idle-world.jpg",
+        "sha256": "782658ebff54b3d61527426d427e25e72bffadbd24d7953460e88021fa23e88f"
+      }
+    },
+    {
+      "id": "poke-legacy-online",
+      "name": "Poke Legacy Online",
+      "description": {
+        "en": "Unofficial fan-made browser MMORPG with idle progression and Pokémon-themed teams.",
+        "pt": "MMORPG de fãs para navegador, com progressão idle e equipes temáticas de Pokémon."
+      },
+      "canonicalUrl": "https://pokelegacyonline.com.br/",
+      "categories": [
+        "pokemon"
+      ],
+      "tags": [
+        "idle",
+        "pokemon",
+        "mmorpg"
+      ],
+      "enabled": true,
+      "reviewedAt": "2026-12-03",
+      "sources": [
+        "https://pokelegacyonline.com.br/",
+        "https://www.pokelegacyonline.com.br/termos"
+      ],
+      "referral": {
+        "url": "https://pokelegacyonline.com.br/?ref=231AD2FBC7",
+        "disclosure": {
+          "en": "This referral link may provide rewards to the IdleProject maintainer and helps support the project. The official link without referral is also available.",
+          "pt": "Este link de indicação pode gerar recompensas para o mantenedor do IdleProject e ajuda a apoiar o projeto. O link oficial sem indicação também está disponível.",
+          "es": "Este enlace de referido puede generar recompensas para el responsable de IdleProject y ayuda a apoyar el proyecto. También está disponible el enlace oficial sin referido.",
+          "zh-Hans": "此推荐链接可能为 IdleProject 维护者带来奖励，以支持项目。也可以使用不含推荐参数的官方网址。"
+        }
+      },
+      "image": {
+        "kind": "asset",
+        "path": "catalog/assets/poke-legacy-online.jpg",
+        "sha256": "d8ba4cdb7aca4403b686d310c4269fd4b06e64fd69f99409684ea6c16efd8359"
+      }
+    },
+    {
+      "id": "baiak-idle",
+      "name": "Baiak Idle",
+      "description": {
+        "en": "Tibia-inspired browser idle RPG with hunting, equipment and character progression.",
+        "pt": "RPG idle de navegador inspirado em Tibia, com caçadas, equipamentos e progressão de personagem."
+      },
+      "canonicalUrl": "https://baiakidle.com/",
+      "categories": [
+        "tibia"
+      ],
+      "tags": [
+        "idle",
+        "tibia",
+        "rpg"
+      ],
+      "enabled": true,
+      "reviewedAt": "2026-12-03",
+      "sources": [
+        "https://baiakidle.com/",
+        "https://baiakidle.com/jogar/"
+      ],
+      "referral": {
+        "url": "https://baiakidle.com/?ref=XBEESDYT",
+        "disclosure": {
+          "en": "This referral link may provide rewards to the IdleProject maintainer and helps support the project. The official link without referral is also available.",
+          "pt": "Este link de indicação pode gerar recompensas para o mantenedor do IdleProject e ajuda a apoiar o projeto. O link oficial sem indicação também está disponível.",
+          "es": "Este enlace de referido puede generar recompensas para el responsable de IdleProject y ayuda a apoyar el proyecto. También está disponible el enlace oficial sin referido.",
+          "zh-Hans": "此推荐链接可能为 IdleProject 维护者带来奖励，以支持项目。也可以使用不含推荐参数的官方网址。"
+        }
+      },
+      "image": {
+        "kind": "asset",
+        "path": "catalog/assets/baiak-idle.jpg",
+        "sha256": "f71c23bf776b53f61fae94efaa0dc229aa92628ea01031c44cabe09afaee07b1"
+      }
+    }
+  ]
 }

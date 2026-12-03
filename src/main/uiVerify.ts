@@ -62,6 +62,7 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
     await clickHub('back')
     await until(()=>run('(()=>{const b=[...document.querySelectorAll("#games-hub button")].find(e=>e.textContent.includes("Fixture Alpha"));if(!b)return false;b.click();return true})()'),'details')
     await until(()=>run('document.querySelector("#games-hub").textContent.includes("https://example.com/fixture-alpha?ref=fixture")'),'explicit referral disclosure')
+    assert(await run('(()=>{const links=[...document.querySelectorAll("#games-hub a")];return links.length===2 && links[0].href==="https://example.com/fixture-alpha?ref=fixture" && links[0].target==="_blank" && links[1].href==="https://example.com/fixture-alpha"})()'),'primary referral link and non-referral alternative')
     assert((await state()).tabs.length===0,'catalog browsing created workspace tabs')
     await clickHub('back')
     for (const locale of LOCALES) {

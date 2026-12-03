@@ -1,5 +1,5 @@
 import type { Locale } from '../types'
-import type { GameCatalog } from './types'
+import type { CatalogEntry, GameCatalog } from './types'
 import { searchCatalog } from './search'
 
 type Tab = { id: string; archived: boolean }
@@ -18,8 +18,18 @@ export function catalogSections(catalog: GameCatalog, locale: Locale, query: str
 export function hubCategoryKeys(catalog: GameCatalog): string[] {
   return [...new Set(catalog.entries.filter(entry => entry.enabled).flatMap(entry => entry.categories))].sort()
 }
+export function primaryCatalogUrl(entry: CatalogEntry): string { return entry.referral?.url ?? entry.canonicalUrl }
+export function categoryLabel(locale: Locale, key: string): string {
+  return key === 'pokemon' ? hubText(locale,'categoryPokemon') : key === 'tibia' ? hubText(locale,'categoryTibia') : key.replaceAll('-', ' ')
+}
 const messages = {
   "en": {
+    "visitReferral": "Visit game (referral)",
+    "visit": "Visit game",
+    "visitOfficial": "Open without referral",
+    "referralBadge": "Referral link",
+    "categoryPokemon": "Pokémon",
+    "categoryTibia": "Tibia",
     "partners": "Partners",
     "partner": "Partner",
     "sponsored": "Sponsored",
@@ -59,6 +69,12 @@ const messages = {
     "namePlaceholder": "Game name"
   },
   "pt": {
+    "visitReferral": "Visitar jogo (indicação)",
+    "visit": "Visitar jogo",
+    "visitOfficial": "Abrir sem indicação",
+    "referralBadge": "Link de indicação",
+    "categoryPokemon": "Pokémon",
+    "categoryTibia": "Tibia",
     "partners": "Parceiros",
     "partner": "Parceiro",
     "sponsored": "Patrocinado",
@@ -98,6 +114,12 @@ const messages = {
     "namePlaceholder": "Nome do jogo"
   },
   "es": {
+    "visitReferral": "Visitar juego (referido)",
+    "visit": "Visitar juego",
+    "visitOfficial": "Abrir sin referido",
+    "referralBadge": "Enlace de referido",
+    "categoryPokemon": "Pokémon",
+    "categoryTibia": "Tibia",
     "partners": "Socios",
     "partner": "Socio",
     "sponsored": "Patrocinado",
@@ -137,6 +159,12 @@ const messages = {
     "namePlaceholder": "Nombre del juego"
   },
   "zh-Hans": {
+    "visitReferral": "访问游戏（推荐链接）",
+    "visit": "访问游戏",
+    "visitOfficial": "不使用推荐链接打开",
+    "referralBadge": "推荐链接",
+    "categoryPokemon": "Pokémon",
+    "categoryTibia": "Tibia",
     "partners": "合作伙伴",
     "partner": "合作伙伴",
     "sponsored": "赞助",

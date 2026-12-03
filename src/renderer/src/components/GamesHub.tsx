@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useRef } from 'react'
 import { Button } from '@heroui/react'
 import { Gamepad2, Search, Plus, RefreshCw, ArrowLeft, X, Globe, Star, Library, Handshake } from 'lucide-react'
 import { ArtworkQueue } from '@shared/catalog/artworkQueue'
-import { catalogSections, hubCategoryKeys, hubText } from '@shared/catalog/hubView'
+import { catalogSections, hubCategoryKeys, hubText, primaryCatalogUrl, categoryLabel } from '@shared/catalog/hubView'
 import { localizedText } from '@shared/catalog/search'
 import { matchCatalogTabs } from '@shared/catalog/matching'
 import type { CatalogEntry } from '@shared/catalog/types'
@@ -76,7 +76,7 @@ export function GamesHub() {
   const openDetails = (entry: CatalogEntry) => setSelected(entry.id)
   const closeDetails = () => { setSelected(null); requestAnimationFrame(() => searchRef.current?.focus()) }
   const match = (entry: CatalogEntry) => matchCatalogTabs(entry, snapshot.tabs)
-  const categoryName = (key: string) => key.replaceAll('-', ' ')
+  const categoryName = (key: string) => categoryLabel(locale,key)
   return <div id="games-hub" className="h-full overflow-y-auto bg-canvas" aria-label={h('title')} onKeyDown={event => { if (detail && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeDetails() } }}>
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-7 md:px-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -109,7 +109,11 @@ export function GamesHub() {
             <p className="text-xs text-muted">{h('reviewed')}: {detail.reviewedAt}</p>
             <div className="text-xs"><strong>{h('source')}</strong>{detail.sources.map(source => <p key={source} className="break-all select-text text-muted">{source}</p>)}</div>
             {detail.partner ? <div className="rounded-lg border border-hairline p-3 text-xs"><strong>{h(detail.partner.paid ? 'sponsored' : 'partner')}</strong><p className="mt-1 break-words text-muted">{localizedText(detail.partner.disclosure,locale)}</p></div> : null}
-            {detail.referral ? <div className="rounded-lg bg-canvas-soft p-3 text-xs"><strong>{h('referral')}</strong><p className="break-words">{localizedText(detail.referral.disclosure,locale)}</p><p className="break-all select-text text-muted">{detail.referral.url}</p></div> : null}
+            {detail.referral ? <div className="rounded-lg bg-canvas-soft p-3 text-xs"><strong>{h('referralBadge')}</strong><p className="break-words">{localizedText(detail.referral.disclosure,locale)}</p><p className="break-all select-text text-muted">{detail.referral.url}</p></div> : null}
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <a href={primaryCatalogUrl(detail)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-lg bg-foreground px-3 py-2 text-sm font-medium text-background focus-visible:outline-2 focus-visible:outline-ink"><Globe className="size-4" aria-hidden="true" />{h(detail.referral?'visitReferral':'visit')}</a>
+              {detail.referral ? <a href={detail.canonicalUrl} target="_blank" rel="noopener noreferrer" className="rounded px-2 py-2 text-xs text-muted underline focus-visible:outline-2 focus-visible:outline-ink">{h('visitOfficial')}</a> : null}
+            </div>
             <p className="text-xs text-muted">{h('later')}</p>
           </div>
         </div>
@@ -139,6 +143,7 @@ function GameCard({entry,locale,match,onOpen}:{entry:CatalogEntry;locale:Locale;
     <Artwork key={entry.id+JSON.stringify(entry.image)} entry={entry}/>
     <div className="space-y-1.5 px-1 py-2">
       <p className="truncate text-sm font-semibold">{entry.name}</p>
+      {entry.referral ? <span className="inline-flex rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium text-muted">{hubText(locale,'referralBadge')}</span> : null}
       {entry.partner ? <span className="inline-flex rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium text-muted">{hubText(locale,entry.partner.paid?'sponsored':'partner')}</span> : null}
       <p className="flex items-center gap-1 truncate text-xs text-muted"><Globe className="size-3 shrink-0" />{new URL(entry.canonicalUrl).hostname}</p>
       <p className="line-clamp-2 break-words text-xs text-muted">{localizedText(entry.description,locale)}</p>

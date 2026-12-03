@@ -17,7 +17,7 @@ const fixture = async (run: (root: string) => Promise<void>) => {
   const root = await mkdtemp(join(tmpdir(), 'idle-catalog-test-'))
   try { await run(root) } finally { await rm(root, { recursive: true, force: true }) }
 }
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR5sAAAAASUVORK5CYII=', 'base64')
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNwSGgAAAIEASHL15SiAAAAAElFTkSuQmCC', 'base64')
 const digest = (b: Buffer) => createHash('sha256').update(b).digest('hex')
 
 describe('hybrid catalog engine', () => {

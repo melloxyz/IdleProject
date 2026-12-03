@@ -4,7 +4,7 @@ import { CatalogDisk, hashBytes } from './catalog/disk'
 /** Called only by the isolated verification entrypoint; never part of the public inventory. */
 export async function seedHubFixture(profile: string): Promise<void> {
   const disk = new CatalogDisk(join(profile,'games-catalog-verify'))
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR5sAAAAASUVORK5CYII=', 'base64')
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNwSGgAAAIEASHL15SiAAAAAElFTkSuQmCC', 'base64')
   const sha256 = hashBytes(png)
   const entry = (id:string,name:string,category:string) => ({
     id,name,description:{en:'Synthetic catalog fixture',pt:'Aventura épica'},canonicalUrl:'https://example.com/'+id,
