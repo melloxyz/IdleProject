@@ -1,5 +1,18 @@
 # Exploração de símbolo do IdleProject
 
+## Partições, canais e órbitas
+
+![Partições, Multiplex e Sessões em órbita](particoes.png)
+
+- **Partições** usa um corte diagonal para separar duas contas no mesmo contorno. A silhueta é compacta, mas pode lembrar o sinal de porcentagem.
+- **Multiplex** mostra três canais de sessão com terminais alternados. A repetição comunica simultaneidade, mas pode lembrar controles de ajuste.
+- **Sessões em órbita** reúne dois módulos curvos em torno de um centro compartilhado. É a opção mais distinta, mas a ideia de conta é mais abstrata.
+
+**Recomendação: Sessões em órbita.** O centro e os módulos permanecem distinguíveis a 16 px.
+
+A [prancha HTML](particoes.html) contém as 18 amostras inspecionadas no Chromium a 1×.
+
+
 ## Nova rodada de conceitos
 
 ![Sessões paralelas, Contas por painel e Espaço de sessões](sessoes.png)

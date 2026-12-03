@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title desc">
+  <title id="title">Multiplex</title>
+  <desc id="desc">Três canais independentes, com terminais em posições alternadas.</desc>
+  <path fill="#000" fill-rule="evenodd" d="M5 6H20A4 4 0 1 1 20 10H5Z M12 14H27V18H12A4 4 0 1 1 12 14Z M5 22H20A4 4 0 1 1 20 26H5Z"/>
+</svg>
