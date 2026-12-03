@@ -11,6 +11,7 @@ files:
   - out/renderer/**/*
   - package.json
   - LICENSE
+  - catalog/assets/**/*
 asar: true
 win:
   target:
