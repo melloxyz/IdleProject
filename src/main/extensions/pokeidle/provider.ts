@@ -98,6 +98,86 @@ const READ_OVERVIEW=String.raw`(() => {
   return {...base,inventory,market};
 })()`
 
+const READ_CAPTURE=String.raw`(() => {
+  const base=${READ_COMPANION};
+  if(!base)return null;
+  const visible=n=>n.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+  const one=(root,selector)=>{
+    if(!root)return null;
+    const nodes=root.querySelectorAll(selector);
+    return nodes.length===1&&visible(nodes[0])?nodes[0]:null;
+  };
+  const text=(n,max)=>{
+    const value=n?.textContent;
+    return typeof value==='string'&&value.length<=max?value:null;
+  };
+  // Copy only already-decoded public item images into a tiny local PNG.
+  // No new request, image URL, CSS or arbitrary page screenshot leaves the game.
+  const sprite=root=>{
+    if(!root)return null;
+    try{
+      const img=one(root,'img');
+      if(!img||!img.complete||!img.naturalWidth||!img.naturalHeight||img.naturalWidth>4096||img.naturalHeight>4096)return null;
+      const url=new URL(img.currentSrc,location.href);
+      if(url.origin!==location.origin||!(url.pathname.startsWith('/assets/')||url.pathname.startsWith('/img/'))||url.search||url.hash||!/\.(png|webp|gif|jpe?g)$/i.test(url.pathname))return null;
+      const canvas=document.createElement('canvas');canvas.width=canvas.height=24;
+      const ctx=canvas.getContext('2d');if(!ctx)return null;
+      ctx.imageSmoothingEnabled=false;
+      const ratio=Math.min(24/img.naturalWidth,24/img.naturalHeight),w=img.naturalWidth*ratio,h=img.naturalHeight*ratio;
+      ctx.drawImage(img,(24-w)/2,(24-h)/2,w,h);
+      const data=canvas.toDataURL('image/png');return data.length<=6500?data:null;
+    }catch{return null;}
+  };
+  const grid=one(one(document,'#bolsa-corpo'),'.bolsa-grade:not(.bolsa-lixeira-on)');
+  let inventory=null,market=null;
+  if(grid){
+    const cards=grid.querySelectorAll('.bolsa-card');
+    const rows=[];
+    for(let i=0;i<Math.min(cards.length,100);i++){
+      const card=cards[i];
+      if(!visible(card)||card.classList.contains('bolsa-card-cx')||card.classList.contains('skin-card-bolsa'))continue;
+      const key=card.getAttribute('data-chave');
+      if(typeof key!=='string'||!(/^[bi][0-9]{1,12}$/).test(key))continue;
+      rows.push({name:text(one(card,'.mk-nome'),120),quantity:text(one(card,'.bolsa-qtd > b'),32),sprite:sprite(one(card,'.mk-ico'))});
+    }
+    inventory={rows,empty:cards.length===0&&!!one(grid,'.aviso-modal'),truncated:cards.length>100};
+  }
+  const list=one(one(document,'#cm-hist-corpo'),'.cm-hist-lista.global');
+  if(list){
+    const entries=list.querySelectorAll('.cm-hist-linha');
+    const rows=[];
+    for(let i=0;i<Math.min(entries.length,100);i++){
+      const row=entries[i];
+      if(!visible(row))continue;
+      const item=one(row,'.cm-hist-item'),price=one(row,'.cm-hist-valor .cm-preco:not(.orb) .mk-moeda');
+      if(!item||item.querySelector('.cm-hist-orb')||!price||!one(price,'img[alt="ouro"]'))continue;
+      // Do not read names of buyer/seller, timestamps, titles or identity attributes.
+      let label='';
+      for(const child of item.childNodes){if(child.nodeType===3){label+=child.textContent;if(label.length>120)break;}}
+      rows.push({name:label.length<=120?label:null,gold:text(price,32)});
+    }
+    market={rows,empty:false,truncated:entries.length>100};
+  }
+  if(!market){
+    const panel=one(document,'.cmi-painel');
+    const gold=one(panel,'.cmp-switch[data-moeda="gold"]');
+    const label=text(one(panel,'.cmp-tit > b'),120);
+    if(panel&&gold&&label){
+      const entries=panel.querySelectorAll('.cmv-linha:not(.cmv-cx)');
+      const rows=[],image=sprite(one(panel,'.cmp-ico'));
+      for(let i=0;i<Math.min(entries.length,100);i++){
+        const row=entries[i];
+        if(!visible(row))continue;
+        const price=one(row,'.cmv-preco .cm-preco:not(.orb) .mk-moeda');
+        if(!price||!one(price,'img[alt="ouro"]'))continue;
+        rows.push({name:label,gold:text(price,32),unit:true,sprite:image});
+      }
+      market={rows,empty:false,truncated:entries.length>100};
+    }
+  }
+  return {...base,inventory,market};
+})()`
+
 function projectDashboard(raw:unknown):CompanionHud{
   if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&Object.keys(raw).length===4&&['hud','hunt','inventory','market'].every(k=>Object.hasOwn(raw,k))){
     const field=(key:string)=>Object.getOwnPropertyDescriptor(raw,key)?.value
@@ -137,6 +217,6 @@ function createBroker<T>(authority:AuthorityResolver,live:LiveResolver,resolve:V
 export function createPokeIdleHudBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver){
   return createBroker(authority,live,resolve,READ_HUD,projectHud)
 }
-export function createPokeIdleCompanionBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver,overview:()=>boolean=()=>false){
-  return createBroker(authority,live,resolve,()=>overview()?READ_OVERVIEW:READ_COMPANION,projectDashboard)
+export function createPokeIdleCompanionBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver,overview:()=>1|2|3=()=>1){
+  return createBroker(authority,live,resolve,()=>{const version=overview();return version===3?READ_CAPTURE:version===2?READ_OVERVIEW:READ_COMPANION},projectDashboard)
 }

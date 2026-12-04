@@ -2,19 +2,22 @@ import type { Locale } from '@shared/types'
 import type { CompanionHud } from '@shared/extensions/companion'
 import { inventoryText } from '@shared/extensions/inventoryText'
 import { chromeAriaLocale } from '@shared/i18n'
+import { Package } from 'lucide-react'
 
-export function InventoryMarket({hud,locale,demo}:{hud:CompanionHud|null|undefined;locale:Locale;demo:boolean}){
+export function InventoryMarket({hud,capture,locale,demo}:{hud:CompanionHud|null|undefined;capture:CompanionHud|null;locale:Locale;demo:boolean}){
  const t=(key:Parameters<typeof inventoryText>[1])=>inventoryText(locale,key)
  const fmt=(n:number)=>new Intl.NumberFormat(chromeAriaLocale(locale)).format(n)
- const inventory=demo?{status:'partial' as const,rows:[{name:'Potion',quantity:25},{name:'Poké Ball',quantity:100}]}:hud?.inventory
- const market=demo?{status:'partial' as const,rows:[{name:'Potion × 3',gold:1200},{name:'Poké Ball × 10',gold:850}]}:hud?.market
- const sections=[{key:'inventory',title:t('inventory'),column:t('quantity'),status:inventory?.status??'unavailable',rows:inventory?.rows.map(r=>({name:r.name,value:r.quantity}))??[]},{key:'market',title:t('market'),column:t('gold'),status:market?.status??'unavailable',rows:market?.rows.map(r=>({name:r.name,value:r.gold}))??[]}] as const
+ const invCaptured=!!capture?.inventory&&capture.inventory.status!=='unavailable'&&(!hud?.inventory||hud.inventory.status==='unavailable')
+ const marketCaptured=!!capture?.market&&capture.market.status!=='unavailable'&&(!hud?.market||hud.market.status==='unavailable')
+ const inventory=demo?{status:'partial' as const,rows:[{name:'Potion',quantity:25,sprite:undefined},{name:'Poké Ball',quantity:100,sprite:undefined}]}:invCaptured?capture?.inventory:hud?.inventory
+ const market=demo?{status:'partial' as const,rows:[{name:'Potion × 3',gold:1200,unit:undefined,sprite:undefined},{name:'Poké Ball × 10',gold:850,unit:undefined,sprite:undefined}]}:marketCaptured?capture?.market:hud?.market
+ const sections=[{key:'inventory',title:t('inventory'),column:t('quantity'),captured:invCaptured,status:inventory?.status??'unavailable',rows:inventory?.rows.map(r=>({name:r.name,value:r.quantity,sprite:r.sprite,unit:false}))??[]},{key:'market',title:t('market'),column:t('gold'),captured:marketCaptured,status:market?.status??'unavailable',rows:market?.rows.map(r=>({name:r.name,value:r.gold,sprite:r.sprite,unit:r.unit===true}))??[]}] as const
  return <div className="flex flex-col gap-3" data-testid="inventory-market">
-   {sections.map(s=><section key={s.key} data-testid={s.key+'-slice'} data-status={s.status} className="rounded-lg border border-default-200 p-3">
+   {sections.map(s=><section key={s.key} data-testid={s.key+'-slice'} data-status={s.status} data-captured={s.captured} className="rounded-lg border border-default-200 p-3">
      <h3 className="font-semibold">{s.title}</h3>
-     <p className="mt-1 text-xs text-muted">{demo?t('demo'):t(s.status)}</p>
-     {s.key==='market'?<p className="mt-1 text-xs text-muted">{t('marketHelp')}</p>:null}
-     {s.rows.length?<div className="mt-2 max-h-64 overflow-auto"><table className="w-full text-sm"><thead><tr className="text-left text-xs text-muted"><th className="p-2">{t('item')}</th><th className="p-2 text-right">{s.column}</th></tr></thead><tbody>{s.rows.map((r,i)=><tr key={i} className="border-t border-default-200"><td className="break-words p-2">{r.name}</td><td className="p-2 text-right tabular-nums">{fmt(r.value)}</td></tr>)}</tbody></table></div>:null}
+     <p className="mt-1 text-xs text-muted">{demo?t('demo'):s.captured?t('captured'):t(s.status)}</p>
+     {s.key==='market'?<p className="mt-1 text-xs text-muted">{t('marketHelp')}</p>:<p className="mt-1 text-xs text-muted">{t('inventoryHelp')}</p>}
+     {s.rows.length?<div className="mt-2 max-h-64 overflow-auto"><table className="w-full text-sm"><thead><tr className="text-left text-xs text-muted"><th className="p-2">{t('item')}</th><th className="p-2 text-right">{s.column}</th></tr></thead><tbody>{s.rows.map((r,i)=><tr key={i} className="border-t border-default-200"><td className="p-2"><div className="flex items-center gap-2">{r.sprite?<img className="size-8 shrink-0 object-contain [image-rendering:pixelated]" src={r.sprite} alt="" data-testid="item-sprite"/>:<Package className="size-6 shrink-0 text-muted" aria-hidden="true"/>}<span className="break-words">{r.name}</span></div></td><td className="p-2 text-right tabular-nums">{fmt(r.value)}{r.unit?<small className="block text-muted">{t('unit')}</small>:s.key==='market'?<small className="block text-muted">{t('total')}</small>:null}</td></tr>)}</tbody></table></div>:null}
    </section>)}
  </div>
 }

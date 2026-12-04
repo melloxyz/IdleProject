@@ -7,6 +7,12 @@ function name(raw:unknown):string|null{
  if(typeof raw!=='string'||raw.length>120||/[\p{Cc}\p{Cf}]/u.test(raw))return null
  return raw.trim()||null
 }
+function sprite(raw:unknown):string|undefined{
+ if(typeof raw!=='string'||raw.length>6500||!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(raw))return undefined
+ const encoded=raw.slice(22),bytes=Buffer.from(encoded,'base64')
+ if(bytes.toString('base64')!==encoded||bytes.length<45||bytes.length>4800||bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||bytes.readUInt32BE(8)!==13||bytes.toString('ascii',12,16)!=='IHDR'||bytes.readUInt32BE(16)!==24||bytes.readUInt32BE(20)!==24)return undefined
+ return raw
+}
 function count(raw:unknown):number|null{
  if(typeof raw!=='string'||raw.length>32)return null
  const text=raw.trim()
@@ -25,15 +31,18 @@ function slice<T>(raw:unknown,project:(v:unknown)=>T|null,allowEmpty:boolean):Vi
 }
 export function projectInventory(raw:unknown):VisibleSlice<InventoryRow>{
  return slice(raw,v=>{
-  if(!exact(v,['name','quantity']))return null
+  if(!exact(v,['name','quantity'])&&!exact(v,['name','quantity','sprite']))return null
   const label=name(field(v,'name')),quantity=count(field(v,'quantity'))
-  return label!==null&&quantity!==null?{name:label,quantity}:null
+  const image=sprite(field(v,'sprite'))
+  return label!==null&&quantity!==null?{name:label,quantity,...(image?{sprite:image}:{})}:null
  },true)
 }
 export function projectMarket(raw:unknown):VisibleSlice<MarketRow>{
  return slice(raw,v=>{
-  if(!exact(v,['name','gold']))return null
+  if(!exact(v,['name','gold'])&&!exact(v,['name','gold','unit'])&&!exact(v,['name','gold','unit','sprite']))return null
+  if(Object.hasOwn(v,'unit')&&field(v,'unit')!==true)return null
   const label=name(field(v,'name')),gold=count(field(v,'gold'))
-  return label!==null&&gold!==null?{name:label,gold}:null
+  const image=sprite(field(v,'sprite'))
+  return label!==null&&gold!==null?{name:label,gold,...(field(v,'unit')===true?{unit:true as const}:{}),...(image?{sprite:image}:{})}:null
  },false)
 }

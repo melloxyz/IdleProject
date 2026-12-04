@@ -22,7 +22,7 @@ export class LiveCompanion{
     return a
   },id=>this.generations.resolve(id),id=>this.binding(id),()=>{
     const e=this.entry()
-    return !!e&&e.digest===this.digest&&this.registry?.dashboard(e.manifest.id,e.digest)?.version===2
+    return e&&e.digest===this.digest?this.registry?.dashboard(e.manifest.id,e.digest)?.version??1:1
   })
   private window:BrowserWindow|null=null
   private allowed:()=>boolean=()=>false
@@ -61,6 +61,15 @@ export class LiveCompanion{
     const result=(status:CompanionResult['status'],authorized=false,hud:CompanionResult['hud']=null):CompanionResult=>({status,authorized,hud,live:true,interval:this.interval(id)})
     if(input.kind==='close'){this.consent.close(id);this.generations.invalidate(id);return result('locked')}
     if(!allowed()||win.isDestroyed()||!win.isVisible()||win.isMinimized())return result('unavailable',!!this.authority(id)&&this.consent.current(id)!==null)
+    if(input.kind==='capture'){
+      const e=this.entry()
+      // Explicit shell action before hiding the native view; no background grant.
+      if(this.pending||this.consent.current(id)!==null||!liveViews().get(id)?.visible||!e||this.registry?.dashboard(e.manifest.id,e.digest)?.version!==3)return result('unavailable')
+      const opened=await this.command({kind:'open',accountId:id},win,allowed)
+      const revision=this.consent.current(id)
+      try{return opened.authorized?await this.command({kind:'read',accountId:id},win,allowed):opened}
+      finally{if(revision!==null&&this.consent.current(id)===revision){this.consent.close(id);this.generations.invalidate(id)}}
+    }
     if(input.kind==='open'){
       this.invalidateAll()
       const e=this.entry(),s=this.snapshot(),a=s.accounts[id]
@@ -88,7 +97,7 @@ export class LiveCompanion{
       if(input.kind==='enable'){
         if(authorized())return result('ready',true)
         const locale=this.snapshot().locale
-        const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+(registry.dashboard(entry.manifest.id,entry.digest)?.version===2?'\n'+inventoryText(locale,'consent'):'')+'\n'+liveText(locale,'consent')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN+'\n'+entry.manifest.version+'\n'+entry.digest,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
+        const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+(registry.dashboard(entry.manifest.id,entry.digest)?.version===3?'\n'+inventoryText(locale,'consent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===2?'\n'+inventoryText(locale,'legacyConsent'):'')+'\n'+liveText(locale,'consent')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN+'\n'+entry.manifest.version+'\n'+entry.digest,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
         if(response.response!==1||!current())return result('locked')
         await registry.enable(POKEIDLE_EXTENSION,id,POKEIDLE_ORIGIN,['panel.render','game.state.read'],entry.digest)
         this.denied.delete(id)

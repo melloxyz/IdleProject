@@ -7,7 +7,7 @@ All notable project changes are recorded here. Versioning follows semantic versi
 ## [0.4.14] - 2026-12-04
 
 ### Added
-- Add Companion overview v2 with bounded read-only visible inventory quantities and gold community history rows.
+- Add Companion overview v3 with bounded read-only visible inventory quantities, loaded item sprites, gold offers and community history, and explicit pre-panel capture.
 
 ## [0.4.13] - 2026-12-04
 

@@ -42,7 +42,7 @@ export class CompanionPreview {
   async command(input:unknown,win:BrowserWindow,allowed:()=>boolean):Promise<CompanionResult>{
     if(!validateCompanionCommand(input))throw new Error('Invalid companion command')
     const id=input.accountId
-    if(input.kind==='interval')return result('unavailable')
+    if(input.kind==='interval'||input.kind==='capture')return result('unavailable')
     if(!allowed()||!this.eligible(id))return result('unavailable')
     const entry=this.registry.list().find(e=>e.manifest.id===POKEIDLE_EXTENSION&&e.compatible&&e.manifest.permissions.includes('game.state.read'))
     if(!entry)return result('unavailable')
