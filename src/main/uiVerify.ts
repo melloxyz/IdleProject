@@ -546,6 +546,31 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       assert(await secondContents.executeJavaScript('document.querySelector("#modal").hidden&&!document.querySelector(".cm-folha")&&document.body.dataset.economicClicks==="0"'),'grouped species read restores modal without trade')
       console.log('Verified grouped species canvas capture, delayed frames, distinct sprites, blank fallback and modal restoration')
 
+      // V7 observes native settings, never clicks or writes them.
+      const automationDashboard=Buffer.from(JSON.stringify({version:7,provider:'pokeidle.automation.v7',sections:['inventory','market','automation'],metrics:['trainer','pokemon','profit','kills','captures'],intervals:[1000,5000],defaultInterval:5000}))
+      const automationManifest={...marketManifest,version:'0.2.5',files:[{path:'dashboard.json',size:automationDashboard.length,sha256:createHash('sha256').update(automationDashboard).digest('hex')}]}
+      await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(automationManifest)).toString('base64')},{path:'dashboard.json',base64:automationDashboard.toString('base64')}]}))
+      assert(await run('window.idleproject.extensionCommand({kind:"pick"}).then(s=>s.status==="ok")'),'native automation package update')
+      await secondContents.executeJavaScript(`(() => {
+        const ids=['auto-ball-captura','auto-ball-sem-parar','auto-revive','auto-potion','auto-voltar-hunt'];
+        const p=document.createElement('div');p.id='p-auto';
+        for(const id of ids){const box=document.createElement('input');box.type='checkbox';box.id=id;box.checked=id==='auto-revive';box.addEventListener('change',()=>{document.body.dataset.automationWrites='1'});p.append(box);}
+        document.body.append(p);document.body.dataset.automationWrites='0';
+      })()`)
+      await openCompanion('Companion B')
+      await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'v7 renewed read consent')
+      await run('document.querySelector("[data-companion-section=automation]").click()')
+      assert(await run('document.querySelector("[data-native-setting=autoRevive]")?.dataset.state==="unknown"'),'no automation state before consent')
+      await pcClick('enable')
+      await until(()=>run('document.querySelector("[data-native-setting=autoRevive]")?.dataset.state==="true"&&document.querySelector("[data-native-setting=autoPotion]")?.dataset.state==="false"'),'v7 observes native states')
+      await secondContents.executeJavaScript('document.querySelector("#auto-potion").checked=true')
+      await until(()=>run('document.querySelector("[data-native-setting=autoPotion]")?.dataset.state==="true"'),'v7 refresh observes external fixture change')
+      await secondContents.executeJavaScript('document.querySelector("#p-auto").hidden=true')
+      await until(()=>run('document.querySelector("[data-native-setting=autoRevive]")?.dataset.state==="unknown"'),'v7 hidden settings unavailable')
+      assert(await secondContents.executeJavaScript('document.body.dataset.automationWrites==="0"'),'v7 never writes native settings')
+      await pcClick('return')
+      assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'v7 closed lease')
+      console.log('Verified native automation v7: renewed read consent, visible state, external change refresh, hidden state unavailable, no writes')
       const installed=await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries.find(e=>e.manifest.id==="idleproject.pokeidle"))') as {digest:string}
       assert(await run('window.idleproject.extensionCommand('+JSON.stringify({kind:'remove',id:'idleproject.pokeidle',digest:installed.digest})+').then(s=>s.entries.length===0)'),'dynamic package uninstall')
       await until(()=>run('!document.querySelector("button[aria-label=\\"PokeIdle Companion\\"]")'),'uninstall hides Companion')

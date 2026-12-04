@@ -1,7 +1,7 @@
 {
-  "version": 6,
-  "provider": "pokeidle.catalog.v6",
-  "sections": ["inventory", "market"],
+  "version": 7,
+  "provider": "pokeidle.automation.v7",
+  "sections": ["inventory", "market", "automation"],
   "metrics": [
     "trainer",
     "pokemon",

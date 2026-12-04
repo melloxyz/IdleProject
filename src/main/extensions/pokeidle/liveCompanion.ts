@@ -12,6 +12,7 @@ import { AutomaticInventoryCache,INVENTORY_SCAN_INTERVAL } from './automaticInve
 import { enrichCatalog } from './catalogEnrichment'
 import { AutomaticMarketCache,MARKET_SCAN_INTERVAL } from './automaticMarket'
 import { inventoryText } from '../../../shared/extensions/inventoryText'
+import {nativeAutomationText} from '../../../shared/extensions/nativeAutomation'
 import type { CompanionConsentStore } from './consentStore'
 import type { ExtensionRegistry } from '../registry'
 
@@ -26,8 +27,9 @@ export class LiveCompanion{
   },id=>this.generations.resolve(id),id=>this.binding(id),()=>{
     const e=this.entry()
     const version=e&&e.digest===this.digest?this.registry?.dashboard(e.manifest.id,e.digest)?.version??1:1
-    return version>=4?(this.scanRequested?4:version>=5&&this.marketRequested?version:1):version
-  })
+    if(version===1||version===2||version===3)return version
+    return this.scanRequested?4:version>=5&&this.marketRequested?(version>=6?6:5):1
+  },()=>{const e=this.entry();return !!e&&e.digest===this.digest&&this.registry?.dashboard(e.manifest.id,e.digest)?.version===7})
   private window:BrowserWindow|null=null
   private allowed:()=>boolean=()=>false
   private digest:string|null=null
@@ -107,7 +109,8 @@ export class LiveCompanion{
       if(input.kind==='enable'){
         if(authorized())return result('ready',true)
         const locale=this.snapshot().locale
-        const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+(registry.dashboard(entry.manifest.id,entry.digest)?.version===6?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent')+'\n'+inventoryText(locale,'catalogConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===5?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===4?'\n'+inventoryText(locale,'automaticConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===3?'\n'+inventoryText(locale,'consent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===2?'\n'+inventoryText(locale,'legacyConsent'):'')+'\n'+liveText(locale,'consent')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN+'\n'+entry.manifest.version+'\n'+entry.digest,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
+        const dashboardVersion=registry.dashboard(entry.manifest.id,entry.digest)?.version??1
+        const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+(dashboardVersion>=6?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent')+'\n'+inventoryText(locale,'catalogConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===5?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===4?'\n'+inventoryText(locale,'automaticConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===3?'\n'+inventoryText(locale,'consent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===2?'\n'+inventoryText(locale,'legacyConsent'):'')+(dashboardVersion===7?'\n'+nativeAutomationText(locale,'consent'):'')+'\n'+liveText(locale,'consent')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN+'\n'+entry.manifest.version+'\n'+entry.digest,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
         if(response.response!==1||!current())return result('locked')
         await registry.enable(POKEIDLE_EXTENSION,id,POKEIDLE_ORIGIN,['panel.render','game.state.read'],entry.digest)
         this.denied.delete(id)
@@ -137,7 +140,7 @@ export class LiveCompanion{
         if(hud.hunt.status==='stale'||hud.hunt.status==='unavailable'){this.inventoryCache.clear();this.marketCache.clear();return result(hud.status,true,hud)}
         if(this.scanRequested)this.inventoryCache.accept(cacheBinding,hud.inventory??{status:'unavailable',rows:[]},performance.now())
         const sample=this.inventoryCache.get(cacheBinding,performance.now())
-        if(this.marketRequested)this.marketCache.accept(cacheBinding,hud.market??{status:'unavailable',rows:[]},performance.now(),version===6?hud.catalog:undefined)
+        if(this.marketRequested)this.marketCache.accept(cacheBinding,hud.market??{status:'unavailable',rows:[]},performance.now(),version>=6?hud.catalog:undefined)
         const market=version>=5?this.marketCache.get(cacheBinding,performance.now()):null
         return result(hud.status,true,Object.freeze({...hud,...(sample?{inventory:sample.inventory,inventoryAgeSeconds:sample.ageSeconds}:{}),...(market?{market:market.market,marketAgeSeconds:market.ageSeconds,...(market.catalog?{catalog:enrichCatalog(market.catalog,sample?.inventory)}:{})}:{})}))
       }finally{this.broker.close(lease)}

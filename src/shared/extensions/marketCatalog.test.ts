@@ -23,4 +23,11 @@ describe('RMT catalog projection',()=>{
   expect(parseDynamicDashboard(JSON.stringify(v))).toEqual(v)
   expect(parseDynamicDashboard(JSON.stringify({...v,version:5}))).toBeNull()
  })
+ it('requires an explicit version 7 native automation read scope',()=>{
+  const v={version:7,provider:'pokeidle.automation.v7',sections:['inventory','market','automation'],metrics:['trainer'],intervals:[1000,5000],defaultInterval:5000}
+  expect(parseDynamicDashboard(JSON.stringify(v))).toEqual(v)
+  expect(parseDynamicDashboard(JSON.stringify({...v,version:6}))).toBeNull()
+  expect(parseDynamicDashboard(JSON.stringify({...v,sections:['inventory','market']}))).toBeNull()
+  expect(parseDynamicDashboard(JSON.stringify({...v,write:true}))).toBeNull()
+ })
 })

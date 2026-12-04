@@ -1,10 +1,11 @@
 import { useEffect,useRef,useState } from 'react'
 import { Button } from '@heroui/react'
-import { Gamepad2,RefreshCw,LayoutDashboard,Crosshair,Backpack,Store,ChevronRight } from 'lucide-react'
+import { Gamepad2,RefreshCw,LayoutDashboard,Crosshair,Backpack,Store,ChevronRight,SlidersHorizontal } from 'lucide-react'
 import { companionText,type CompanionCommand,type CompanionResult,type CompanionHud } from '@shared/extensions/companion'
 import { chromeAriaLocale } from '@shared/i18n'
 import { useAppStore } from '../store'
 import { HuntDashboard } from './HuntDashboard'
+import {NativeAutomationPanel} from './NativeAutomationPanel'
 import { InventoryMarket } from './InventoryMarket'
 import { demoHud } from './companionDemo'
 import { HUNT_SAMPLE_TTL_MS,huntSampleFresh } from '@shared/extensions/hunt'
@@ -87,7 +88,7 @@ export function CompanionPanel({extension,accountId,onClose,capture}:{extension:
   const fmt=(value:number|null|undefined)=>value==null?'—':new Intl.NumberFormat(chromeAriaLocale(locale)).format(value)
   const pct=hud?.xp?Math.min(100,hud.xp.current/hud.xp.required*100):0
   const sections=companionSections(extension.dashboard?.version??1)
-  const icons={dashboard:LayoutDashboard,hunt:Crosshair,inventory:Backpack,market:Store}
+  const icons={dashboard:LayoutDashboard,hunt:Crosshair,inventory:Backpack,market:Store,automation:SlidersHorizontal}
   const layout=(key:Parameters<typeof companionLayoutText>[1])=>companionLayoutText(locale,key)
   const overview=section==='dashboard',huntVisible=overview||section==='hunt'
   const itemTypes=showingDemo?2:hud?.inventory?.status==='partial'||hud?.inventory?.status==='empty'?hud.inventory.rows.length:null
@@ -117,7 +118,8 @@ export function CompanionPanel({extension,accountId,onClose,capture}:{extension:
         <button type="button" onClick={()=>setSection('inventory')} className="flex items-center gap-3 rounded-lg border border-default-200 p-2.5 text-left hover:bg-default-100"><Backpack className="size-5 shrink-0 text-muted"/><div className="min-w-0 flex-1"><p className="text-xs font-medium">{layout('inventory')}</p><p className="text-lg font-semibold tabular-nums">{fmt(itemTypes)}</p><p className="text-xs text-muted">{layout('items')}</p></div><ChevronRight className="size-4 shrink-0 text-muted"/></button>
         <button type="button" onClick={()=>setSection('market')} className="flex items-center gap-3 rounded-lg border border-default-200 p-2.5 text-left hover:bg-default-100"><Store className="size-5 shrink-0 text-muted"/><div className="min-w-0 flex-1"><p className="text-xs font-medium">{layout('market')}</p><p className="text-xs text-muted">{extension.dashboard?.version===4?layout('marketPending'):layout('details')}</p></div><ChevronRight className="size-4 shrink-0 text-muted"/></button>
       </div>:null}
-      {extension.dashboard&&extension.dashboard.version>=2?<div className={section==='inventory'||section==='market'?'h-full min-h-0':'hidden'}><InventoryMarket section={section==='market'?'market':'inventory'} automatic={extension.dashboard.version>=4} automaticMarket={extension.dashboard.version>=5} catalogEnabled={extension.dashboard.version===6} hud={hud} capture={result?.authorized&&captured&&huntSampleFresh(captured.at,performance.now())?captured.hud:null} locale={locale} demo={showingDemo}/></div>:null}
+      {extension.dashboard&&extension.dashboard.version>=2?<div className={section==='inventory'||section==='market'?'h-full min-h-0':'hidden'}><InventoryMarket section={section==='market'?'market':'inventory'} automatic={extension.dashboard.version>=4} automaticMarket={extension.dashboard.version>=5} catalogEnabled={extension.dashboard.version>=6} hud={hud} capture={result?.authorized&&captured&&huntSampleFresh(captured.at,performance.now())?captured.hud:null} locale={locale} demo={showingDemo}/></div>:null}
+      {extension.dashboard?.version===7&&section==='automation'?<NativeAutomationPanel state={showingDemo?null:hud?.automation??null} locale={locale}/>:null}
     </div>
     <footer className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-default-200 px-3 py-2">
       <p role="status" className="min-w-0 flex-1 text-xs text-muted">{busy&&!hud?t('loading'):showingDemo?huntText(locale,'demoNotice'):expired?huntText(locale,'expired'):!result?t('unavailable'):result.status==='ready'&&!hud?t('waiting'):t(result.status)}</p>

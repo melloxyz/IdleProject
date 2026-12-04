@@ -1,8 +1,7 @@
 // PC4.4 source gate. Fixed read-only native DOM observation; not an IPC or
 // game-write provider. A checked box is not proof of a server acknowledgement.
-export const NATIVE_AUTOMATION_KEYS=['captureUntilCaught','continuousCapture','autoRevive','autoPotion','returnToHunt'] as const
-export type NativeAutomationKey=typeof NATIVE_AUTOMATION_KEYS[number]
-export type NativeAutomation=Readonly<Record<NativeAutomationKey,boolean>>
+import {NATIVE_AUTOMATION_KEYS,type NativeAutomationKey,type NativeAutomation} from '../../../shared/extensions/nativeAutomation'
+export type {NativeAutomation,NativeAutomationKey} from '../../../shared/extensions/nativeAutomation'
 export type NativeAutomationPatch=Readonly<Partial<NativeAutomation>>
 export const READ_NATIVE_AUTOMATION=String.raw`(()=>{
  if(location.origin!=='https://pokeidle.io'||location.pathname!=='/app'||window.top!==window)return null;

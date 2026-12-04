@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "idleproject.pokeidle",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "engine": ">=0.4.14 <1.0.0",
   "name": {
     "en": "PokeIdle Companion",
