@@ -1,9 +1,9 @@
 import { hubText } from '@shared/catalog/hubView'
 import { updateLabel } from './UpdateSettings'
-import { formatBytes, formatCpu, formatUptime, t, type MessageKey } from '@shared/i18n'
-import { hasGpuMetrics } from '@shared/metricsAggregate'
-import { RUNNING_START_WARN_AFTER } from '@shared/metricsDisplay'
-import type { LayoutMode } from '@shared/types'
+import { useShallow } from 'zustand/react/shallow'
+import { t, type MessageKey } from '@shared/i18n'
+import { RUNNING_START_WARN_AFTER, selectAggregateMetricLabels } from '@shared/metricsDisplay'
+import type { LayoutMode, Locale } from '@shared/types'
 import { activeAccount, shouldBlockSleep, visibleTabs } from '@shared/workspace'
 import { useAppStore } from '../store'
 
@@ -15,10 +15,21 @@ const layoutLabel: Record<LayoutMode, MessageKey> = {
   free: 'layoutFree'
 }
 
+function AggregateMetricLabels({ locale }: { locale: Locale }) {
+  const [cpu, ram, gpu, uptime] = useAppStore(useShallow(state => selectAggregateMetricLabels(state.metrics)))
+  return (
+    <>
+      <span data-aggregate-metric="cpu">{t(locale, 'cpu')} {cpu}</span>
+      <span data-aggregate-metric="ram">{t(locale, 'ram')} {ram}</span>
+      {gpu !== null ? <span data-aggregate-metric="gpu">{t(locale, 'gpu')} {gpu}</span> : null}
+      <span data-aggregate-metric="uptime">{t(locale, 'uptime')} {uptime}</span>
+    </>
+  )
+}
+
 export function StatusBar() {
   const snapshot = useAppStore((state) => state.snapshot)
   const hubOpen = useAppStore(state => state.hubOpen)
-  const metrics = useAppStore((state) => state.metrics)
   const version = useAppStore((state) => state.version)
   const updateStatus = useAppStore((state) => state.updateStatus)
   const issue = useAppStore(state => state.runtimeIssue)
@@ -33,7 +44,6 @@ export function StatusBar() {
   const running = Object.values(snapshot.accounts).filter((item) => item.status === 'running').length
   const warnRunningStart = running > RUNNING_START_WARN_AFTER
   const sleepBlocked = shouldBlockSleep(snapshot)
-  const aggregate = metrics?.aggregate
 
   return (
     <footer className="flex h-8 items-center gap-3 border-t border-hairline bg-canvas px-4 font-mono text-xs tabular-nums text-muted">
@@ -47,20 +57,7 @@ export function StatusBar() {
       </span>
       {sleepBlocked ? <span role="status">{t(locale, 'sleepBlocked')}</span> : null}
       {warnRunningStart ? <span className="text-signal">{t(locale, 'runningStartWarning')}</span> : null}
-      <span>
-        {t(locale, 'cpu')} {formatCpu(aggregate?.cpu ?? 0)}
-      </span>
-      <span>
-        {t(locale, 'ram')} {formatBytes(aggregate?.memoryBytes ?? 0)}
-      </span>
-      {aggregate && hasGpuMetrics(aggregate) ? (
-        <span>
-          {t(locale, 'gpu')} {formatCpu(aggregate.gpuCpu)} {formatBytes(aggregate.gpuMemoryBytes)}
-        </span>
-      ) : null}
-      <span>
-        {t(locale, 'uptime')} {formatUptime(aggregate?.uptimeMs ?? 0)}
-      </span>
+      <AggregateMetricLabels locale={locale} />
       {!['idle', 'disabled', 'current'].includes(updateStatus.phase) ? (
         <button className="max-w-44 truncate text-signal" title={t(locale, updateLabel(updateStatus))} onClick={() => useAppStore.getState().setDialog({ id: 'settings', tab: 'updates' })}>
           {updateStatus.phase === 'downloading' ? updateStatus.percent + '%' : t(locale, updateLabel(updateStatus))}

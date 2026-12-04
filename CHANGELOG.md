@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.18] - 2026-12-04
+
+### Changed
+- Isolate account and aggregate resource metric subscriptions from the sidebar and status bar controls; update metric labels only when their formatted values change.
+
 ## [0.4.17] - 2026-12-04
 
 ### Security
