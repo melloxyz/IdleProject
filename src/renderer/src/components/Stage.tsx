@@ -19,10 +19,11 @@ import { dispatch, useAppStore } from '../store'
 import { GamesHub } from './GamesHub'
 import { companionEligible,companionText,nativeCompanionPanels } from '@shared/extensions/companion'
 import { CompanionPanel } from './CompanionPanel'
+import type { CenterEntry } from '@shared/extensions/center'
 
 const emptyRect: Rect = { x: 0, y: 0, width: 0, height: 0 }
 
-export function Stage({companionId,onCompanion,onCompanionClose}:{companionId:string|null;onCompanion:(id:string)=>void;onCompanionClose:()=>void}) {
+export function Stage({extension,companionId,onCompanion,onCompanionClose}:{extension:CenterEntry|null;companionId:string|null;onCompanion:(id:string)=>void;onCompanionClose:()=>void}) {
   const snapshot = useAppStore((state) => state.snapshot)
   const hubOpen = useAppStore(state => state.hubOpen)
   const hydrated = useAppStore(state => state.hydrated)
@@ -160,7 +161,7 @@ export function Stage({companionId,onCompanion,onCompanionClose}:{companionId:st
                   {account.name} · {account.url.replace(/^https?:\/\//, '')}
                 </button>
                 <div className="flex items-center gap-0.5">
-                  {companionEligible(account.homeUrl)&&!account.poppedOut?<Mini label={companionText(locale,'title')} onPress={()=>onCompanion(account.id)}><Puzzle className="size-3.5"/></Mini>:null}
+                  {extension?.dashboard&&companionEligible(account.homeUrl)&&!account.poppedOut?<Mini label={companionText(locale,'title')} onPress={()=>onCompanion(account.id)}><Puzzle className="size-3.5"/></Mini>:null}
                   <Mini
                     label={account.muted ? t(locale, 'unmute') : t(locale, 'mute')}
                     onPress={() => void dispatch({ type: 'account/setMuted', id: account.id, muted: !account.muted })}
@@ -207,7 +208,7 @@ export function Stage({companionId,onCompanion,onCompanionClose}:{companionId:st
           )
         })
       )}
-      {companionId&&companionGeometry?<div key={companionId} className="absolute z-20 overflow-hidden" style={{left:companionGeometry.contents.x-stage.x,top:companionGeometry.contents.y-stage.y,width:companionGeometry.contents.width,height:companionGeometry.contents.height,transition:'none'}}><CompanionPanel accountId={companionId} onClose={onCompanionClose}/></div>:null}
+      {extension?.dashboard&&companionId&&companionGeometry?<div key={companionId+extension.digest} className="absolute z-20 overflow-hidden" style={{left:companionGeometry.contents.x-stage.x,top:companionGeometry.contents.y-stage.y,width:companionGeometry.contents.width,height:companionGeometry.contents.height,transition:'none'}}><CompanionPanel extension={extension} accountId={companionId} onClose={onCompanionClose}/></div>:null}
     </section>
   )
 }

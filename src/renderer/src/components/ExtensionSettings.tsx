@@ -66,7 +66,7 @@ export function ExtensionSettings(){
               {accounts.map(item=><option key={item.id} value={item.id}>{snapshot.accounts[item.id].name} · {item.enabled?t('enabled'):t('disabled')}</option>)}
             </select></label>
             <Button size="sm" variant="secondary" isDisabled={busy||(!a.enabled&&(!e.compatible||!e.hasPanel))} onPress={()=>void run({kind:a.enabled?'disable':'enable',id:m.id,digest:e.digest,accountId:a.id})}>{a.enabled?t('disable'):t('enable')}</Button>
-            {a.enabled&&a.live&&e.panel?<div className="rounded-lg border border-default-200 p-3"><p className="text-xs text-muted">{t('panel')}</p><h5 className="break-words font-semibold">{e.panel.title}</h5><p className="break-words text-sm">{e.panel.text}</p></div>:<p className="text-xs text-muted">{t('noPanel')}</p>}
+            {e.dashboard?<p className="text-xs text-muted">{m.name[locale]??m.name.en} · {e.dashboard.intervals.map(ms=>ms/1000+'s').join(' / ')}</p>:a.enabled&&a.live&&e.panel?<div className="rounded-lg border border-default-200 p-3"><p className="text-xs text-muted">{t('panel')}</p><h5 className="break-words font-semibold">{e.panel.title}</h5><p className="break-words text-sm">{e.panel.text}</p></div>:<p className="text-xs text-muted">{t('noPanel')}</p>}
           </>:<p className="text-sm text-muted">{t('noAccount')}</p>}
         </section>
       })}

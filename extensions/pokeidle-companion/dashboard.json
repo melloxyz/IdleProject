@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "provider": "pokeidle.hunt.v1",
+  "metrics": [
+    "trainer",
+    "pokemon",
+    "profit",
+    "kills",
+    "captures"
+  ],
+  "intervals": [
+    1000,
+    5000
+  ],
+  "defaultInterval": 5000
+}

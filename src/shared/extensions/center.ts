@@ -1,7 +1,8 @@
 import { parseExtensionJson, type ExtensionManifest } from './manifest'
+import type { DynamicDashboard } from './dynamicDashboard'
 export type ExtensionCommand = {kind:'list'|'pick'} | {kind:'remove';id:string;digest:string} | {kind:'enable'|'disable';id:string;digest:string;accountId:string}
 export type StaticPanel = Readonly<{title:string;text:string}>
-export type CenterEntry = {manifest:ExtensionManifest;digest:string;compatible:boolean;hasPanel:boolean;panel:StaticPanel|null;accounts:{id:string;enabled:boolean;live:boolean}[]}
+export type CenterEntry = {manifest:ExtensionManifest;digest:string;compatible:boolean;hasPanel:boolean;panel:StaticPanel|null;dashboard?:DynamicDashboard|null;accounts:{id:string;enabled:boolean;live:boolean}[]}
 export type CenterResult = {status:'ok'|'cancelled'|'unavailable'|'failed';entries:CenterEntry[]}
 const idPattern = /^[a-z][a-z0-9-]{0,31}\.[a-z][a-z0-9-]{0,31}$/
 const digestPattern = /^[a-f0-9]{64}$/

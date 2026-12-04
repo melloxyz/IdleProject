@@ -1,5 +1,7 @@
 # PC3 follow-up: opt-in live read-only monitoring
 
+Historical design at host 0.4.12; superseded for 0.4.13+ by [COMPANION-SDK.md](COMPANION-SDK.md).
+
 The compiled-in Companion has a main-owned consent controller. No third-party package can grant the built-in capability. The native confirmation defaults to Cancel. Explicit read-only permission is saved locally per UUID account and versioned scope digest, in a bounded checksummed atomic consent file, excluded from workspace exports/imports. No game data or credentials are persisted by this store. The scope digest is a capability identifier, not a software signature. The file is not a defense against a hostile local OS. Invalid/corrupt contents fail closed. A disk error disables grants in the current process; independent files and power loss remain pre-beta recovery considerations.
 
 Persistent intent is separate from runtime authorization. Opening the panel creates a fresh binding to the active account, exact PokeIdle origin/path, WebContents identity and generation. Returning to the game or closing/switching panels ends the runtime lease, not the saved preference. Reopening, restarting or same-origin navigation may restore reading only after revalidating the current binding. Manual revocation, account removal, home URL change, clear-session and workspace import clear the stored intent. A changed capability scope does not reuse previous intent. The original native game view remains intact.

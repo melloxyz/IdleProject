@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-12-04
+
+### Added
+- Add SDK-validated dynamic dashboard packages, independently versioned PokeIdle Companion installation, and per-account 1-second or 5-second read-only refresh.
+
 ## [0.4.12] - 2026-12-04
 
 ### Added

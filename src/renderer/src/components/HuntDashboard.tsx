@@ -1,10 +1,11 @@
 import type { Locale } from '@shared/types'
+import type { HuntMetricKey } from '@shared/extensions/dynamicDashboard'
 import type { HuntSnapshot } from '@shared/extensions/hunt'
 import { huntText } from '@shared/extensions/huntText'
 import { chromeAriaLocale } from '@shared/i18n'
 import { Clock3,Coins,Crosshair,Target,TrendingUp,Zap } from 'lucide-react'
 
-export function HuntDashboard({hunt,locale,demo=false,expired=false}:{hunt:HuntSnapshot|null;locale:Locale;demo?:boolean;expired?:boolean}){
+export function HuntDashboard({hunt,locale,metrics,demo=false,expired=false}:{hunt:HuntSnapshot|null;locale:Locale;metrics:readonly HuntMetricKey[];demo?:boolean;expired?:boolean}){
   const t=(key:Parameters<typeof huntText>[1])=>huntText(locale,key)
   const fmt=(v:number|null|undefined)=>v==null?'—':new Intl.NumberFormat(chromeAriaLocale(locale),{maximumFractionDigits:1}).format(v)
   const elapsed=hunt?.elapsedSeconds
@@ -22,7 +23,7 @@ export function HuntDashboard({hunt,locale,demo=false,expired=false}:{hunt:HuntS
         <p data-hunt-value="elapsed" className="mt-2 text-xl font-semibold tabular-nums">{clock}</p>
         <p className="mt-1 text-xs text-muted">{t('snapshot')}</p>
       </div>
-      {cards.map(({key,icon:Icon})=>{
+      {metrics.map(key=>cards.find(c=>c.key===key)!).map(({key,icon:Icon})=>{
         const metric=hunt?.[key]
         return <div key={key} className="rounded-lg border border-default-200 bg-canvas-soft p-3">
           <div className="flex items-center gap-2 text-muted"><Icon className="size-4"/><span className="text-xs">{t(key)}</span></div>

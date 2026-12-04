@@ -1,0 +1,18 @@
+import { parseExtensionJson,type ExtensionManifest } from './manifest'
+export const DASHBOARD_PROVIDER='pokeidle.hunt.v1'
+export const DASHBOARD_ID='idleproject.pokeidle'
+export const HUNT_METRICS=['trainer','pokemon','profit','kills','captures'] as const
+export type HuntMetricKey=typeof HUNT_METRICS[number]
+export type RefreshMs=1000|5000
+export type DynamicDashboard=Readonly<{version:1;provider:typeof DASHBOARD_PROVIDER;metrics:readonly HuntMetricKey[];intervals:readonly [1000,5000];defaultInterval:5000}>
+export function refreshMs(value:unknown):RefreshMs|null{return value===1000||value===5000?value:null}
+export function parseDynamicDashboard(text:string):DynamicDashboard|null{
+ try{
+  const v=parseExtensionJson(text,16384) as Record<string,unknown>
+  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length!==5||v.version!==1||v.provider!==DASHBOARD_PROVIDER||v.defaultInterval!==5000||!Array.isArray(v.intervals)||v.intervals.length!==2||v.intervals[0]!==1000||v.intervals[1]!==5000||!Array.isArray(v.metrics)||!v.metrics.length||v.metrics.length>HUNT_METRICS.length||!v.metrics.every(k=>HUNT_METRICS.includes(k))||new Set(v.metrics).size!==v.metrics.length)return null
+  return Object.freeze({version:1,provider:DASHBOARD_PROVIDER,metrics:Object.freeze([...v.metrics]),intervals:Object.freeze([1000,5000] as const),defaultInterval:5000})
+ }catch{return null}
+}
+export function dashboardManifestCompatible(m:ExtensionManifest):boolean{
+ return m.id===DASHBOARD_ID&&m.scope.kind==='game'&&m.scope.origins.length===1&&m.scope.origins[0]==='https://pokeidle.io'&&m.permissions.length===2&&m.permissions.includes('panel.render')&&m.permissions.includes('game.state.read')&&m.files.length===1&&m.files[0].path==='dashboard.json'
+}

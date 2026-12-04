@@ -32,8 +32,9 @@ import { companionEligible,validateCompanionCommand } from '../shared/extensions
 import { EconomyDefaults } from './extensions/pokeidle/economyDefaults'
 import type { WebContents } from 'electron'
 import { ExtensionCenter } from './extensions/center'
+import { validateExtensionCommand } from '../shared/extensions/center'
 import { REGISTRY_FILE } from './extensions/registry'
-import { CONSENT_FILE } from './extensions/pokeidle/consentStore'
+import { CONSENT_FILE,REFRESH_FILE } from './extensions/pokeidle/consentStore'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
 import { guardCatalogRestart, verifyCatalogRestart, type CatalogRestartPhase } from './catalogRestartVerify'
 import { verifyCoreSecurity } from './securityVerify'
@@ -451,7 +452,7 @@ async function protectWorkspaceFiles(file: string): Promise<void> {
   const compare = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value
   if (compare(profile) !== compare(parent)) return
   const name = basename(file).toLowerCase()
-  if ([STORE_FILE, BACKUP_FILE, REGISTRY_FILE, CONSENT_FILE, 'workspace.enc', 'workspace.json'].includes(name) ||
+  if ([STORE_FILE, BACKUP_FILE, REGISTRY_FILE, CONSENT_FILE, REFRESH_FILE, 'workspace.enc', 'workspace.json'].includes(name) ||
       name.startsWith('workspace.pre-import-') || name.startsWith('workspace.corrupt-')) {
     throw new Error('Reserved internal workspace path')
   }
@@ -522,10 +523,12 @@ function registerIpc(): void {
     if(!window||window.isDestroyed()||!controller)return {status:'preview',authorized:false,hud:null}
     return controller.command(command,window,()=>mainWindow===window&&extensionCenter?.companionController(verifying)===controller&&!importing&&!quitPending&&!updatePreparing)
   },1)
-  trustedHandle('idleproject:extensionCommand', command => {
+  trustedHandle('idleproject:extensionCommand', async command => {
     const window = mainWindow
     if (!extensionCenter || !window || window.isDestroyed()) return {status:'unavailable',entries:[]}
-    return extensionCenter.command(command, window, () => mainWindow === window && !importing && !quitPending && !updatePreparing)
+    const result=await extensionCenter.command(command, window, () => mainWindow === window && !importing && !quitPending && !updatePreparing)
+    if(validateExtensionCommand(command)&&command.kind!=='list'&&!window.isDestroyed()&&!window.webContents.isCrashed())window.webContents.send('idleproject:extensionChanged')
+    return result
   },1)
   trustedHandle('idleproject:getState', () => snapshot)
   trustedHandle('idleproject:openDiagnostics', () => openDiagnostics())
