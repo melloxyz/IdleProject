@@ -1,0 +1,367 @@
+{
+  "schemaVersion": 1,
+  "units": {
+    "cpu": "Electron summed process CPU percent",
+    "workingSetMiB": "summed resident working set in MiB, may double-count shared pages",
+    "gpuProcessCpu": "GPU process CPU percent, not hardware GPU utilization",
+    "gpuProcessWorkingSetMiB": "GPU process working set, not VRAM"
+  },
+  "experiments": [
+    {
+      "id": "h4-desktop-pair",
+      "date": "2026-12-02",
+      "source": "maintainer-recorded synthetic measurements; exact checked-out hashes not independently recorded",
+      "optimizationCommit": "0124f3eca3908ee4ad3f71eb1158ad01855ee9f6",
+      "hardware": {
+        "cpu": "AMD Ryzen 7 5800X",
+        "cores": 8,
+        "logicalProcessors": 16,
+        "ramApproxGiB": 16,
+        "os": "Windows",
+        "gpu": null,
+        "osBuild": null
+      },
+      "scenario": "Sequential 1/2/4/8 synthetic loopback sessions, hidden shell, 100ms page timers, repeated stage/activation",
+      "before": [
+        {
+          "count": 1,
+          "cpu": 0.48969173863218557,
+          "workingSetMiB": 898.5859375,
+          "gpuProcessCpu": 0.07700308683398202,
+          "gpuProcessWorkingSetMiB": 113.76171875,
+          "minTicks": 42,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 166,
+            "bounds": 8,
+            "attach": 166,
+            "mute": 40,
+            "zoom": 40
+          }
+        },
+        {
+          "count": 2,
+          "cpu": 0.4936635772788482,
+          "workingSetMiB": 1180.41796875,
+          "gpuProcessCpu": 0.07247181645004258,
+          "gpuProcessWorkingSetMiB": 113.828125,
+          "minTicks": 42,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 332,
+            "bounds": 20,
+            "attach": 332,
+            "mute": 80,
+            "zoom": 80
+          }
+        },
+        {
+          "count": 4,
+          "cpu": 0.7601031485514698,
+          "workingSetMiB": 1712.09375,
+          "gpuProcessCpu": 0.08274617371463427,
+          "gpuProcessWorkingSetMiB": 113.9296875,
+          "minTicks": 42,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 664,
+            "bounds": 40,
+            "attach": 664,
+            "mute": 160,
+            "zoom": 160
+          }
+        },
+        {
+          "count": 8,
+          "cpu": 1.2112785457824307,
+          "workingSetMiB": 2793.703125,
+          "gpuProcessCpu": 0.1071915055106934,
+          "gpuProcessWorkingSetMiB": 115.265625,
+          "minTicks": 45,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 1328,
+            "bounds": 80,
+            "attach": 1328,
+            "mute": 320,
+            "zoom": 320
+          }
+        }
+      ],
+      "after": [
+        {
+          "count": 1,
+          "cpu": 0.20929428960825977,
+          "workingSetMiB": 869.1015625,
+          "gpuProcessCpu": 0.0921552994648225,
+          "gpuProcessWorkingSetMiB": 110.70703125,
+          "minTicks": 41,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 0,
+            "bounds": 1,
+            "attach": 0,
+            "mute": 0,
+            "zoom": 0
+          }
+        },
+        {
+          "count": 2,
+          "cpu": 0.24928612931996755,
+          "workingSetMiB": 1130.59375,
+          "gpuProcessCpu": 0.1051031672029069,
+          "gpuProcessWorkingSetMiB": 110.8671875,
+          "minTicks": 40,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 0,
+            "bounds": 2,
+            "attach": 0,
+            "mute": 0,
+            "zoom": 0
+          }
+        },
+        {
+          "count": 4,
+          "cpu": 0.23116750794683114,
+          "workingSetMiB": 1657.2578125,
+          "gpuProcessCpu": 0.10018919465201857,
+          "gpuProcessWorkingSetMiB": 111.62890625,
+          "minTicks": 40,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 0,
+            "bounds": 4,
+            "attach": 0,
+            "mute": 0,
+            "zoom": 0
+          }
+        },
+        {
+          "count": 8,
+          "cpu": 0.21622132819667406,
+          "workingSetMiB": 2730.703125,
+          "gpuProcessCpu": 0.07556200081017962,
+          "gpuProcessWorkingSetMiB": 112.78515625,
+          "minTicks": 40,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 0,
+            "bounds": 8,
+            "attach": 0,
+            "mute": 0,
+            "zoom": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "pc7-short-a",
+      "date": "2026-12-04",
+      "source": "https://github.com/melloxyz/IdleProject/actions/runs/47413363884",
+      "prHead": "77475e04498133000f255d5f7248c35e8b69cbdf",
+      "hardware": {
+        "runner": "windows-2025",
+        "os": "Windows Server 2025",
+        "cpu": null,
+        "logicalProcessors": null,
+        "ramMiB": null,
+        "details": "Original job summary"
+      },
+      "scenario": "Sequential 1/2/4/8 synthetic loopback sessions",
+      "rows": [
+        {
+          "count": 1,
+          "cpu": 0.5100618148756562,
+          "workingSetMiB": 429.91796875,
+          "gpuProcessCpu": 0.14458250901377317,
+          "gpuProcessWorkingSetMiB": 63.86328125,
+          "minTicks": 40,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 0,
+            "bounds": 1,
+            "attach": 0,
+            "mute": 0,
+            "zoom": 0
+          }
+        },
+        {
+          "count": 2,
+          "cpu": 0.5708686049772133,
+          "workingSetMiB": 522.30078125,
+          "gpuProcessCpu": 0.1059344078722445,
+          "gpuProcessWorkingSetMiB": 64.0234375,
+          "minTicks": 40,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 0,
+            "bounds": 2,
+            "attach": 0,
+            "mute": 0,
+            "zoom": 0
+          }
+        },
+        {
+          "count": 4,
+          "cpu": 0.5907270562262318,
+          "workingSetMiB": 704.6171875,
+          "gpuProcessCpu": 0.1386479570354798,
+          "gpuProcessWorkingSetMiB": 64.296875,
+          "minTicks": 40,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 0,
+            "bounds": 4,
+            "attach": 0,
+            "mute": 0,
+            "zoom": 0
+          }
+        },
+        {
+          "count": 8,
+          "cpu": 0.5727957565541932,
+          "workingSetMiB": 1069.44921875,
+          "gpuProcessCpu": 0.06718441875583164,
+          "gpuProcessWorkingSetMiB": 64.6484375,
+          "minTicks": 40,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 0,
+            "bounds": 8,
+            "attach": 0,
+            "mute": 0,
+            "zoom": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "pc7-short-b",
+      "date": "2026-12-04",
+      "source": "https://github.com/melloxyz/IdleProject/actions/runs/47423171861",
+      "prHead": "d5c3b05282ca55499b05b9e60a093d081f98d29b",
+      "hardware": {
+        "runner": "windows-2025",
+        "os": "Windows Server 2025",
+        "cpu": null,
+        "logicalProcessors": null,
+        "ramMiB": null,
+        "details": "Original job summary"
+      },
+      "scenario": "Sequential 1/2/4/8 synthetic loopback sessions",
+      "rows": [
+        {
+          "count": 1,
+          "cpu": 0.37058196160545487,
+          "workingSetMiB": 429.67578125,
+          "gpuProcessCpu": 0.1069427384689017,
+          "gpuProcessWorkingSetMiB": 63.80078125,
+          "minTicks": 41,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 0,
+            "bounds": 1,
+            "attach": 0,
+            "mute": 0,
+            "zoom": 0
+          }
+        },
+        {
+          "count": 2,
+          "cpu": 0.5676123724824416,
+          "workingSetMiB": 521.828125,
+          "gpuProcessCpu": 0.10107572384622185,
+          "gpuProcessWorkingSetMiB": 63.81640625,
+          "minTicks": 40,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 0,
+            "bounds": 2,
+            "attach": 0,
+            "mute": 0,
+            "zoom": 0
+          }
+        },
+        {
+          "count": 4,
+          "cpu": 0.31237063784245583,
+          "workingSetMiB": 703.3671875,
+          "gpuProcessCpu": 0.01389632059058868,
+          "gpuProcessWorkingSetMiB": 64.08203125,
+          "minTicks": 40,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 0,
+            "bounds": 4,
+            "attach": 0,
+            "mute": 0,
+            "zoom": 0
+          }
+        },
+        {
+          "count": 8,
+          "cpu": 0.5228597852433995,
+          "workingSetMiB": 1077.8046875,
+          "gpuProcessCpu": 0.02415284215783226,
+          "gpuProcessWorkingSetMiB": 64.55078125,
+          "minTicks": 40,
+          "hiddenTicks": 12,
+          "nativeCalls": {
+            "visible": 0,
+            "bounds": 8,
+            "attach": 0,
+            "mute": 0,
+            "zoom": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "pc7-sustained",
+      "date": "2026-12-04",
+      "source": "https://github.com/melloxyz/IdleProject/actions/runs/47427173822",
+      "prHead": "8de56a1903879f59c109cd58aeeb3d06a4b86046",
+      "hardware": {
+        "runner": "windows-2025",
+        "os": "Windows Server 2025",
+        "image": "windows-2025-vs2026",
+        "imageVersion": "20261129.326.1",
+        "cpu": null,
+        "ramMiB": null,
+        "details": "Original job summary"
+      },
+      "scenario": "Four synthetic loopback sessions, visible then hidden, 120 one-second samples each; test instrumentation",
+      "phases": [
+        {
+          "name": "visible",
+          "elapsedMs": 120521.2779,
+          "minTicks": 1205,
+          "sampleCount": 120,
+          "metricsMessagesSent": 120,
+          "cpuMedian": 1.6587575756888966,
+          "workingSetFirstMiB": 725.548828125,
+          "workingSetLastMiB": 524.564453125,
+          "workingSetDeltaMiB": -200.984375,
+          "workingSetPeakMiB": 729.3125,
+          "ipcP95Ms": 3.8158999999941443,
+          "timerDelayP95Ms": 3.686999999999898
+        },
+        {
+          "name": "hidden",
+          "elapsedMs": 120242.77299999999,
+          "minTicks": 1202,
+          "sampleCount": 120,
+          "metricsMessagesSent": 0,
+          "cpuMedian": 1.4121103014170664,
+          "workingSetFirstMiB": 511.337890625,
+          "workingSetLastMiB": 274.943359375,
+          "workingSetDeltaMiB": -236.39453125,
+          "workingSetPeakMiB": 516.38671875,
+          "ipcP95Ms": 0.7174999999988358,
+          "timerDelayP95Ms": 2.0100000000093132
+        }
+      ]
+    }
+  ]
+}
