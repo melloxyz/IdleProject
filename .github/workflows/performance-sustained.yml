@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/performance-sustained.yml'
       - 'scripts/*performance-sustained*'
+      - 'scripts/record-performance-environment.ps1'
       - 'src/main/index.ts'
       - 'src/main/views.ts'
       - 'src/main/metrics.ts'
@@ -46,11 +47,18 @@ jobs:
         run: pnpm exec electron-vite build --config scripts/performance-sustained.config.mjs
       - name: Record runner context
         shell: pwsh
-        run: |
-          $os = Get-CimInstance Win32_OperatingSystem
-          $cpu = Get-CimInstance Win32_Processor
-          "Synthetic runner: $($cpu.Name); $($cpu.NumberOfLogicalProcessors) logical CPUs; $([math]::Round($os.TotalVisibleMemorySize/1024)) MiB total RAM." | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+        run: ./scripts/record-performance-environment.ps1 -Scenario sustained
       - name: Measure visible and hidden four-session workload
         run: node scripts/verify-performance-sustained.mjs performance-sustained.json
       - name: Validate and summarize sustained measurements
         run: node scripts/performance-sustained-gate.mjs performance-sustained.json
+
+      - name: Upload reproducible benchmark evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: performance-sustained-evidence
+          path: |
+            performance-environment.json
+            performance-sustained.json
+          if-no-files-found: error
+          retention-days: 90

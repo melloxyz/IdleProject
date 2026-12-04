@@ -19,6 +19,10 @@ O IdleProject reúne jogos e contas em um só lugar para quem joga vários títu
 - Distribua as sessões lado a lado ou em grade. Silencie, ajuste o zoom, recarregue ou abra cada sessão em uma janela separada.
 - Acompanhe o uso de CPU e memória, configure atalhos e importe ou exporte seu espaço de trabalho.
 
+## Benchmarks de desempenho
+
+Consulte as medições de CPU, memória e continuidade das sessões, com hardware documentado, comandos reproduzíveis e evidências no [relatório de desempenho](docs/performance.pt-BR.md). Os resultados são sintéticos e não garantem o consumo em jogos reais.
+
 ## Download e plataformas suportadas
 
 Escolha o pacote para seu sistema em **Assets**, na [release pública mais recente](https://github.com/melloxyz/IdleProject/releases/latest).
