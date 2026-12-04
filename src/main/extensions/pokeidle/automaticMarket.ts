@@ -1,4 +1,4 @@
-import type { MarketSnapshot } from '../../../shared/extensions/inventoryMarket'
+import type { MarketSnapshot,CatalogSnapshot } from '../../../shared/extensions/inventoryMarket'
 export const MARKET_SCAN_INTERVAL=60000
 const TTL=120000
 type Binding=Readonly<{accountId:string;generation:number;digest:string;revision:number}>
@@ -6,7 +6,7 @@ function same(a:Binding|null,b:Binding):boolean{return !!a&&a.accountId===b.acco
 export class AutomaticMarketCache{
  private binding:Binding|null=null
  private next=0
- private sample:{market:MarketSnapshot;at:number}|null=null
+ private sample:{market:MarketSnapshot;catalog?:CatalogSnapshot;at:number}|null=null
  clear(){this.binding=null;this.next=0;this.sample=null}
  begin(binding:Binding,now:number){
   if(!Number.isFinite(now)||now<0)return false
@@ -15,26 +15,26 @@ export class AutomaticMarketCache{
   this.next=now+MARKET_SCAN_INTERVAL
   return true
  }
- accept(binding:Binding,market:MarketSnapshot,now:number){
+ accept(binding:Binding,market:MarketSnapshot,now:number,catalog?:CatalogSnapshot){
   if(!same(this.binding,binding))return
-  this.sample=market.status==='unavailable'||!Number.isFinite(now)?null:{market,at:now}
+  this.sample=(market.status==='unavailable'&&(!catalog||catalog.status==='unavailable'))||!Number.isFinite(now)?null:{market,at:now,...(catalog?{catalog}:{})}
  }
  get(binding:Binding,now:number){
   const s=this.sample
   if(!same(this.binding,binding)||!s||!Number.isFinite(now)||now<s.at||now-s.at>=TTL)return null
-  return {market:s.market,ageSeconds:Math.floor((now-s.at)/1000)}
+  return {market:s.market,...(s.catalog?{catalog:s.catalog}:{}),ageSeconds:Math.floor((now-s.at)/1000)}
  }
 }
 // Fixed official read-only UI flow; never touches listing, payment or trade controls.
 // A freshly created history sheet is required. Never read preexisting history.
-export const AUTOMATIC_MARKET_SOURCE=String.raw`async(readHistory)=>{
+export const AUTOMATIC_MARKET_SOURCE=String.raw`async(readHistory,readCatalog)=>{
  const unique=(root,selector)=>{const nodes=root.querySelectorAll(selector);return nodes.length===1?nodes[0]:null;};
  const visible=n=>!!n&&n.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
  const button=(root,selector)=>{const n=unique(root,selector);return n instanceof HTMLButtonElement&&visible(n)&&!n.matches(':disabled,[aria-disabled="true"]')?n:null;};
  const modal=unique(document,'#modal');
  const opener=button(document,'.menu-topo button[data-modal="community"]');
  if(location.origin!=='https://pokeidle.io'||location.pathname!=='/app'||window.top!==window||!document.documentElement.classList.contains('modo-economia')||!modal||!modal.classList.contains('hidden')||visible(modal)||!opener||document.querySelector('.cm-folha'))return null;
- let box=null,sheet=null,host=null,interrupted=false,result=null;
+ let box=null,sheet=null,host=null,interrupted=false,result=null,catalog=null;
  const interrupt=event=>{if(event.isTrusted)interrupted=true;};
  document.addEventListener('pointerdown',interrupt,true);document.addEventListener('keydown',interrupt,true);
  const ownsModal=()=>!!box&&box.isConnected&&unique(modal,'.modal-caixa[data-modal="community"]')===box&&visible(modal);
@@ -43,6 +43,9 @@ export const AUTOMATIC_MARKET_SOURCE=String.raw`async(readHistory)=>{
   opener.click();
   box=unique(modal,'.modal-caixa[data-modal="community"]');
   if(!ownsModal())return null;
+  const catalogHost=readCatalog?unique(box,'#cm-lista'):null;
+  const originalRows=catalogHost?new Set(catalogHost.querySelectorAll('.cmi-linha,.cm-card-especie')):null;
+  const catalogReady=()=>!!catalogHost&&!!originalRows&&catalogHost.isConnected&&unique(box,'#cm-lista')===catalogHost&&[...catalogHost.querySelectorAll('.cmi-linha,.cm-card-especie')].some(row=>!originalRows.has(row));
   const history=button(box,'#cm-historico-global');
   if(!history)return null;
   history.click();
@@ -50,19 +53,21 @@ export const AUTOMATIC_MARKET_SOURCE=String.raw`async(readHistory)=>{
   host=sheet&&unique(sheet,'#cm-hist-corpo.cm-hist-global');
   if(!ownsSheet())return null;
   const ready=()=>!interrupted&&ownsSheet()&&!!unique(host,'.cm-hist-lista.global');
-  if(!ready())await new Promise(resolve=>{
-   let timer;const observer=new MutationObserver(()=>{if(ready()||interrupted||!ownsSheet())finish();});
+  const done=()=>ready()&&(!readCatalog||catalogReady());
+  if(!done())await new Promise(resolve=>{
+   let timer;const observer=new MutationObserver(()=>{if(done()||interrupted||!ownsSheet())finish();});
    function finish(){observer.disconnect();clearTimeout(timer);resolve();}
-   observer.observe(sheet,{childList:true,subtree:true});
+   observer.observe(box,{childList:true,subtree:true});
    timer=setTimeout(finish,900);
-   if(ready())finish();
+   if(done())finish();
   });
-  if(!ready())return null;
-  result=readHistory()?.market??null;
+  if(interrupted||!ownsSheet())return null;
+  if(ready())result=readHistory()?.market??null;
+  if(catalogReady())catalog=readCatalog(catalogHost);
  }finally{
   document.removeEventListener('pointerdown',interrupt,true);document.removeEventListener('keydown',interrupt,true);
   if(!interrupted&&ownsSheet())button(sheet,'.cm-fechar')?.click();
   if(!interrupted&&ownsModal()&&!document.querySelector('.cm-folha'))button(modal,'#modal-fechar')?.click();
  }
- return !interrupted&&modal.classList.contains('hidden')&&!visible(modal)&&!document.querySelector('.cm-folha')?result:null;
+ return !interrupted&&modal.classList.contains('hidden')&&!visible(modal)&&!document.querySelector('.cm-folha')?(readCatalog?{market:result,catalog}:result):null;
 }`

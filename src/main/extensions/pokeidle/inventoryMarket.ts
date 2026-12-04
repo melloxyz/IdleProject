@@ -1,4 +1,4 @@
-import {MAX_VISIBLE_ROWS,type VisibleSlice,type InventoryRow,type MarketRow} from '../../../shared/extensions/inventoryMarket'
+import {MAX_VISIBLE_ROWS,type VisibleSlice,type InventoryRow,type MarketRow,type CatalogRow} from '../../../shared/extensions/inventoryMarket'
 function exact(value:unknown,keys:readonly string[]):value is Record<string,unknown>{
  return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k))
 }
@@ -36,6 +36,13 @@ export function projectInventory(raw:unknown):VisibleSlice<InventoryRow>{
   const image=sprite(field(v,'sprite'))
   return label!==null&&quantity!==null?{name:label,quantity,...(image?{sprite:image}:{})}:null
  },true)
+}
+export function projectCatalog(raw:unknown):VisibleSlice<CatalogRow>{
+ return slice(raw,v=>{
+  if(!exact(v,['name','gold','kind']))return null
+  const label=name(field(v,'name')),gold=count(field(v,'gold')),kind=field(v,'kind')
+  return label!==null&&gold!==null&&gold>0&&(kind==='item'||kind==='species')?{name:label,gold,kind}:null
+ },false)
 }
 export function projectMarket(raw:unknown):VisibleSlice<MarketRow>{
  return slice(raw,v=>{

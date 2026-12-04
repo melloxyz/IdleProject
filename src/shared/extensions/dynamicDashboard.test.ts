@@ -13,7 +13,7 @@ describe('SDK dynamic dashboard',()=>{
  it('builds the separately versioned Companion using the actual SDK',async()=>{
   const pkg=await buildLocalExtension(join(process.cwd(),'extensions','pokeidle-companion'),'0.4.14')
   expect(pkg.manifest.id).toBe('idleproject.pokeidle')
-  expect(pkg.manifest.version).toBe('0.2.3')
+  expect(pkg.manifest.version).toBe('0.2.4')
   expect(pkg.manifest.files.map(f=>f.path)).toEqual(['dashboard.json'])
   expect(pkg.manifest.permissions).toEqual(expect.arrayContaining(['panel.render','game.state.read']))
  })

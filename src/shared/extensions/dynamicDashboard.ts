@@ -4,12 +4,13 @@ export const OVERVIEW_PROVIDER='pokeidle.overview.v2'
 export const CAPTURE_PROVIDER='pokeidle.capture.v3'
 export const AUTONOMOUS_PROVIDER='pokeidle.autonomous.v4'
 export const MARKET_PROVIDER='pokeidle.market.v5'
+export const CATALOG_PROVIDER='pokeidle.catalog.v6'
 export const DASHBOARD_ID='idleproject.pokeidle'
 export const HUNT_METRICS=['trainer','pokemon','profit','kills','captures'] as const
 export type HuntMetricKey=typeof HUNT_METRICS[number]
 export type RefreshMs=1000|5000
 type Base=Readonly<{metrics:readonly HuntMetricKey[];intervals:readonly [1000,5000];defaultInterval:5000}>
-export type DynamicDashboard=Base&(Readonly<{version:1;provider:typeof DASHBOARD_PROVIDER}>|Readonly<{version:2;provider:typeof OVERVIEW_PROVIDER;sections:readonly ['inventory','market']}>|Readonly<{version:3;provider:typeof CAPTURE_PROVIDER;sections:readonly ['inventory','market']}>|Readonly<{version:4;provider:typeof AUTONOMOUS_PROVIDER;sections:readonly ['inventory','market']}>|Readonly<{version:5;provider:typeof MARKET_PROVIDER;sections:readonly ['inventory','market']}>)
+export type DynamicDashboard=Base&(Readonly<{version:1;provider:typeof DASHBOARD_PROVIDER}>|Readonly<{version:2;provider:typeof OVERVIEW_PROVIDER;sections:readonly ['inventory','market']}>|Readonly<{version:3;provider:typeof CAPTURE_PROVIDER;sections:readonly ['inventory','market']}>|Readonly<{version:4;provider:typeof AUTONOMOUS_PROVIDER;sections:readonly ['inventory','market']}>|Readonly<{version:5;provider:typeof MARKET_PROVIDER;sections:readonly ['inventory','market']}>|Readonly<{version:6;provider:typeof CATALOG_PROVIDER;sections:readonly ['inventory','market']}>)
 export function refreshMs(value:unknown):RefreshMs|null{return value===1000||value===5000?value:null}
 export function parseDynamicDashboard(text:string):DynamicDashboard|null{
  try{
@@ -21,6 +22,7 @@ export function parseDynamicDashboard(text:string):DynamicDashboard|null{
   if(v.version===3&&v.provider===CAPTURE_PROVIDER&&Object.keys(v).length===6&&Array.isArray(v.sections)&&v.sections.length===2&&v.sections[0]==='inventory'&&v.sections[1]==='market')return Object.freeze({...base,version:3,provider:CAPTURE_PROVIDER,sections:Object.freeze(['inventory','market'] as const)})
   if(v.version===4&&v.provider===AUTONOMOUS_PROVIDER&&Object.keys(v).length===6&&Array.isArray(v.sections)&&v.sections.length===2&&v.sections[0]==='inventory'&&v.sections[1]==='market')return Object.freeze({...base,version:4,provider:AUTONOMOUS_PROVIDER,sections:Object.freeze(['inventory','market'] as const)})
   if(v.version===5&&v.provider===MARKET_PROVIDER&&Object.keys(v).length===6&&Array.isArray(v.sections)&&v.sections.length===2&&v.sections[0]==='inventory'&&v.sections[1]==='market')return Object.freeze({...base,version:5,provider:MARKET_PROVIDER,sections:Object.freeze(['inventory','market'] as const)})
+  if(v.version===6&&v.provider===CATALOG_PROVIDER&&Object.keys(v).length===6&&Array.isArray(v.sections)&&v.sections.length===2&&v.sections[0]==='inventory'&&v.sections[1]==='market')return Object.freeze({...base,version:6,provider:CATALOG_PROVIDER,sections:Object.freeze(['inventory','market'] as const)})
   return null
  }catch{return null}
 }

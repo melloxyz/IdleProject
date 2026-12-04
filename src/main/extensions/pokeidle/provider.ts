@@ -4,7 +4,7 @@ import { POKEIDLE_ORIGIN, POKEIDLE_EXTENSION, HudReadGate, projectHud } from './
 import { projectCompanionSnapshot } from './hunt'
 import { AUTOMATIC_MARKET_SOURCE } from './automaticMarket'
 import { AUTOMATIC_INVENTORY_SOURCE } from './automaticInventory'
-import { projectInventory,projectMarket } from './inventoryMarket'
+import { projectInventory,projectMarket,projectCatalog } from './inventoryMarket'
 import type { CompanionHud } from '../../../shared/extensions/companion'
 
 type Binding=Readonly<{contents:WebContents; generation:number}>
@@ -218,11 +218,39 @@ const READ_MARKET=String.raw`(async() => {
  return {...base,inventory:null,market};
 })()`
 
+const READ_CATALOG=String.raw`(root)=>{
+ const one=(root,s)=>{const a=root.querySelectorAll(s);return a.length===1&&a[0].checkVisibility({checkOpacity:true,checkVisibilityCSS:true})?a[0]:null;};
+ const box=root.closest('.modal-caixa[data-modal="community"]');
+ if(!box||box.querySelector('#cm-meus.on,#cm-favoritos.on,#cm-favoritos-atalho.on'))return null;
+ const itemMode=root.classList.contains('cm-lista-itens');
+ const table=itemMode?one(root,'.cmi-tabela'):root;
+ if(!table)return null;
+ const entries=table.querySelectorAll(itemMode?'.cmi-linha:not(.sem)':'.cm-card-especie:not(.cm-fechado)');
+ const rows=[];
+ for(let i=0;i<Math.min(entries.length,100);i++){
+  const row=entries[i];
+  if(!row.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))continue;
+  const label=one(row,itemMode?'.cmi-nome > b':'.cm-nome-txt');
+  const prices=row.querySelectorAll(itemMode?'.cmi-precos .cmi-de:not(.nada) .cm-preco:not(.orb) .mk-moeda':'.cm-rodape .cm-fav-item-preco:not(.nada) .cm-preco:not(.orb) .mk-moeda');
+  if(!label||prices.length!==1||!one(prices[0],'img[alt="ouro"]'))continue;
+  const price=prices[0],exact=price.closest('.cm-preco')?.getAttribute('title')??price.textContent;
+  if(typeof exact!=='string'||exact.length>32||typeof label.textContent!=='string'||label.textContent.length>120)continue;
+  rows.push({name:label.textContent,gold:exact,kind:itemMode?'item':'species'});
+ }
+ return {rows,empty:false,truncated:entries.length>100};
+}`
+const READ_MARKET_CATALOG=String.raw`(async()=>{
+ const base=${READ_COMPANION};
+ if(!base||base.hunt?.state!=='cacando'&&base.hunt?.state!=='parado'&&base.hunt?.state!=='fora')return base;
+ const result=await (${AUTOMATIC_MARKET_SOURCE})(()=>(${READ_CAPTURE}),${READ_CATALOG});
+ return {...base,inventory:null,market:result?.market??null,catalog:result?.catalog??null};
+})()`
+
 function projectDashboard(raw:unknown):CompanionHud{
-  if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&Object.keys(raw).length===4&&['hud','hunt','inventory','market'].every(k=>Object.hasOwn(raw,k))){
+  if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&(Object.keys(raw).length===4||Object.keys(raw).length===5&&Object.hasOwn(raw,'catalog'))&&['hud','hunt','inventory','market'].every(k=>Object.hasOwn(raw,k))){
     const field=(key:string)=>Object.getOwnPropertyDescriptor(raw,key)?.value
     const hud=projectCompanionSnapshot({hud:field('hud'),hunt:field('hunt')})
-    return Object.freeze({...hud,inventory:projectInventory(hud.hunt.status==='stale'?null:field('inventory')),market:projectMarket(hud.hunt.status==='stale'?null:field('market'))})
+    return Object.freeze({...hud,inventory:projectInventory(hud.hunt.status==='stale'?null:field('inventory')),market:projectMarket(hud.hunt.status==='stale'?null:field('market')),...(Object.hasOwn(raw,'catalog')?{catalog:projectCatalog(hud.hunt.status==='stale'?null:field('catalog'))}:{})})
   }
   return projectCompanionSnapshot(raw)
 }
@@ -257,6 +285,6 @@ function createBroker<T>(authority:AuthorityResolver,live:LiveResolver,resolve:V
 export function createPokeIdleHudBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver){
   return createBroker(authority,live,resolve,READ_HUD,projectHud)
 }
-export function createPokeIdleCompanionBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver,overview:()=>1|2|3|4|5=()=>1){
-  return createBroker(authority,live,resolve,()=>{const version=overview();return version===5?READ_MARKET:version===4?READ_AUTOMATIC:version===3?READ_CAPTURE:version===2?READ_OVERVIEW:READ_COMPANION},projectDashboard)
+export function createPokeIdleCompanionBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver,overview:()=>1|2|3|4|5|6=()=>1){
+  return createBroker(authority,live,resolve,()=>{const version=overview();return version===6?READ_MARKET_CATALOG:version===5?READ_MARKET:version===4?READ_AUTOMATIC:version===3?READ_CAPTURE:version===2?READ_OVERVIEW:READ_COMPANION},projectDashboard)
 }

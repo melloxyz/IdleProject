@@ -25,7 +25,7 @@ export class LiveCompanion{
   },id=>this.generations.resolve(id),id=>this.binding(id),()=>{
     const e=this.entry()
     const version=e&&e.digest===this.digest?this.registry?.dashboard(e.manifest.id,e.digest)?.version??1:1
-    return version>=4?(this.scanRequested?4:version===5&&this.marketRequested?5:1):version
+    return version>=4?(this.scanRequested?4:version>=5&&this.marketRequested?version:1):version
   })
   private window:BrowserWindow|null=null
   private allowed:()=>boolean=()=>false
@@ -106,7 +106,7 @@ export class LiveCompanion{
       if(input.kind==='enable'){
         if(authorized())return result('ready',true)
         const locale=this.snapshot().locale
-        const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+(registry.dashboard(entry.manifest.id,entry.digest)?.version===5?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===4?'\n'+inventoryText(locale,'automaticConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===3?'\n'+inventoryText(locale,'consent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===2?'\n'+inventoryText(locale,'legacyConsent'):'')+'\n'+liveText(locale,'consent')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN+'\n'+entry.manifest.version+'\n'+entry.digest,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
+        const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+(registry.dashboard(entry.manifest.id,entry.digest)?.version===6?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent')+'\n'+inventoryText(locale,'catalogConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===5?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===4?'\n'+inventoryText(locale,'automaticConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===3?'\n'+inventoryText(locale,'consent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===2?'\n'+inventoryText(locale,'legacyConsent'):'')+'\n'+liveText(locale,'consent')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN+'\n'+entry.manifest.version+'\n'+entry.digest,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
         if(response.response!==1||!current())return result('locked')
         await registry.enable(POKEIDLE_EXTENSION,id,POKEIDLE_ORIGIN,['panel.render','game.state.read'],entry.digest)
         this.denied.delete(id)
@@ -126,7 +126,7 @@ export class LiveCompanion{
       this.scanRequested=automatic&&liveViews().get(id)?.visible===false&&(lastScan===undefined||now-lastScan>=INVENTORY_SCAN_INTERVAL)&&this.inventoryCache.begin(cacheBinding,now)
       if(this.scanRequested)this.scanAttempts.set(b.contents,now)
       const lastMarket=this.marketAttempts.get(b.contents)
-      this.marketRequested=version===5&&!this.scanRequested&&liveViews().get(id)?.visible===false&&(lastMarket===undefined||now-lastMarket>=MARKET_SCAN_INTERVAL)&&this.marketCache.begin(cacheBinding,now)
+      this.marketRequested=version>=5&&!this.scanRequested&&liveViews().get(id)?.visible===false&&(lastMarket===undefined||now-lastMarket>=MARKET_SCAN_INTERVAL)&&this.marketCache.begin(cacheBinding,now)
       if(this.marketRequested)this.marketAttempts.set(b.contents,now)
       const lease=this.broker.open(POKEIDLE_EXTENSION,id,entry.digest)
       try{
@@ -136,9 +136,9 @@ export class LiveCompanion{
         if(hud.hunt.status==='stale'||hud.hunt.status==='unavailable'){this.inventoryCache.clear();this.marketCache.clear();return result(hud.status,true,hud)}
         if(this.scanRequested)this.inventoryCache.accept(cacheBinding,hud.inventory??{status:'unavailable',rows:[]},performance.now())
         const sample=this.inventoryCache.get(cacheBinding,performance.now())
-        if(this.marketRequested)this.marketCache.accept(cacheBinding,hud.market??{status:'unavailable',rows:[]},performance.now())
-        const market=version===5?this.marketCache.get(cacheBinding,performance.now()):null
-        return result(hud.status,true,Object.freeze({...hud,...(sample?{inventory:sample.inventory,inventoryAgeSeconds:sample.ageSeconds}:{}),...(market?{market:market.market,marketAgeSeconds:market.ageSeconds}:{})}))
+        if(this.marketRequested)this.marketCache.accept(cacheBinding,hud.market??{status:'unavailable',rows:[]},performance.now(),version===6?hud.catalog:undefined)
+        const market=version>=5?this.marketCache.get(cacheBinding,performance.now()):null
+        return result(hud.status,true,Object.freeze({...hud,...(sample?{inventory:sample.inventory,inventoryAgeSeconds:sample.ageSeconds}:{}),...(market?{market:market.market,marketAgeSeconds:market.ageSeconds,...(market.catalog?{catalog:market.catalog}:{})}:{})}))
       }finally{this.broker.close(lease)}
     }catch{if(this.scanRequested)this.inventoryCache.clear();if(this.marketRequested)this.marketCache.clear();return result('unavailable',this.consent.current(id)!==null&&!!this.authority(id))}
     finally{this.scanRequested=false;this.marketRequested=false;this.pending=false}
