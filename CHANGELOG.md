@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.12] - 2026-12-04
+
+### Added
+- Add opt-in built-in PokeIdle read-only monitoring with temporary account-scoped consent, five-second refresh, pause and manual refresh.
+
 ## [0.4.11] - 2026-12-04
 
 ### Added
