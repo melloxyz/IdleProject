@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { releaseChannel } from './release-policy.mjs'
 import { parseChecksumManifest, verifyAttestation } from './release-trust.mjs'
-import { confirmCreatedDraft, executePublication, verifyRun, verifyJobs } from './release-gate.mjs'
+import { confirmCreatedDraft, draftCreationFields, executePublication, verifyRun, verifyJobs } from './release-gate.mjs'
 
 const [mode, repo, sha, tag] = process.argv.slice(2)
 if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo ?? '') || !/^[a-f0-9]{40}$/.test(sha ?? '')) throw new Error('Expected repository and exact commit SHA')
@@ -70,9 +70,8 @@ if (mode === 'checks') {
     listAssets: id => pages(base + '/releases/' + id + '/assets?per_page=100'),
     createDraft: () => {
       verifyTag()
-      const created = api('-X', 'POST', base + '/releases', '-f', 'tag_name=' + tag, '-f', 'target_commitish=' + sha,
-        '-f', 'name=' + tag, '-F', 'body=@release-assets/release-notes.txt', '-F', 'draft=true',
-        '-F', 'prerelease=' + prerelease, '-f', 'make_latest=false')
+      const created = api('-X', 'POST', base + '/releases', ...draftCreationFields(tag, prerelease))
+      verifyTag()
       return confirmCreatedDraft(created, tag, prerelease, findRelease,
         () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000))
     },

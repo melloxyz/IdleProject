@@ -4,6 +4,15 @@ export function verifyRun(name, sha, runs) {
     throw new Error('Required main push check not successful: ' + name)
   }
 }
+// The tag must already exist and be verified by the caller. Do not pass a
+// target_commitish: GitHub may require workflow-write permission for a
+// historical commit with a workflow tree different from the default branch.
+export function draftCreationFields(tag, prerelease) {
+  return ['-f', 'tag_name=' + tag, '-f', 'name=' + tag,
+    '-F', 'body=@release-assets/release-notes.txt', '-F', 'draft=true',
+    '-F', 'prerelease=' + prerelease, '-f', 'make_latest=false']
+}
+
 export function confirmCreatedDraft(created, tag, prerelease, find, wait) {
   const matches = value => value && Number.isSafeInteger(value.id) && value.id > 0 &&
     value.tag_name === tag && value.draft === true && value.prerelease === prerelease
