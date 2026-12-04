@@ -25,6 +25,8 @@
   outline-offset: 3px;
 }
 
+:where(a, button, select, summary) { touch-action: manipulation; }
+
 a.site-title {
   gap: .625rem;
   color: var(--ink);
@@ -35,9 +37,39 @@ a.site-title {
 
 .site-title img { width: 2.125rem; height: 2.125rem; }
 
+site-search button[data-open-modal] {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  color: var(--muted-ink);
+}
+
+site-search button[data-open-modal]:hover { color: var(--ink); }
+site-search dialog { overscroll-behavior: contain; }
+
+.sidebar-content a { border-radius: .5rem; }
+
+.sidebar-content a[aria-current="page"] {
+  background: var(--signal-wash);
+  color: var(--link);
+}
+
 .sl-markdown-content :is(h2, h3, h4), h1#_top {
   font-weight: 650;
   letter-spacing: -.035em;
+  text-wrap: balance;
+}
+
+h1#_top { font-size: clamp(2rem, 4vw, 2.75rem); }
+
+@media (min-width: 50rem) {
+  site-search button[data-open-modal] {
+    border: 1px solid var(--control-line);
+    border-radius: 999px;
+    background: var(--surface);
+    padding-inline: .9375rem .625rem;
+  }
+
+  site-search button[data-open-modal]:hover { border-color: var(--ink); }
 }
 
 @media (prefers-reduced-motion: reduce) {

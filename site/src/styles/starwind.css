@@ -13,5 +13,5 @@
   --color-muted: var(--field);
   --color-outline: var(--focus);
   --color-primary: var(--signal);
-  --color-primary-foreground: #ffffff;
+  --color-primary-foreground: var(--on-signal);
 }

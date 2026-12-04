@@ -11,6 +11,8 @@
   --line: #dadada;
   --control-line: #8c8c8c;
   --signal: #0066ff;
+  --on-signal: #ffffff;
+  --signal-hover: #0054d4;
   --link: #0054d4;
   --focus: #0054d4;
   --signal-wash: #e8f0ff;
