@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][ValidateSet('short','sustained','companion-sustained')][string]$Scenario)
+param([Parameter(Mandatory=$true)][ValidateSet('short','sustained','renderer-profile','companion-sustained')][string]$Scenario)
 $ErrorActionPreference = 'Stop'
 $os = Get-CimInstance Win32_OperatingSystem
 $cpus = @(Get-CimInstance Win32_Processor | ForEach-Object {
@@ -37,7 +37,7 @@ $evidence = [ordered]@{
   runnerImageVersion = $env:ImageVersion
   runId = $env:GITHUB_RUN_ID
   runAttempt = $env:GITHUB_RUN_ATTEMPT
-  workload = if ($Scenario -eq 'short') { '1/2/4/8 loopback sessions; short native operation and timer test' } elseif ($Scenario -eq 'companion-sustained') { 'Four intercepted game-like sessions; 125 one-second samples each with panel closed, 5s polling and 1s polling' } else { 'Four loopback sessions; 120 one-second samples visible then 120 hidden' }
+  workload = if ($Scenario -eq 'short') { '1/2/4/8 loopback sessions; short native operation and timer test' } elseif ($Scenario -eq 'renderer-profile') { 'Paired isolated renderer builds; four loopback sessions; 40 unchanged-label and 40 changing-label IPC samples per variant' } elseif ($Scenario -eq 'companion-sustained') { 'Four intercepted game-like sessions; 125 one-second samples each with panel closed, 5s polling and 1s polling' } else { 'Four loopback sessions; 120 one-second samples visible then 120 hidden' }
 }
 $json = $evidence | ConvertTo-Json -Depth 6
 $json | Set-Content -Path performance-environment.json -Encoding utf8

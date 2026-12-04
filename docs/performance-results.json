@@ -540,6 +540,87 @@
           "timerDelayP95Ms": 1.3309000000008382
         }
       ]
+    },
+    {
+      "id": "pc7-renderer-paired",
+      "date": "2026-12-04",
+      "source": "https://github.com/melloxyz/IdleProject/actions/runs/47444126561",
+      "prHead": "9fa049a775046fc99d0acd52bd3176403e4f940d",
+      "baselineComponentsCommit": "67e7b7eae847dcfddc9ea9855e579096321bd859",
+      "environment": {
+        "schemaVersion": 1,
+        "capturedUtc": "2026-12-04T23:08:19.1040351Z",
+        "scenario": "renderer-profile",
+        "commit": "6f0c28a8d04aba2de364c7d608d30def41e91a6c",
+        "dirty": false,
+        "appVersion": "0.4.18",
+        "electronVersion": "45.6.0",
+        "nodeVersion": "v24.22.3",
+        "os": "Microsoft Windows Server 2025 Datacenter",
+        "osVersion": "10.0.26100",
+        "osBuild": "26100",
+        "cpus": [
+          {
+            "model": "INTEL(R) XEON(R) PLATINUM 8573C",
+            "cores": 2,
+            "logicalProcessors": 4
+          }
+        ],
+        "totalRamMiB": 16378.75,
+        "availableRamMiB": 13430.84,
+        "gpus": [
+          {
+            "model": "Microsoft Hyper-V Video",
+            "driverVersion": "10.0.26100.1150"
+          }
+        ],
+        "runnerOs": "Windows",
+        "runnerArchitecture": "X64",
+        "runnerImage": "win25-vs2026",
+        "runnerImageVersion": "20261129.326.1",
+        "runId": "47444126561",
+        "runAttempt": "1",
+        "workload": "Paired isolated renderer builds; four loopback sessions; 40 unchanged-label and 40 changing-label IPC samples per variant"
+      },
+      "counts": {
+        "before": [
+          {
+            "name": "unchanged-labels",
+            "rows": 160,
+            "footer": 40,
+            "accountLabels": 0,
+            "aggregateLabels": 0,
+            "received": 40
+          },
+          {
+            "name": "changing-labels",
+            "rows": 160,
+            "footer": 40,
+            "accountLabels": 0,
+            "aggregateLabels": 0,
+            "received": 40
+          }
+        ],
+        "after": [
+          {
+            "name": "unchanged-labels",
+            "rows": 0,
+            "footer": 0,
+            "accountLabels": 0,
+            "aggregateLabels": 0,
+            "received": 40
+          },
+          {
+            "name": "changing-labels",
+            "rows": 0,
+            "footer": 0,
+            "accountLabels": 160,
+            "aggregateLabels": 40,
+            "received": 40
+          }
+        ]
+      },
+      "scenario": "Four isolated loopback sessions, same runner, two disposable builds differing only in baseline/current Sidebar and StatusBar, two 40-sample accelerated phases per variant. Component function invocations, not React commits or CPU/RAM savings."
     }
   ]
 }
