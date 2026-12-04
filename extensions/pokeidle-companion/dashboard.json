@@ -1,6 +1,6 @@
 {
-  "version": 4,
-  "provider": "pokeidle.autonomous.v4",
+  "version": 5,
+  "provider": "pokeidle.market.v5",
   "sections": ["inventory", "market"],
   "metrics": [
     "trainer",

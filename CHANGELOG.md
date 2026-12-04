@@ -8,6 +8,7 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ### Added
 - Add Companion dashboard v4 automatic ordinary backpack category collection with bounded read-only quantities and loaded sprites, independent inventory cadence and consent. Legacy v2/v3 visible market scopes remain available; automatic market integration is pending.
+- Add automatic read-only RMT gold transaction history (first-page pilot), separate one-minute cadence and expiring scoped cache.
 - Refine Companion with compact overview, Hunt, Inventory and RMT sections and fixed monitoring controls; retain bounded decoded public sprite assets across inventory sweeps.
 
 ## [0.4.13] - 2026-12-04

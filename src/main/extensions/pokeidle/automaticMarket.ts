@@ -1,0 +1,68 @@
+import type { MarketSnapshot } from '../../../shared/extensions/inventoryMarket'
+export const MARKET_SCAN_INTERVAL=60000
+const TTL=120000
+type Binding=Readonly<{accountId:string;generation:number;digest:string;revision:number}>
+function same(a:Binding|null,b:Binding):boolean{return !!a&&a.accountId===b.accountId&&a.generation===b.generation&&a.digest===b.digest&&a.revision===b.revision}
+export class AutomaticMarketCache{
+ private binding:Binding|null=null
+ private next=0
+ private sample:{market:MarketSnapshot;at:number}|null=null
+ clear(){this.binding=null;this.next=0;this.sample=null}
+ begin(binding:Binding,now:number){
+  if(!Number.isFinite(now)||now<0)return false
+  if(!same(this.binding,binding)){this.clear();this.binding=Object.freeze({...binding})}
+  if(now<this.next)return false
+  this.next=now+MARKET_SCAN_INTERVAL
+  return true
+ }
+ accept(binding:Binding,market:MarketSnapshot,now:number){
+  if(!same(this.binding,binding))return
+  this.sample=market.status==='unavailable'||!Number.isFinite(now)?null:{market,at:now}
+ }
+ get(binding:Binding,now:number){
+  const s=this.sample
+  if(!same(this.binding,binding)||!s||!Number.isFinite(now)||now<s.at||now-s.at>=TTL)return null
+  return {market:s.market,ageSeconds:Math.floor((now-s.at)/1000)}
+ }
+}
+// Fixed official read-only UI flow; never touches listing, payment or trade controls.
+// A freshly created history sheet is required. Never read preexisting history.
+export const AUTOMATIC_MARKET_SOURCE=String.raw`async(readHistory)=>{
+ const unique=(root,selector)=>{const nodes=root.querySelectorAll(selector);return nodes.length===1?nodes[0]:null;};
+ const visible=n=>!!n&&n.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+ const button=(root,selector)=>{const n=unique(root,selector);return n instanceof HTMLButtonElement&&visible(n)&&!n.matches(':disabled,[aria-disabled="true"]')?n:null;};
+ const modal=unique(document,'#modal');
+ const opener=button(document,'.menu-topo button[data-modal="community"]');
+ if(location.origin!=='https://pokeidle.io'||location.pathname!=='/app'||window.top!==window||!document.documentElement.classList.contains('modo-economia')||!modal||!modal.classList.contains('hidden')||visible(modal)||!opener||document.querySelector('.cm-folha'))return null;
+ let box=null,sheet=null,host=null,interrupted=false,result=null;
+ const interrupt=event=>{if(event.isTrusted)interrupted=true;};
+ document.addEventListener('pointerdown',interrupt,true);document.addEventListener('keydown',interrupt,true);
+ const ownsModal=()=>!!box&&box.isConnected&&unique(modal,'.modal-caixa[data-modal="community"]')===box&&visible(modal);
+ const ownsSheet=()=>ownsModal()&&!!sheet&&sheet.isConnected&&unique(document,'.cm-folha')===sheet&&!!host&&unique(sheet,'#cm-hist-corpo.cm-hist-global')===host;
+ try{
+  opener.click();
+  box=unique(modal,'.modal-caixa[data-modal="community"]');
+  if(!ownsModal())return null;
+  const history=button(box,'#cm-historico-global');
+  if(!history)return null;
+  history.click();
+  sheet=unique(document,'.cm-folha');
+  host=sheet&&unique(sheet,'#cm-hist-corpo.cm-hist-global');
+  if(!ownsSheet())return null;
+  const ready=()=>!interrupted&&ownsSheet()&&!!unique(host,'.cm-hist-lista.global');
+  if(!ready())await new Promise(resolve=>{
+   let timer;const observer=new MutationObserver(()=>{if(ready()||interrupted||!ownsSheet())finish();});
+   function finish(){observer.disconnect();clearTimeout(timer);resolve();}
+   observer.observe(sheet,{childList:true,subtree:true});
+   timer=setTimeout(finish,900);
+   if(ready())finish();
+  });
+  if(!ready())return null;
+  result=readHistory()?.market??null;
+ }finally{
+  document.removeEventListener('pointerdown',interrupt,true);document.removeEventListener('keydown',interrupt,true);
+  if(!interrupted&&ownsSheet())button(sheet,'.cm-fechar')?.click();
+  if(!interrupted&&ownsModal()&&!document.querySelector('.cm-folha'))button(modal,'#modal-fechar')?.click();
+ }
+ return !interrupted&&modal.classList.contains('hidden')&&!visible(modal)&&!document.querySelector('.cm-folha')?result:null;
+}`
