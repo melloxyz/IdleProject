@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.17] - 2026-12-04
+
+### Security
+- Update the build-tool dependency override for cross-spawn to 7.1.1 to address GHSA-w3gc-668g-rf8f.
+
 ## [0.4.16] - 2026-12-04
 
 ### Changed
