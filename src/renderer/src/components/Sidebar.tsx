@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { CircleStop, EllipsisVertical, PanelLeftClose, PanelLeftOpen, Play, Plus, RotateCcw, Square } from 'lucide-react'
 import { Button, Dropdown, Label, Tooltip } from '@heroui/react'
-import { ACCOUNT_COLORS, type Account } from '@shared/types'
+import { useShallow } from 'zustand/react/shallow'
+import { ACCOUNT_COLORS, type Account, type Locale } from '@shared/types'
 import { hubText } from '@shared/catalog/hubView'
-import { formatBytes, formatCpu, t } from '@shared/i18n'
+import { t } from '@shared/i18n'
+import { selectAccountMetricLabels } from '@shared/metricsDisplay'
 import { accountsForTab, visibleTabs } from '@shared/workspace'
 import { dispatch, useAppStore } from '../store'
 
@@ -28,11 +30,18 @@ function FooterIcon({
   )
 }
 
+function AccountMetricLabels({ accountId, locale }: { accountId: string; locale: Locale }) {
+  const [cpu, ram] = useAppStore(useShallow(state => selectAccountMetricLabels(state.metrics, accountId)))
+  return (
+    <span className="flex gap-2 font-mono text-[11px] tabular-nums text-muted">
+      <span>{t(locale, 'cpu')} {cpu}</span>
+      <span>{t(locale, 'ram')} {ram}</span>
+    </span>
+  )
+}
+
 function AccountRow({ account, active }: { account: Account; active: boolean }) {
-  const snapshot = useAppStore((state) => state.snapshot)
-  const metrics = useAppStore((state) => state.metrics)
-  const locale = snapshot.locale
-  const live = metrics?.perAccount[account.id]
+  const locale = useAppStore(state => state.snapshot.locale)
   const running = account.status === 'running'
   const [menuOpen, setMenuOpen] = useState(false)
   const setMenu = (open: boolean) => {
@@ -71,14 +80,7 @@ function AccountRow({ account, active }: { account: Account; active: boolean }) 
               {account.poppedOut ? ` · ${t(locale, 'poppedOut')}` : ''}
             </span>
             {running ? (
-              <span className="flex gap-2 font-mono text-[11px] tabular-nums text-muted">
-                <span>
-                  {t(locale, 'cpu')} {formatCpu(live?.cpu ?? 0)}
-                </span>
-                <span>
-                  {t(locale, 'ram')} {formatBytes(live?.memoryBytes ?? 0)}
-                </span>
-              </span>
+              <AccountMetricLabels accountId={account.id} locale={locale} />
             ) : null}
           </span>
         </span>
