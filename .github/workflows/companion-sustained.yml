@@ -1,0 +1,55 @@
+name: Companion sustained performance
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/companion-sustained.yml'
+      - 'scripts/*companion-sustained*'
+      - 'scripts/record-performance-environment.ps1'
+      - 'src/main/**'
+      - 'src/renderer/**'
+      - 'src/shared/**'
+      - 'src/preload/**'
+      - 'electron.vite.config.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: companion-sustained-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  companion:
+    name: Companion sustained / Windows
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.34.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node --test scripts/companion-sustained-gate.test.mjs
+      - name: Record runner context
+        shell: pwsh
+        run: ./scripts/record-performance-environment.ps1 -Scenario companion-sustained
+      - name: Build disposable Companion verification variant
+        env:
+          IDLEPROJECT_VERIFY_COMPANION_BUILD: '1'
+        run: pnpm exec electron-vite build --config scripts/companion-sustained.config.mjs
+      - run: node scripts/verify-companion-sustained.mjs companion-sustained.json
+      - run: node scripts/companion-sustained-gate.mjs companion-sustained.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: companion-sustained-evidence
+          path: |
+            performance-environment.json
+            companion-sustained.json
+          if-no-files-found: error
+          retention-days: 90
