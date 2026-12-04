@@ -22,7 +22,7 @@ import { CompanionPanel } from './CompanionPanel'
 
 const emptyRect: Rect = { x: 0, y: 0, width: 0, height: 0 }
 
-export function Stage({companionId,companionPinned,onCompanion,onCompanionPin,onCompanionClose}:{companionId:string|null;companionPinned:boolean;onCompanion:(id:string)=>void;onCompanionPin:()=>void;onCompanionClose:()=>void}) {
+export function Stage({companionId,onCompanion,onCompanionClose}:{companionId:string|null;onCompanion:(id:string)=>void;onCompanionClose:()=>void}) {
   const snapshot = useAppStore((state) => state.snapshot)
   const hubOpen = useAppStore(state => state.hubOpen)
   const hydrated = useAppStore(state => state.hydrated)
@@ -51,8 +51,8 @@ export function Stage({companionId,companionPinned,onCompanion,onCompanionPin,on
       setStage(previous => sameRect(previous, nextStage) ? previous : nextStage)
       const nextPanels = tab ? layoutPanels(nextStage, tab, snapshot.accounts) : []
       const showCompanion=nextPanels.some(panel=>panel.accountId===companionId)
-      const nextReport = { stage: nextStage, overlayOpen: hubOpen || !hydrated || dialog.id !== 'none' || popoverOpen || (showCompanion&&!companionPinned),
-        chromeEditable: urlFocused, panels: hubOpen ? [] : nativeCompanionPanels(nextPanels,showCompanion&&companionPinned&&companionId?[companionId]:[]) }
+      const nextReport = { stage: nextStage, overlayOpen: hubOpen || !hydrated || dialog.id !== 'none' || popoverOpen,
+        chromeEditable: urlFocused, panels: hubOpen ? [] : nativeCompanionPanels(nextPanels,showCompanion&&companionId?[companionId]:[]) }
       if (!sameStageReport(lastReport.current, nextReport)) {
         window.idleproject.reportStage(nextReport)
         lastReport.current = nextReport
@@ -66,7 +66,7 @@ export function Stage({companionId,companionPinned,onCompanion,onCompanionPin,on
       observer.disconnect()
       window.removeEventListener('resize', report)
     }
-  }, [tab, snapshot.activeTabId, snapshot.accounts, dialog.id, popoverOpen, urlFocused, hubOpen, hydrated, companionId, companionPinned])
+  }, [tab, snapshot.activeTabId, snapshot.accounts, dialog.id, popoverOpen, urlFocused, hubOpen, hydrated, companionId])
 
   return (
     <section ref={ref} className="relative h-full overflow-hidden bg-background">
@@ -207,7 +207,7 @@ export function Stage({companionId,companionPinned,onCompanion,onCompanionPin,on
           )
         })
       )}
-      {companionId&&companionGeometry?<div key={companionId} className="absolute z-20 overflow-hidden" style={companionPinned?{left:companionGeometry.contents.x-stage.x,top:companionGeometry.contents.y-stage.y,width:companionGeometry.contents.width,height:companionGeometry.contents.height,transition:'none'}:{left:Math.max(0,stage.width-Math.min(340,Math.max(0,stage.width-16))-8),top:8,width:Math.min(340,Math.max(0,stage.width-16)),height:Math.max(0,stage.height-16),transition:'none'}}><CompanionPanel accountId={companionId} pinned={companionPinned} onPin={onCompanionPin} onClose={onCompanionClose}/></div>:null}
+      {companionId&&companionGeometry?<div key={companionId} className="absolute z-20 overflow-hidden" style={{left:companionGeometry.contents.x-stage.x,top:companionGeometry.contents.y-stage.y,width:companionGeometry.contents.width,height:companionGeometry.contents.height,transition:'none'}}><CompanionPanel accountId={companionId} onClose={onCompanionClose}/></div>:null}
     </section>
   )
 }

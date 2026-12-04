@@ -292,7 +292,8 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       const value=(key:string)=>run('document.querySelector("[data-companion-value='+key+']")?.textContent')
       await openCompanion('Companion A')
       await until(()=>panelAccount(pcA.id),'Companion selected account')
-      await until(async()=>!liveViews().get(pcA.id)?.visible&&!liveViews().get(pcB.id)?.visible,'floating Companion native views hidden')
+      await until(async()=>!liveViews().get(pcA.id)?.visible&&liveViews().get(pcB.id)?.visible,'Companion directly replaces only selected account')
+      assert(await run('!!document.querySelector("[data-companion-action=return]") && !document.querySelector("[data-companion-action=pin]")'),'Companion opens directly in full-account mode without floating controls')
       await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'Companion locked')
       dialog.showMessageBox=async()=>({response:0,checkboxChecked:false})
       await pcClick('enable')
@@ -303,8 +304,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await pcClick('read')
       await until(async()=>await value('xp')==='100 / 250','Companion HUD read')
       const firstLevel=await value('level')
-      await pcClick('pin')
-      await until(async()=>!liveViews().get(pcA.id)?.visible&&liveViews().get(pcB.id)?.visible&&await run('document.querySelector("[data-testid=companion-panel]")?.dataset.pinned==="true"'),'Companion full view replaces only selected account')
+      await until(async()=>!liveViews().get(pcA.id)?.visible&&liveViews().get(pcB.id)?.visible,'Companion full view remains isolated')
       const expected=liveViews().get(pcA.id)!.lastBounds!
       await until(async()=>{const panelRect=await run('(()=>{const e=document.querySelector("[data-testid=companion-panel]");if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}})()') as {x:number;y:number;width:number;height:number}|null;return panelRect&&(['x','y','width','height'] as const).every(key=>Math.abs(panelRect[key]-expected[key])<=1)},'Companion full view exact bounds')
       for(const locale of LOCALES){
@@ -340,7 +340,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       const pcEntry=await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries.find(e=>e.manifest.id==="idleproject.pokeidle"))') as {digest:string}
       assert(await run('window.idleproject.extensionCommand('+JSON.stringify({kind:'remove',id:'idleproject.pokeidle',digest:pcEntry.digest})+').then(s=>s.entries.length===0)'),'Companion package removed')
       dialog.showOpenDialog=originalOpen;dialog.showMessageBox=originalMessage
-      console.log('Verified PC2 native Companion: floating and full account bounds, return to game, per-account consent/read/revoke, no stale account data, four locales, theme, Escape and stop')
+      console.log('Verified PC2 native Companion: direct full account bounds, return to game, per-account consent/read/revoke, no stale account data, four locales, theme, Escape and stop')
       await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Hub after cleanup')
     } finally { app.removeListener('session-created',captureSession) }
     console.log('Verified internal referral and official launches, isolated named accounts, tab reuse, existing account open/reopen, explicit duplicate and canonical restart')

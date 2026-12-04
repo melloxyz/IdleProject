@@ -15,6 +15,6 @@ describe('PC2 companion boundary',()=>{
     expect(companionPanelAccount(id,{id,homeUrl:'https://pokeidle.io',status:'running',poppedOut:false},true)).toBe(null)
   })
   it('has every label in four locales',()=>{
-    for(const locale of ['en','pt','es','zh-Hans'] as const)for(const key of ['title','preview','refresh','pin','unpin','close','enable','disable','locked','ready','partial','unavailable','level','gold','xp','consent','consentDetail'] as const)expect(companionText(locale,key).length).toBeGreaterThan(0)
+    for(const locale of ['en','pt','es','zh-Hans'] as const)for(const key of ['title','preview','refresh','returnToGame','enable','disable','locked','ready','partial','unavailable','level','gold','xp','consent','consentDetail'] as const)expect(companionText(locale,key).length).toBeGreaterThan(0)
   })
 })

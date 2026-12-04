@@ -1,11 +1,11 @@
 import { useEffect,useRef,useState } from 'react'
 import { Button } from '@heroui/react'
-import { Maximize2,Gamepad2,RefreshCw,X } from 'lucide-react'
+import { Gamepad2,RefreshCw } from 'lucide-react'
 import { companionText,type CompanionCommand,type CompanionResult } from '@shared/extensions/companion'
 import { chromeAriaLocale } from '@shared/i18n'
 import { useAppStore } from '../store'
 
-export function CompanionPanel({accountId,pinned,onPin,onClose}:{accountId:string;pinned:boolean;onPin:()=>void;onClose:()=>void}){
+export function CompanionPanel({accountId,onClose}:{accountId:string;onClose:()=>void}){
   const snapshot=useAppStore(s=>s.snapshot),locale=snapshot.locale
   const t=(key:Parameters<typeof companionText>[1])=>companionText(locale,key)
   const [result,setResult]=useState<CompanionResult|null>(null)
@@ -34,11 +34,10 @@ export function CompanionPanel({accountId,pinned,onPin,onClose}:{accountId:strin
   const hud=result?.hud
   const fmt=(value:number|null|undefined)=>value==null?'—':new Intl.NumberFormat(chromeAriaLocale(locale)).format(value)
   const pct=hud?.xp?Math.min(100,hud.xp.current/hud.xp.required*100):0
-  return <aside data-testid="companion-panel" data-pinned={pinned} data-account={accountId} aria-label={t('title')} aria-busy={busy} className="flex h-full w-full flex-col gap-4 overflow-y-auto rounded-lg border border-default-200 bg-canvas p-4 text-foreground shadow-lg">
+  return <aside data-testid="companion-panel" data-account={accountId} aria-label={t('title')} aria-busy={busy} className="flex h-full w-full flex-col gap-4 overflow-y-auto rounded-lg border border-default-200 bg-canvas p-4 text-foreground shadow-lg">
     <div className="flex items-center gap-2">
       <h2 className="min-w-0 flex-1 text-base font-semibold">{t('title')}</h2>
-      {pinned?<Button size="sm" variant="secondary" data-companion-action="return" onPress={onClose}><Gamepad2 className="size-4"/>{t('unpin')}</Button>:<Button isIconOnly size="sm" variant="ghost" aria-label={t('pin')} data-companion-action="pin" onPress={onPin}><Maximize2 className="size-4"/></Button>}
-      <button ref={closeRef} type="button" data-companion-action="close" aria-label={t('close')} className="rounded p-1.5 hover:bg-default-100 focus-visible:outline focus-visible:outline-2" onClick={onClose}><X className="size-4"/></button>
+      <button ref={closeRef} type="button" data-companion-action="return" className="flex shrink-0 items-center gap-2 rounded-md border border-default-200 px-3 py-2 text-sm hover:bg-default-100 focus-visible:outline focus-visible:outline-2" onClick={onClose}><Gamepad2 className="size-4"/>{t('returnToGame')}</button>
     </div>
     <div className="rounded-md border border-default-200 p-3">
       <p className="text-xs text-muted">{t('account')}</p>

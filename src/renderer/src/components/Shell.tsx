@@ -15,7 +15,6 @@ export function Shell() {
   const hubOpen=useAppStore(s=>s.hubOpen)
   const dialog=useAppStore(s=>s.dialog)
   const [selected,setSelected]=useState<string|null>(null)
-  const [pinned,setPinned]=useState(false)
   const tab=snapshot.tabs.find(t=>t.id===snapshot.activeTabId&&!t.archived)
   const id=companionPanelAccount(selected,selected&&tab?.accountOrder.includes(selected)?snapshot.accounts[selected]:undefined,hubOpen)
   const shown=id&&dialog.id==='none'
@@ -52,7 +51,7 @@ export function Shell() {
       <div className="flex min-h-0 flex-1">
         <Sidebar />
         <main className="relative flex min-w-0 flex-1" aria-label={t(snapshot.locale, 'appName')}>
-          <div className="relative min-w-0 flex-1"><Stage companionId={shown?id:null} companionPinned={pinned} onCompanion={id=>{setSelected(id);setPinned(false)}} onCompanionPin={()=>setPinned(true)} onCompanionClose={()=>setSelected(null)} /></div>
+          <div className="relative min-w-0 flex-1"><Stage companionId={shown?id:null} onCompanion={setSelected} onCompanionClose={()=>setSelected(null)} /></div>
         </main>
       </div>
       <StatusBar />
