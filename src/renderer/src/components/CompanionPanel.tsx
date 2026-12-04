@@ -8,9 +8,11 @@ import { HuntDashboard } from './HuntDashboard'
 import { demoHud } from './companionDemo'
 import { HUNT_SAMPLE_TTL_MS,huntSampleFresh } from '@shared/extensions/hunt'
 import { huntText } from '@shared/extensions/huntText'
+import type { CenterEntry } from '@shared/extensions/center'
+import type { RefreshMs } from '@shared/extensions/dynamicDashboard'
 import { liveText } from '@shared/extensions/liveText'
 
-export function CompanionPanel({accountId,onClose}:{accountId:string;onClose:()=>void}){
+export function CompanionPanel({extension,accountId,onClose}:{extension:CenterEntry;accountId:string;onClose:()=>void}){
   const snapshot=useAppStore(s=>s.snapshot),locale=snapshot.locale
   const t=(key:Parameters<typeof companionText>[1])=>companionText(locale,key)
   const [result,setResult]=useState<CompanionResult|null>(null)
@@ -22,13 +24,13 @@ export function CompanionPanel({accountId,onClose}:{accountId:string;onClose:()=
   const sampleAt=useRef<number|null>(null)
   const active=useRef(false),pending=useRef(false),revision=useRef(0),dirty=useRef<'open'|'status'|null>(null)
   const closeRef=useRef<HTMLButtonElement>(null)
-  async function run(kind:CompanionCommand['kind']){
+  async function run(kind:CompanionCommand['kind'],interval?:RefreshMs){
     if(pending.current){if(kind==='open')dirty.current='open';return}
     pending.current=true;setBusy(true)
     const ticket=revision.current
     if(kind==='read')lastAttempt.current=performance.now()
     else if(kind==='enable'||kind==='disable'||kind==='open'){setDemo(false);setResult(null);sampleAt.current=null;setExpired(false)}
-    try{const next=await window.idleproject.companionCommand({kind,accountId});if(active.current&&revision.current===ticket){sampleAt.current=next.hud?performance.now():null;setExpired(false);setResult(next)}}
+    try{const next=await window.idleproject.companionCommand(kind==='interval'?{kind,accountId,interval:interval??5000}:{kind,accountId});if(active.current&&revision.current===ticket){sampleAt.current=next.hud?performance.now():null;setExpired(false);setResult(next)}}
     catch{if(active.current&&revision.current===ticket)setResult({status:'unavailable',authorized:false,hud:null})}
     finally{pending.current=false;if(active.current){setBusy(false);if(dirty.current){const next=dirty.current;dirty.current=null;void run(next)}}}
   }
@@ -51,18 +53,23 @@ export function CompanionPanel({accountId,onClose}:{accountId:string;onClose:()=
     window.addEventListener('focus',expire)
     return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',expire);window.removeEventListener('focus',expire)}
   },[result])
+  const interval=result?.interval??5000
   const auto=!!result?.live&&result.authorized&&!paused
   useEffect(()=>{
     if(!auto)return
     // Main independently enforces window visibility. Resume on focus/visibility,
     // and retain the schedule across temporary unavailable samples.
-    const refresh=()=>{if(active.current&&performance.now()-lastAttempt.current>=4500)void run('read')}
-    const timer=setInterval(refresh,5000)
-    const first=setTimeout(refresh,100)
+    let timer:ReturnType<typeof setTimeout>
+    const refresh=()=>{
+      clearTimeout(timer)
+      if(active.current&&!pending.current&&performance.now()-lastAttempt.current>=interval)void run('read')
+      timer=setTimeout(refresh,Math.max(100,Math.min(interval+25,interval+25-(performance.now()-lastAttempt.current))))
+    }
+    timer=setTimeout(refresh,100)
     window.addEventListener('focus',refresh)
     document.addEventListener('visibilitychange',refresh)
-    return()=>{clearInterval(timer);clearTimeout(first);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)}
-  },[auto])
+    return()=>{clearTimeout(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)}
+  },[auto,interval])
   const canDemo=!!result&&!result.authorized&&(result.status==='preview'||result.status==='locked'||result.status==='unavailable')
   const showingDemo=demo&&canDemo
   const hud=showingDemo?demoHud:expired?null:result?.hud
@@ -70,7 +77,7 @@ export function CompanionPanel({accountId,onClose}:{accountId:string;onClose:()=
   const pct=hud?.xp?Math.min(100,hud.xp.current/hud.xp.required*100):0
   return <aside data-testid="companion-panel" data-account={accountId} aria-label={t('title')} aria-busy={busy} className="flex h-full w-full flex-col gap-4 overflow-y-auto rounded-lg border border-default-200 bg-canvas p-4 text-foreground shadow-lg">
     <div className="flex items-center gap-2">
-      <h2 className="min-w-0 flex-1 text-base font-semibold">{t('title')}</h2>
+      <h2 className="min-w-0 flex-1 text-base font-semibold">{extension.manifest.name[locale]??extension.manifest.name.en} <span className="text-xs text-muted">v{extension.manifest.version}</span></h2>
       <button ref={closeRef} type="button" data-companion-action="return" className="flex shrink-0 items-center gap-2 rounded-md border border-default-200 px-3 py-2 text-sm hover:bg-default-100 focus-visible:outline focus-visible:outline-2" onClick={onClose}><Gamepad2 className="size-4"/>{t('returnToGame')}</button>
     </div>
     <div className="rounded-md border border-default-200 p-3">
@@ -89,8 +96,8 @@ export function CompanionPanel({accountId,onClose}:{accountId:string;onClose:()=
       <div className="mt-2 h-2 overflow-hidden rounded-full bg-default-200" role={hud?.xp?'progressbar':undefined} aria-label={hud?.xp?t('xp'):undefined} aria-valuenow={hud?.xp?Math.round(pct):undefined}><div className="h-full bg-blue-500" style={{width:pct+'%'}}/></div>
     </div>
     {canDemo?<Button data-companion-action="demo" variant="secondary" onPress={()=>setDemo(value=>!value)}>{huntText(locale,showingDemo?'hideDemo':'demo')}</Button>:null}
-    <HuntDashboard hunt={hud?.hunt??null} locale={locale} demo={showingDemo} expired={expired}/>
-    {result?.live&&result.authorized?<div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted">{!paused?liveText(locale,'auto'):liveText(locale,'resume')}</span><Button size="sm" variant="secondary" data-companion-action="pause" onPress={()=>setPaused(value=>!value)}>{liveText(locale,paused?'resume':'pause')}</Button></div>:null}
+    <HuntDashboard hunt={hud?.hunt??null} locale={locale} metrics={extension.dashboard?.metrics??[]} demo={showingDemo} expired={expired}/>
+    {result?.live&&result.authorized?<div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted">{!paused?liveText(locale,'auto')+' · '+interval/1000+'s':liveText(locale,'resume')}</span><select aria-label={liveText(locale,'frequency')} data-companion-action="interval" value={interval} disabled={busy} className="rounded border border-default-200 bg-canvas px-2 py-1 text-sm" onChange={e=>void run('interval',Number(e.target.value)===1000?1000:5000)}>{(extension.dashboard?.intervals??[1000,5000]).map(ms=><option key={ms} value={ms}>{ms===1000?liveText(locale,'fast'):liveText(locale,'economy')}</option>)}</select><Button size="sm" variant="secondary" data-companion-action="pause" onPress={()=>setPaused(value=>!value)}>{liveText(locale,paused?'resume':'pause')}</Button></div>:null}
     {result?.live&&!result.authorized&&result.status==='unavailable'?<Button variant="secondary" data-companion-action="retry" isDisabled={busy} onPress={()=>void run('open')}>{liveText(locale,'retry')}</Button>:null}
     {result?.status!=='preview'&&result?.authorized?<><Button data-companion-action="read" isDisabled={busy} onPress={()=>void run('read')}><RefreshCw className="size-4"/>{t('refresh')}</Button><Button variant="secondary" data-companion-action="disable" isDisabled={busy} onPress={()=>void run('disable')}>{t('disable')}</Button></>:result?.status==='locked'?<Button data-companion-action="enable" isDisabled={busy} onPress={()=>void run('enable')}>{t('enable')}</Button>:null}
   </aside>

@@ -1,43 +1,52 @@
 import { dialog,type BrowserWindow,type WebContents } from 'electron'
-import { createHash } from 'node:crypto'
 import type { WorkspaceSnapshot } from '../../../shared/types'
 import { companionEligible,companionText,validateCompanionCommand,type CompanionResult } from '../../../shared/extensions/companion'
+import { type RefreshMs } from '../../../shared/extensions/dynamicDashboard'
 import { createPokeIdleCompanionBroker } from './provider'
 import { POKEIDLE_ORIGIN,POKEIDLE_EXTENSION } from './hud'
 import { AccountGenerations } from '../accountGenerations'
 import { PanelConsent,eligibleLiveAccount } from './liveConsent'
 import { liveViews } from '../../views'
 import { liveText } from '../../../shared/extensions/liveText'
-import { CompanionConsentStore } from './consentStore'
+import type { CompanionConsentStore } from './consentStore'
+import type { ExtensionRegistry } from '../registry'
 
-// Built-in provider only: persisted explicit intent, never imported or granted
-// by an extension package. The scope identifier is versioned with this contract.
-export const DIGEST=createHash('sha256').update('idleproject.pokeidle:visible-hud-hunt-read:v1').digest('hex')
-const result=(status:CompanionResult['status'],authorized=false,hud:CompanionResult['hud']=null):CompanionResult=>({status,authorized,hud,live:true})
+// Package controls presentation; trusted host owns the fixed adapter and leases.
 export class LiveCompanion{
   private readonly consent=new PanelConsent()
   private readonly generations=new AccountGenerations(id=>this.broker.revokeAccount(id))
   private readonly broker=createPokeIdleCompanionBroker((extension,id)=>{
-    const b=this.binding(id)
-    if(extension!==POKEIDLE_EXTENSION||!b)return null
-    const revision=this.consent.authority(id,b.contents,b.generation)
-    return revision===null||!this.saved?.has(id)?null:{digest:DIGEST,origin:POKEIDLE_ORIGIN,revision,permissions:['game.state.read']}
+    const b=this.binding(id),a=this.authority(id)
+    if(extension!==POKEIDLE_EXTENSION||!b||!a||this.consent.authority(id,b.contents,b.generation)===null)return null
+    return a
   },id=>this.generations.resolve(id),id=>this.binding(id))
   private window:BrowserWindow|null=null
   private allowed:()=>boolean=()=>false
+  private digest:string|null=null
   private pending=false
+  private readonly denied=new Set<string>()
   private readonly attempts=new WeakMap<WebContents,number>()
-  constructor(private readonly snapshot:()=>WorkspaceSnapshot,private readonly saved:CompanionConsentStore|null){}
-  async revokeSaved(id:string){this.invalidateAccount(id);await this.saved?.revoke(id)}
-  async revokeAllSaved(){this.invalidateAll();await this.saved?.revokeAll()}
+  constructor(private readonly snapshot:()=>WorkspaceSnapshot,private readonly registry:ExtensionRegistry|null,private readonly fast:CompanionConsentStore|null){}
+  private entry(){
+    const e=this.registry?.list().find(e=>e.manifest.id===POKEIDLE_EXTENSION&&e.compatible)
+    return e&&this.registry?.dashboard(e.manifest.id,e.digest)?e:null
+  }
+  private authority(id:string){
+    if(this.denied.has(id))return null
+    const a=this.registry?.authority(POKEIDLE_EXTENSION,id)
+    return a&&a.digest===this.digest&&a.permissions.includes('game.state.read')&&a.permissions.includes('panel.render')?a:null
+  }
+  private interval(id:string):RefreshMs{return this.fast?.has(id)?1000:5000}
   private visible():boolean{return !!this.window&&!this.window.isDestroyed()&&this.window.isVisible()&&!this.window.isMinimized()&&!this.window.webContents.isCrashed()&&this.allowed()}
   private binding(id:string){
     const s=this.snapshot(),a=s.accounts[id],contents=liveViews().get(id)?.view.webContents,g=this.generations.resolve(id)
     if(!this.visible()||!contents||!g||contents.isDestroyed()||contents.isCrashed()||contents.isLoadingMainFrame()||!eligibleLiveAccount(a,s.activeTabId,contents.getURL()))return null
     return {contents,generation:g.generation}
   }
+  async revokeSaved(id:string){this.invalidateAccount(id);await this.fast?.revoke(id).catch(()=>undefined)}
+  async revokeAllSaved(){this.invalidateAll();await this.fast?.revokeAll().catch(()=>undefined)}
   invalidateAccount(id:string){this.consent.invalidate(id);this.generations.invalidate(id)}
-  invalidateAll(){this.consent.reset();this.generations.invalidateAll();this.window=null;this.allowed=()=>false}
+  invalidateAll(){this.consent.reset();this.generations.invalidateAll();this.window=null;this.allowed=()=>false;this.digest=null}
   sessionChanged(id:string,url?:string){
     this.invalidateAccount(id)
     if(url&&this.consent.current(id)!==null&&eligibleLiveAccount(this.snapshot().accounts[id],this.snapshot().activeTabId,url))this.generations.activate(id,POKEIDLE_ORIGIN)
@@ -45,43 +54,51 @@ export class LiveCompanion{
   async command(input:unknown,win:BrowserWindow,allowed:()=>boolean):Promise<CompanionResult>{
     if(!validateCompanionCommand(input))throw new Error('Invalid companion command')
     const id=input.accountId
+    const result=(status:CompanionResult['status'],authorized=false,hud:CompanionResult['hud']=null):CompanionResult=>({status,authorized,hud,live:true,interval:this.interval(id)})
     if(input.kind==='close'){this.consent.close(id);this.generations.invalidate(id);return result('locked')}
-    if(!this.saved||!allowed()||win.isDestroyed()||!win.isVisible()||win.isMinimized())return result('unavailable',!!this.saved?.has(id)&&this.consent.current(id)!==null)
+    if(!allowed()||win.isDestroyed()||!win.isVisible()||win.isMinimized())return result('unavailable',!!this.authority(id)&&this.consent.current(id)!==null)
     if(input.kind==='open'){
       this.invalidateAll()
-      const s=this.snapshot(),a=s.accounts[id]
-      if(!a||a.tabId!==s.activeTabId||a.status!=='running'||a.poppedOut||!companionEligible(a.homeUrl))return result('unavailable')
-      this.window=win;this.allowed=allowed;this.consent.open(id)
+      const e=this.entry(),s=this.snapshot(),a=s.accounts[id]
+      if(!e||!a||a.tabId!==s.activeTabId||a.status!=='running'||a.poppedOut||!companionEligible(a.homeUrl))return result('unavailable')
+      this.digest=e.digest;this.window=win;this.allowed=allowed;this.consent.open(id)
       const contents=liveViews().get(id)?.view.webContents
       if(contents&&!contents.isDestroyed()&&eligibleLiveAccount(a,s.activeTabId,contents.getURL()))this.generations.activate(id,POKEIDLE_ORIGIN)
     }
-    const revision=this.consent.current(id),b=this.binding(id)
-    if(revision===null)return result('unavailable')
-    if(input.kind==='disable'){this.consent.invalidate(id);this.broker.revokeAccount(id);try{await this.saved.revoke(id);return result('locked')}catch{return result('unavailable')}}
-    if(!b)return result('unavailable',this.saved.has(id))
-    if(this.saved.has(id)&&this.consent.authority(id,b.contents,b.generation)===null)this.consent.allow(id,revision,b.contents,b.generation)
-    const authorized=()=>this.saved?.has(id)===true&&this.consent.authority(id,b.contents,b.generation)!==null
+    const revision=this.consent.current(id),b=this.binding(id),registry=this.registry,entry=this.entry()
+    if(revision===null||!registry||!entry||entry.digest!==this.digest)return result('unavailable')
+    if(input.kind==='disable'){this.consent.invalidate(id);this.broker.revokeAccount(id);this.denied.add(id);try{await registry.disable(POKEIDLE_EXTENSION,id);this.denied.delete(id);return result('locked')}catch{return result('unavailable')}}
+    if(input.kind==='interval'){
+      if(!this.fast||!this.authority(id))return result('unavailable',!!this.authority(id))
+      try{if(input.interval===1000)await this.fast.allow(id);else await this.fast.revoke(id);return result('ready',!!this.authority(id))}
+      catch{return result('unavailable',!!this.authority(id))}
+    }
+    if(!b)return result('unavailable',!!this.authority(id))
+    if(this.authority(id)&&this.consent.authority(id,b.contents,b.generation)===null)this.consent.allow(id,revision,b.contents,b.generation)
+    const authorized=()=>!!this.authority(id)&&this.consent.authority(id,b.contents,b.generation)!==null
     if(input.kind==='open'||input.kind==='status')return result(authorized()?'ready':'locked',authorized())
     if(this.pending)return result('unavailable',authorized())
     this.pending=true
-    const current=()=>this.consent.current(id)===revision&&this.binding(id)?.contents===b.contents&&this.binding(id)?.generation===b.generation
+    const current=()=>this.consent.current(id)===revision&&this.binding(id)?.contents===b.contents&&this.binding(id)?.generation===b.generation&&this.digest===entry.digest
     try{
       if(input.kind==='enable'){
         if(authorized())return result('ready',true)
         const locale=this.snapshot().locale
-        const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+'\n'+liveText(locale,'consent')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
+        const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+'\n'+liveText(locale,'consent')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN+'\n'+entry.manifest.version+'\n'+entry.digest,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
         if(response.response!==1||!current())return result('locked')
-        await this.saved.allow(id)
-        return current()&&this.consent.allow(id,revision,b.contents,b.generation)?result('ready',true):result('unavailable',this.saved.has(id))
+        await registry.enable(POKEIDLE_EXTENSION,id,POKEIDLE_ORIGIN,['panel.render','game.state.read'],entry.digest)
+        this.denied.delete(id)
+        if(!current()){await registry.revokeAccount(id);return result('unavailable')}
+        return this.consent.allow(id,revision,b.contents,b.generation)?result('ready',true):result('unavailable')
       }
       if(!authorized())return result('locked')
       const now=performance.now(),previous=this.attempts.get(b.contents)
       if(previous!==undefined&&now-previous<1000)return result('unavailable',true)
       this.attempts.set(b.contents,now)
-      const lease=this.broker.open(POKEIDLE_EXTENSION,id,DIGEST)
-      try{const hud=await this.broker.read(lease);return current()&&authorized()?result(hud.status,true,hud):result('unavailable',this.consent.current(id)!==null&&this.saved.has(id))}
+      const lease=this.broker.open(POKEIDLE_EXTENSION,id,entry.digest)
+      try{const hud=await this.broker.read(lease);return current()&&authorized()?result(hud.status,true,hud):result('unavailable',this.consent.current(id)!==null&&!!this.authority(id))}
       finally{this.broker.close(lease)}
-    }catch{return result('unavailable',this.consent.current(id)!==null&&this.saved.has(id))}
+    }catch{return result('unavailable',this.consent.current(id)!==null&&!!this.authority(id))}
     finally{this.pending=false}
   }
 }

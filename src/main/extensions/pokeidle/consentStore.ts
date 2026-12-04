@@ -3,6 +3,7 @@ import { atomicWrite } from '../../../shared/workspaceStore'
 import { parseExtensionJson } from '../../../shared/extensions/manifest'
 import { decodeUtf8,digestBytes,exactRecord,readRegularFile } from '../localPackage'
 export const CONSENT_FILE='companion.read-consent.json'
+export const REFRESH_FILE='companion.refresh-fast.json'
 const LIMIT=64*1024,MAX=256
 const uuid=(id:unknown):id is string=>typeof id==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.exec(id)?.[0]===id
 // Local configuration only. Never contains game data or runtime leases.
@@ -11,8 +12,8 @@ export class CompanionConsentStore{
  private pending=0
  private failed=false
  private constructor(private path:string,private scope:string,private ids:Set<string>){}
- static async open(root:string,scope:string){
-  const path=join(root,CONSENT_FILE)
+ static async open(root:string,scope:string,filename=CONSENT_FILE){
+  const path=join(root,filename)
   let bytes:Buffer
   try{bytes=await readRegularFile(path,LIMIT)}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return new CompanionConsentStore(path,scope,new Set());throw e}
   const envelope=exactRecord(parseExtensionJson(decodeUtf8(bytes),LIMIT),['format','payload','sha256'])

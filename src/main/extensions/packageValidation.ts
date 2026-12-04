@@ -4,6 +4,8 @@ import {
   parseExtensionManifest, rejectExtension, type ExtensionManifest
 } from '../../shared/extensions/manifest'
 
+import { dashboardManifestCompatible,parseDynamicDashboard } from '../../shared/extensions/dynamicDashboard'
+
 export type ExtensionPackageEntry = Readonly<{ path: string; bytes: Uint8Array }>
 function decode(bytes: Uint8Array): string {
   try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) }
@@ -34,6 +36,7 @@ export function inspectExtensionPackage(entries: readonly ExtensionPackageEntry[
     if (!bytes) rejectExtension('invalid-inventory')
     if (bytes.length !== file.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) rejectExtension('integrity')
     parseExtensionJson(decode(bytes), extensionLimits.resourceBytes)
+    if(file.path==='dashboard.json'&&(!dashboardManifestCompatible(manifest)||!parseDynamicDashboard(decode(bytes))))rejectExtension('invalid-manifest')
   }
   return manifest
 }

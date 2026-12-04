@@ -6,6 +6,8 @@ import { extensionCompatible, extensionMatchesOrigin, isExtensionOrigin, parseEx
 import { atomicWrite } from '../../shared/workspaceStore'
 import { decodeUtf8, digestBytes, exactRecord, inspectLocalPackage, inspectPackageText, readRegularFile, type LocalPackage } from './localPackage'
 
+import { dashboardManifestCompatible,parseDynamicDashboard,type DynamicDashboard } from '../../shared/extensions/dynamicDashboard'
+
 export const REGISTRY_FILE = 'extensions.registry.json'
 const MAX_PACKAGES = 16, MAX_CONSENTS = 256, MAX_REGISTRY_BYTES = 26 * 1024 * 1024
 type Consent = { accountId: string; origin: string; permissions: ExtensionPermission[] }
@@ -63,6 +65,7 @@ function encodeRegistry(entries: readonly Installed[]): Buffer {
 export class ExtensionRegistry {
   private tail: Promise<void> = Promise.resolve()
   private readonly panels = new WeakMap<LocalPackage, StaticPanel | null>()
+  private readonly dashboards=new WeakMap<LocalPackage,DynamicDashboard|null>()
   private revision = 1
   private pendingChanges = 0
   private constructor(private readonly path: string, private readonly version: string,
@@ -151,6 +154,15 @@ export class ExtensionRegistry {
     const panel = entry ? parseStaticPanel(decodeUtf8(Buffer.from(entry.base64, 'base64'))) : null
     this.panels.set(e.pkg, panel)
     return panel
+  }
+  dashboard(id:string,digest:string):DynamicDashboard|null{
+    const e=this.require(id,digest)
+    if(!extensionCompatible(e.pkg.manifest,this.version)||!dashboardManifestCompatible(e.pkg.manifest))return null
+    if(this.dashboards.has(e.pkg))return this.dashboards.get(e.pkg)??null
+    const raw=exactRecord(parseExtensionJson(e.pkg.text,1_500_000),['format','entries'])
+    const entry=(raw.entries as {path:string;base64:string}[]).find(f=>f.path==='dashboard.json')
+    const dashboard=entry?parseDynamicDashboard(decodeUtf8(Buffer.from(entry.base64,'base64'))):null
+    this.dashboards.set(e.pkg,dashboard);return dashboard
   }
   // A main-only authority snapshot, never an authorization by itself.
   authority(id: string, accountId: string) {

@@ -7,8 +7,8 @@ import { validateExtensionCommand, type CenterResult } from '../../shared/extens
 import { ExtensionRegistry } from './registry'
 import { AccountGenerations } from './accountGenerations'
 import { CompanionPreview } from './pokeidle/companionPreview'
-import { LiveCompanion,DIGEST } from './pokeidle/liveCompanion'
-import { CompanionConsentStore } from './pokeidle/consentStore'
+import { LiveCompanion } from './pokeidle/liveCompanion'
+import { CompanionConsentStore,REFRESH_FILE } from './pokeidle/consentStore'
 import type { WebContents } from 'electron'
 
 function accountOrigin(snapshot:WorkspaceSnapshot,id:string):string|undefined {
@@ -49,9 +49,9 @@ export class ExtensionCenter {
   invalidateLivePanel():void{this.liveCompanion.invalidateAll()}
   cancelPending():void {this.epoch++;this.companion?.invalidateAll();this.liveCompanion.invalidateAll()}
   invalidateAll():void {this.cancelPending();this.generations.invalidateAll()}
-  private constructor(private registry:ExtensionRegistry|null,private readonly snapshot:()=>WorkspaceSnapshot,saved:CompanionConsentStore|null) {this.liveCompanion=new LiveCompanion(snapshot,saved)}
+  private constructor(private registry:ExtensionRegistry|null,private readonly snapshot:()=>WorkspaceSnapshot,saved:CompanionConsentStore|null) {this.liveCompanion=new LiveCompanion(snapshot,registry,saved)}
   static async open(root:string,version:string,snapshot:()=>WorkspaceSnapshot) {
-    const saved=await CompanionConsentStore.open(root,DIGEST).catch(()=>null)
+    const saved=await CompanionConsentStore.open(root,'refresh-preference-v1',REFRESH_FILE).catch(()=>null)
     try { return new ExtensionCenter(await ExtensionRegistry.open(root,version,id=>accountOrigin(snapshot(),id)),snapshot,saved) }
     catch { return new ExtensionCenter(null,snapshot,saved) }
   }
@@ -60,7 +60,7 @@ export class ExtensionCenter {
     if(!registry) return {status:'unavailable',entries:[]}
     const snapshot=this.snapshot()
     return {status,entries:registry.list().map(e=>{
-      const panel=registry.panel(e.manifest.id,e.digest)
+      const panel=registry.panel(e.manifest.id,e.digest),dashboard=registry.dashboard(e.manifest.id,e.digest)
       const accounts=Object.keys(snapshot.accounts).filter(id=>{
         const origin=accountOrigin(snapshot,id)
         return origin!==undefined&&extensionMatchesOrigin(e.manifest,origin)
@@ -69,7 +69,7 @@ export class ExtensionCenter {
         const live=this.generations.resolve(id)?.origin===accountOrigin(snapshot,id)&&snapshot.accounts[id].status==='running'
         return {id,enabled,live}
       })
-      return {manifest:e.manifest,digest:e.digest,compatible:e.compatible,hasPanel:panel!==null,panel:e.compatible&&accounts.some(a=>a.enabled&&a.live)?panel:null,accounts}
+      return {manifest:e.manifest,digest:e.digest,compatible:e.compatible,hasPanel:panel!==null||dashboard!==null,dashboard,panel:e.compatible&&accounts.some(a=>a.enabled&&a.live)?panel:null,accounts}
     })}
   }
   async command(input:unknown,window:BrowserWindow,allowed:()=>boolean):Promise<CenterResult> {
@@ -99,21 +99,24 @@ export class ExtensionCenter {
           t('scope')+': '+(m.scope.kind==='universal'?t('all'):m.scope.origins.join(', ')),
           t('requested')+': '+(m.permissions.join(', ')||t('none')),t('reviewWarning')].join('\n')
         if(!await confirm(review.previousDigest?t('update'):t('review'),detail)) return this.result('cancelled')
+        this.liveCompanion.invalidateAll()
         await registry.install(path,{digest:review.digest,previousDigest:review.previousDigest})
       } else if(input.kind==='remove'){
         const e=registry.list().find(e=>e.manifest.id===input.id&&e.digest===input.digest)
         if(!e) return this.result('failed')
         if(!await confirm(t('removeWarning'),e.manifest.id+' '+e.manifest.version)) return this.result('cancelled')
+        this.liveCompanion.invalidateAll()
         await registry.uninstall(input.id,input.digest)
       } else if(input.kind==='enable'){
         const origin=accountOrigin(this.snapshot(),input.accountId)
         const e=registry.list().find(e=>e.manifest.id===input.id&&e.digest===input.digest)
-        if(!origin||!e?.compatible||!extensionMatchesOrigin(e.manifest,origin)||!registry.panel(input.id,input.digest)) return this.result('failed')
+        if(!origin||!e?.compatible||!extensionMatchesOrigin(e.manifest,origin)||(!registry.panel(input.id,input.digest)&&!registry.dashboard(input.id,input.digest))) return this.result('failed')
         if(!await confirm(t('enableWarning'),e.manifest.id+'\n'+this.snapshot().accounts[input.accountId].name+'\n'+input.accountId+'\n'+origin+'\npanel.render')) return this.result('cancelled')
         if(accountOrigin(this.snapshot(),input.accountId)!==origin) return this.result('failed')
         await registry.enable(input.id,input.accountId,origin,['panel.render'],input.digest)
       } else if(input.kind==='disable'){
         if(!registry.list().some(e=>e.manifest.id===input.id&&e.digest===input.digest)) return this.result('failed')
+        this.liveCompanion.invalidateAccount(input.accountId)
         await registry.disable(input.id,input.accountId)
       }
       return this.result()
