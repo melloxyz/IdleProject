@@ -114,7 +114,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     const captureSession=(ses:Session) => {
       const level=++companionFixtureCount
       ses.protocol.handle('https', req=>{
-        if(req.url==='https://pokeidle.io/app')return new Response('<!doctype html><html class="'+(level%2===0?'modo-economia':'')+'"><body data-initial-active="'+(level%2===0)+'" data-clicks="0"><div id="tr-level">'+level+'</div><div id="tr-gold">1234</div><div id="tr-xp-txt">100 / 250 xp</div><button id="hunt-eco">Economy</button><button id="eco-sair">Scene</button><script>document.querySelector("#hunt-eco").onclick=()=>{document.documentElement.classList.add("modo-economia");document.body.dataset.clicks=String(Number(document.body.dataset.clicks)+1)};document.querySelector("#eco-sair").onclick=()=>document.documentElement.classList.remove("modo-economia")</script></body></html>',{headers:{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'"}})
+        if(req.url==='https://pokeidle.io/app')return new Response('<!doctype html><html class="'+(level%2===0?'modo-economia':'')+'"><body data-initial-active="'+(level%2===0)+'" data-clicks="0"><div id="tr-level">'+level+'</div><div id="tr-gold">1234</div><div id="tr-xp-txt">100 / 250 xp</div><div id="eco-placar"><span class="eco-luz" data-estado="cacando">●</span><b class="eco-tempo">1:30:00</b>'+[['xpTreinador',String(level*1000),'900/h'],['xpPokemon','2500','1500/h'],['lucro','-123','-82/h'],['abates','90','60/h'],['capturas','0','0,0/h']].map(([id,total,rate])=>'<div data-kpi="'+id+'"><b class="eco-kpi-v">'+total+'</b><span class="eco-kpi-h">'+rate+'</span></div>').join('')+'</div><button id="hunt-eco">Economy</button><button id="eco-sair">Scene</button><script>document.querySelector("#hunt-eco").onclick=()=>{document.documentElement.classList.add("modo-economia");document.body.dataset.clicks=String(Number(document.body.dataset.clicks)+1)};document.querySelector("#eco-sair").onclick=()=>document.documentElement.classList.remove("modo-economia")</script></body></html>',{headers:{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'"}})
         if(req.url!==fixtureUrl && req.url!==fixtureUrl+'?ref=fixture') return new Response('blocked',{status:403})
         visits.push(req.url)
         return new Response('<!doctype html><title>Catalog launch fixture</title><p>Isolated game</p>',{headers:{'content-type':'text/html; charset=utf-8'}})
@@ -281,6 +281,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await wait(2300)
       assert(await economyCheck.executeJavaScript('!document.documentElement.classList.contains("modo-economia")'),'manual scene override was forced back to economy')
       console.log('Verified economy default independently for inactive and already-active synthetic accounts; manual scene override respected')
+      await economyCheck.executeJavaScript('document.querySelector("#hunt-eco").click()')
       const pcManifest={schemaVersion:1,id:'idleproject.pokeidle',version:'1.0.0',engine:'>=0.4.0 <1.0.0',name:{en:'Synthetic Companion'},description:{en:'Verification only'},scope:{kind:'game',origins:['https://pokeidle.io']},permissions:['game.state.read'],files:[]}
       await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(pcManifest)).toString('base64')}]}))
       dialog.showOpenDialog=async()=>({canceled:false,filePaths:[packageFile]})
@@ -304,6 +305,17 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await pcClick('read')
       await until(async()=>await value('xp')==='100 / 250','Companion HUD read')
       const firstLevel=await value('level')
+      const huntValue=(key:string)=>run('document.querySelector("[data-hunt-value='+key+']")?.textContent')
+      const huntRate=(key:string)=>run('document.querySelector("[data-hunt-rate='+key+']")?.textContent')
+      const huntStatus=()=>run('document.querySelector("[data-testid=hunt-analyzer]")?.dataset.huntStatus')
+      await until(async()=>await huntStatus()==='ready'&&await huntValue('profit')==='-123'&&await huntValue('captures')==='0'&&await huntRate('kills')==='60/h'&&await huntValue('elapsed')==='01:30:00','Hunt totals and rates')
+      const firstTrainer=await huntValue('trainer')
+      await economyCheck.executeJavaScript('document.querySelector(".eco-luz").setAttribute("data-estado","caindo")')
+      await wait(1100);await pcClick('read')
+      await until(async()=>await huntStatus()==='stale'&&await huntValue('trainer')==='—','Hunt disconnected data discarded')
+      await economyCheck.executeJavaScript('document.querySelector(".eco-luz").setAttribute("data-estado","cacando")')
+      await wait(1100);await pcClick('read')
+      await until(async()=>await huntStatus()==='ready'&&await huntValue('trainer')===firstTrainer,'Hunt reconnect fresh sample')
       await until(async()=>!liveViews().get(pcA.id)?.visible&&liveViews().get(pcB.id)?.visible,'Companion full view remains isolated')
       const expected=liveViews().get(pcA.id)!.lastBounds!
       await until(async()=>{const panelRect=await run('(()=>{const e=document.querySelector("[data-testid=companion-panel]");if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}})()') as {x:number;y:number;width:number;height:number}|null;return panelRect&&(['x','y','width','height'] as const).every(key=>Math.abs(panelRect[key]-expected[key])<=1)},'Companion full view exact bounds')
@@ -326,9 +338,16 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await pcClick('read')
       await until(async()=>await value('xp')==='100 / 250','Companion second HUD')
       assert(await value('level')!==firstLevel,'Companion same account data returned')
+      assert(await huntValue('trainer')!==firstTrainer,'Hunt same account data returned')
+      const secondContents=liveViews().get(pcB.id)!.view.webContents
+      await secondContents.executeJavaScript('document.querySelector(\'[data-kpi="xpPokemon"] .eco-kpi-v\').textContent="invalid"')
+      await wait(1100);await pcClick('read')
+      await until(async()=>await huntStatus()==='partial'&&await huntValue('pokemon')==='—','Hunt malformed field unavailable')
       await pcClick('disable')
       await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'Companion revoked')
       assert(await value('level')==='—','Companion stale revoked data')
+      assert(await huntValue('trainer')==='—','Hunt stale revoked data')
+      console.log('Verified PC3 Hunt totals/rates, signed profit, zero captures, distinct account data, disconnected/reconnect and malformed/revoked data')
       await run('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))')
       await until(()=>run('!document.querySelector("[data-testid=companion-panel]")'),'Companion Escape')
       await openCompanion('Companion A')
