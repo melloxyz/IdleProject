@@ -9,6 +9,7 @@ import { PanelConsent,eligibleLiveAccount } from './liveConsent'
 import { liveViews } from '../../views'
 import { liveText } from '../../../shared/extensions/liveText'
 import { AutomaticInventoryCache,INVENTORY_SCAN_INTERVAL } from './automaticInventory'
+import { enrichCatalog } from './catalogEnrichment'
 import { AutomaticMarketCache,MARKET_SCAN_INTERVAL } from './automaticMarket'
 import { inventoryText } from '../../../shared/extensions/inventoryText'
 import type { CompanionConsentStore } from './consentStore'
@@ -138,7 +139,7 @@ export class LiveCompanion{
         const sample=this.inventoryCache.get(cacheBinding,performance.now())
         if(this.marketRequested)this.marketCache.accept(cacheBinding,hud.market??{status:'unavailable',rows:[]},performance.now(),version===6?hud.catalog:undefined)
         const market=version>=5?this.marketCache.get(cacheBinding,performance.now()):null
-        return result(hud.status,true,Object.freeze({...hud,...(sample?{inventory:sample.inventory,inventoryAgeSeconds:sample.ageSeconds}:{}),...(market?{market:market.market,marketAgeSeconds:market.ageSeconds,...(market.catalog?{catalog:market.catalog}:{})}:{})}))
+        return result(hud.status,true,Object.freeze({...hud,...(sample?{inventory:sample.inventory,inventoryAgeSeconds:sample.ageSeconds}:{}),...(market?{market:market.market,marketAgeSeconds:market.ageSeconds,...(market.catalog?{catalog:enrichCatalog(market.catalog,sample?.inventory)}:{})}:{})}))
       }finally{this.broker.close(lease)}
     }catch{if(this.scanRequested)this.inventoryCache.clear();if(this.marketRequested)this.marketCache.clear();return result('unavailable',this.consent.current(id)!==null&&!!this.authority(id))}
     finally{this.scanRequested=false;this.marketRequested=false;this.pending=false}

@@ -1,4 +1,4 @@
-import {MAX_VISIBLE_ROWS,type VisibleSlice,type InventoryRow,type MarketRow,type CatalogRow} from '../../../shared/extensions/inventoryMarket'
+import {MAX_VISIBLE_ROWS,CATALOG_CATEGORIES,type CatalogCategory,type VisibleSlice,type InventoryRow,type MarketRow,type CatalogRow} from '../../../shared/extensions/inventoryMarket'
 function exact(value:unknown,keys:readonly string[]):value is Record<string,unknown>{
  return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k))
 }
@@ -20,6 +20,11 @@ function count(raw:unknown):number|null{
  const n=Number(text.replace(/[.,]/g,''))
  return Number.isSafeInteger(n)&&n>=0?n:null
 }
+function itemId(raw:unknown):number|undefined{
+ if(typeof raw!=='string'||!/^\d{1,12}$/.test(raw))return undefined
+ const n=Number(raw);return Number.isSafeInteger(n)&&n>0?n:undefined
+}
+function categoryOf(raw:unknown):CatalogCategory|undefined{return typeof raw==='string'&&CATALOG_CATEGORIES.includes(raw as CatalogCategory)?raw as CatalogCategory:undefined}
 function slice<T>(raw:unknown,project:(v:unknown)=>T|null,allowEmpty:boolean):VisibleSlice<T>{
  const unavailable=():VisibleSlice<T>=>Object.freeze({status:'unavailable',rows:Object.freeze([])})
  if(!exact(raw,['rows','empty','truncated']))return unavailable()
@@ -31,17 +36,18 @@ function slice<T>(raw:unknown,project:(v:unknown)=>T|null,allowEmpty:boolean):Vi
 }
 export function projectInventory(raw:unknown):VisibleSlice<InventoryRow>{
  return slice(raw,v=>{
-  if(!exact(v,['name','quantity'])&&!exact(v,['name','quantity','sprite']))return null
-  const label=name(field(v,'name')),quantity=count(field(v,'quantity'))
-  const image=sprite(field(v,'sprite'))
-  return label!==null&&quantity!==null?{name:label,quantity,...(image?{sprite:image}:{})}:null
+  if(!v||typeof v!=='object'||Array.isArray(v)||!['name','quantity'].every(k=>Object.hasOwn(v,k))||Reflect.ownKeys(v).some(k=>typeof k!=='string'||!['name','quantity','sprite','itemId','category'].includes(k)))return null
+  const record=v as Record<string,unknown>,label=name(field(record,'name')),quantity=count(field(record,'quantity'))
+  const image=sprite(field(record,'sprite')),id=itemId(field(record,'itemId')),category=categoryOf(field(record,'category'))
+  return label!==null&&quantity!==null?{name:label,quantity,...(image?{sprite:image}:{}),...(id?{itemId:id}:{}),...(category?{category}:{})}:null
  },true)
 }
 export function projectCatalog(raw:unknown):VisibleSlice<CatalogRow>{
  return slice(raw,v=>{
-  if(!exact(v,['name','gold','kind']))return null
-  const label=name(field(v,'name')),gold=count(field(v,'gold')),kind=field(v,'kind')
-  return label!==null&&gold!==null&&gold>0&&(kind==='item'||kind==='species')?{name:label,gold,kind}:null
+  if(!v||typeof v!=='object'||Array.isArray(v)||!['name','gold','kind'].every(k=>Object.hasOwn(v,k))||Reflect.ownKeys(v).some(k=>typeof k!=='string'||!['name','gold','kind','sprite','category','itemId'].includes(k)))return null
+  const record=v as Record<string,unknown>
+  const label=name(field(record,'name')),gold=count(field(record,'gold')),kind=field(record,'kind'),image=sprite(field(record,'sprite')),category=categoryOf(field(record,'category')),id=itemId(field(record,'itemId'))
+  return label!==null&&gold!==null&&gold>0&&(kind==='item'||kind==='species')?{name:label,gold,kind,...(image?{sprite:image}:{}),...(kind==='item'&&category?{category}:{}),...(kind==='item'&&id?{itemId:id}:{})}:null
  },false)
 }
 export function projectMarket(raw:unknown):VisibleSlice<MarketRow>{

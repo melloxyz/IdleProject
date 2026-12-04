@@ -100,23 +100,18 @@ const READ_OVERVIEW=String.raw`(() => {
   return {...base,inventory,market};
 })()`
 
-const READ_CAPTURE=String.raw`(() => {
-  const base=${READ_COMPANION};
-  if(!base)return null;
-  const visible=n=>n.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
-  const one=(root,selector)=>{
-    if(!root)return null;
-    const nodes=root.querySelectorAll(selector);
-    return nodes.length===1&&visible(nodes[0])?nodes[0]:null;
-  };
-  const text=(n,max)=>{
-    const value=n?.textContent;
-    return typeof value==='string'&&value.length<=max?value:null;
-  };
+const READ_SPRITE=String.raw`(()=>{
+ const one=(root,selector)=>{const nodes=root.querySelectorAll(selector);return nodes.length===1&&nodes[0].checkVisibility({checkOpacity:true,checkVisibilityCSS:true})?nodes[0]:null;};
   // Cache only public raster assets in this isolated world, never account data.
   // Decode the existing game image even if its card is removed during the sweep.
   // No new Image(), fetch, raw URL or arbitrary screenshot crosses the boundary.
   const spriteCache=globalThis.__idleprojectPublicSpriteCache??=new Map();
+  // Bounded LRU: evict only completed public images, never duplicate pending decodes.
+  const room=key=>{
+    if(spriteCache.has(key)||spriteCache.size<256)return true;
+    for(const [old,value] of spriteCache){if(typeof value==='string'){spriteCache.delete(old);return true;}}
+    return false;
+  };
   const asset=src=>{
     try{
       const u=new URL(src,location.href);
@@ -132,7 +127,7 @@ const READ_CAPTURE=String.raw`(() => {
     ctx.drawImage(img,(24-w)/2,(24-h)/2,w,h);
     const data=canvas.toDataURL('image/png');return data.length<=6500?data:null;
   };
-  const sprite=root=>{
+  return root=>{
     if(!root)return null;
     try{
       const img=one(root,'img');
@@ -140,10 +135,10 @@ const READ_CAPTURE=String.raw`(() => {
       const key=asset(img.currentSrc||img.src);
       if(!key||img.complete&&!img.naturalWidth)return null;
       const existing=spriteCache.get(key);
-      if(typeof existing==='string')return existing;
+      if(typeof existing==='string'){spriteCache.delete(key);spriteCache.set(key,existing);return existing;}
       const png=encode(img,key);
-      if(png){if(spriteCache.size<256||spriteCache.has(key))spriteCache.set(key,png);return png;}
-      if(!spriteCache.has(key)&&spriteCache.size<256){
+      if(png){if(room(key)){spriteCache.delete(key);spriteCache.set(key,png);}return png;}
+      if(!spriteCache.has(key)&&room(key)){
         const pending={};spriteCache.set(key,pending);
         img.decode().then(()=>{
           if(spriteCache.get(key)!==pending)return;
@@ -154,6 +149,22 @@ const READ_CAPTURE=String.raw`(() => {
       return null;
     }catch{return null;}
   };
+})()`
+
+const READ_CAPTURE=String.raw`(() => {
+  const base=${READ_COMPANION};
+  if(!base)return null;
+  const visible=n=>n.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+  const one=(root,selector)=>{
+    if(!root)return null;
+    const nodes=root.querySelectorAll(selector);
+    return nodes.length===1&&visible(nodes[0])?nodes[0]:null;
+  };
+  const text=(n,max)=>{
+    const value=n?.textContent;
+    return typeof value==='string'&&value.length<=max?value:null;
+  };
+  const sprite=(${READ_SPRITE});
   const grid=one(one(document,'#bolsa-corpo'),'.bolsa-grade:not(.bolsa-lixeira-on)');
   let inventory=null,market=null;
   if(grid){
@@ -226,6 +237,9 @@ const READ_CATALOG=String.raw`(root)=>{
  const table=itemMode?one(root,'.cmi-tabela'):root;
  if(!table)return null;
  const entries=table.querySelectorAll(itemMode?'.cmi-linha:not(.sem)':'.cm-card-especie:not(.cm-fechado)');
+ const sprite=(${READ_SPRITE});
+ const categories=box.querySelectorAll('.cm-filtro.on[data-cat]');
+ const category=itemMode&&categories.length===1?categories[0].getAttribute('data-cat'):null;
  const rows=[];
  for(let i=0;i<Math.min(entries.length,100);i++){
   const row=entries[i];
@@ -235,7 +249,7 @@ const READ_CATALOG=String.raw`(root)=>{
   if(!label||prices.length!==1||!one(prices[0],'img[alt="ouro"]'))continue;
   const price=prices[0],exact=price.closest('.cm-preco')?.getAttribute('title')??price.textContent;
   if(typeof exact!=='string'||exact.length>32||typeof label.textContent!=='string'||label.textContent.length>120)continue;
-  rows.push({name:label.textContent,gold:exact,kind:itemMode?'item':'species'});
+  rows.push({name:label.textContent,gold:exact,kind:itemMode?'item':'species',category,itemId:itemMode?row.getAttribute('data-item'):null,sprite:sprite(one(row,itemMode?'.cmi-ico':'.cm-arte'))});
  }
  return {rows,empty:false,truncated:entries.length>100};
 }`

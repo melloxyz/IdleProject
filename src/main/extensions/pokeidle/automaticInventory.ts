@@ -71,6 +71,8 @@ export const AUTOMATIC_INVENTORY_SOURCE=String.raw`(readCategory)=>{
     const row=slice.rows[i];
     const image=cards[i].querySelector('.mk-ico img');
     if(image&&/\/menu-bolsa\.png$/i.test(image.currentSrc))row.sprite=null;
+    if(id.startsWith('i'))row.itemId=id.slice(1);
+    row.category=({treinador:'trainer',raros:'rare',pedras:'stone',outros:'other'})[category];
     rows.push(row);
    }
    const back=button(modal,'#modal-voltar');
