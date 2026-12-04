@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.16] - 2026-12-04
+
+### Changed
+- Extend the synthetic reliability suite to verify that a native setting confirmation cannot dispatch after the Companion panel closes.
+
 ## [0.4.15] - 2026-12-04
 
 ### Added

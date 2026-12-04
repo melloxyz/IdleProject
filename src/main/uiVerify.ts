@@ -607,7 +607,30 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       assert(await secondContents.executeJavaScript('document.body.dataset.captureClicks==="3"'),'exactly three confirmed native clicks')
       await secondContents.executeJavaScript('document.querySelector("#tr-ativos").remove()')
       await until(()=>run('document.querySelector("[data-native-control=captureUntilCaught]")?.disabled===true'),'missing VIP blocks activation')
-      await pcClick('return')
+      // PC7: invalidate a pending native confirmation before it can dispatch.
+      // The fixture holds the dialog while the owner closes the selected panel.
+      await pcClick('pause')
+      await until(()=>run('document.querySelector("[data-testid=companion-panel]")?.getAttribute("aria-busy")==="false"'),'idle before delayed confirmation')
+      await secondContents.executeJavaScript('document.body.dataset.reviveClicks="0";document.querySelector("#auto-revive").addEventListener("change",()=>{document.body.dataset.reviveClicks="1"})')
+      let releaseConfirmation!:()=>void
+      const confirmationHeld=new Promise<void>(resolve=>{releaseConfirmation=resolve})
+      let confirmationOpened=false
+      dialog.showMessageBox=async()=>{confirmationOpened=true;await confirmationHeld;return {response:1,checkboxChecked:false}}
+      const delayedWrite=run('window.idleproject.companionCommand('+JSON.stringify({kind:'automationSet',accountId:pcB.id,key:'autoRevive',desired:false,expected:true})+')')
+      try {
+        await until(async()=>confirmationOpened,'PC7 native confirmation pending')
+        await pcClick('return')
+        await until(()=>run('!document.querySelector("[data-testid=companion-panel]")'),'PC7 panel closed during confirmation')
+        await until(async()=>!(await liveCommand('status') as {authorized:boolean}).authorized,'PC7 pending confirmation lease revoked')
+      } finally {
+        releaseConfirmation()
+        dialog.showMessageBox=async()=>({response:1,checkboxChecked:false})
+      }
+      const delayedOutcome=await delayedWrite as {authorized:boolean;automationOutcome?:string}
+      assert(!delayedOutcome.authorized&&delayedOutcome.automationOutcome==='blocked','PC7 delayed confirmation rejected after panel close')
+      assert(await secondContents.executeJavaScript('document.querySelector("#auto-revive").checked===true&&document.body.dataset.reviveClicks==="0"&&document.body.dataset.captureClicks==="3"'),'PC7 no late native click after closure')
+      console.log('Verified PC7 pending native confirmation invalidated on panel closure; no late setting write')
+
       assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'v8 closed lease')
       console.log('Verified native controls v8: renewed consent, per-change confirmation/cancel, one native click, capture exclusivity, disable and missing VIP guard; server acknowledgement not claimed')
 
