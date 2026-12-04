@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.14] - 2026-12-04
+
+### Added
+- Add Companion overview v2 with bounded read-only visible inventory quantities and gold community history rows.
+
 ## [0.4.13] - 2026-12-04
 
 ### Added
