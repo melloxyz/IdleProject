@@ -28,6 +28,7 @@ import { verifyExtensionRegistry } from './extensions/registryVerify'
 import { verifyExtensionIsolation } from './extensions/isolationVerify'
 import { verifyCapabilityBroker } from './extensions/brokerVerify'
 import { verifyPokeIdleHud } from './extensions/pokeidle/hudVerify'
+import { validateCompanionCommand } from '../shared/extensions/companion'
 import { ExtensionCenter } from './extensions/center'
 import { REGISTRY_FILE } from './extensions/registry'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
@@ -503,6 +504,12 @@ function registerIpc(): void {
     })
     return snapshot
   },2)
+  trustedHandle('idleproject:companionCommand', command => {
+    if(!validateCompanionCommand(command))return rejectPayload()
+    const window=mainWindow
+    if(!verifying||!window||window.isDestroyed()||!extensionCenter?.verificationCompanionController)return {status:'preview',authorized:false,hud:null}
+    return extensionCenter.verificationCompanionController.command(command,window,()=>mainWindow===window&&!importing&&!quitPending&&!updatePreparing)
+  },1)
   trustedHandle('idleproject:extensionCommand', command => {
     const window = mainWindow
     if (!extensionCenter || !window || window.isDestroyed()) return {status:'unavailable',entries:[]}
@@ -704,7 +711,7 @@ async function startPrimary(): Promise<void> {
           beginQuit()
           return
         }
-        await verifyUi(mainWindow)
+        await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents))
         await verifyCoreSecurity(mainWindow, preloadPath)
         await verifyExtensionRegistry(app.getVersion())
         await verifyExtensionIsolation(mainWindow)

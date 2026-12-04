@@ -1,5 +1,6 @@
 import type { WorkspaceAction } from './workspace'
 import type { ExtensionCommand, CenterResult } from './extensions/center'
+import type { CompanionCommand, CompanionResult } from './extensions/companion'
 import type { CatalogLaunchRequest } from './catalog/launch'
 import type { MetricsPayload, NavigationState, StageReport, WorkspaceSnapshot } from './types'
 import type { UpdateCommand, UpdateStatus } from './updateStatus'
@@ -17,6 +18,7 @@ export type NavCommand =
 export type WindowCommand = 'min' | 'max' | 'close' | 'isMaximized' | 'quit'
 
 export type IdleProjectAPI = {
+  companionCommand: (command: CompanionCommand) => Promise<CompanionResult>
   extensionCommand: (command: ExtensionCommand) => Promise<CenterResult>
   onExtensionChanged: (handler: () => void) => () => void
   getCatalogSnapshot: () => Promise<CatalogSnapshot>

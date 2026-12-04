@@ -7,6 +7,7 @@ import type { WorkspaceAction } from '@shared/workspace'
 import type { RuntimeIssue } from '@shared/resilience'
 
 const api: IdleProjectAPI = {
+  companionCommand: command => ipcRenderer.invoke('idleproject:companionCommand', command),
   extensionCommand: command => ipcRenderer.invoke('idleproject:extensionCommand', command),
   onExtensionChanged: handler => {
     const listen=()=>handler()
