@@ -1,4 +1,4 @@
-import { app, dialog, type BrowserWindow, type Session, type WebContents } from 'electron'
+import { app, dialog, BrowserWindow, type Session, type WebContents } from 'electron'
 import { companionText } from '@shared/extensions/companion'
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
@@ -370,6 +370,12 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     await until(async()=>liveViews().get(accountId)?.view.webContents.getURL()===url && !liveViews().get(accountId)?.view.webContents.isLoadingMainFrame(),'start account')
     await until(()=>run('!document.querySelector("#games-hub")'),'game stage after manual creation')
     const native = liveViews().get(accountId)!.view
+    assert((await state()).accounts[accountId].muted&&native.webContents.isAudioMuted(),'new account starts muted')
+    await until(()=>run('!!document.querySelector("header [data-audio-state=muted].text-red-500")'),'muted red audio icon')
+    await click('unmute','header')
+    await until(async()=>!(await state()).accounts[accountId].muted&&!native.webContents.isAudioMuted()&&await run('!!document.querySelector("header [data-audio-state=enabled].text-emerald-500")'),'unmuted green audio icon')
+    await click('mute','header')
+    await until(async()=>native.webContents.isAudioMuted(),'muted again')
     await native.webContents.executeJavaScript('localStorage.setItem("hub-session","retained");window.hubTicks=0;setInterval(()=>window.hubTicks++,50)')
     await click('newTab','header')
     await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Hub via plus')
@@ -436,8 +442,41 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     await until(async()=> (await state()).theme==='dark','restore theme')
     await click('save','[role=dialog]')
     await until(()=>run('!document.querySelector("[role=dialog]")'),'settings close')
-    // Cleanup synthetic workspace before the independent security regression fixture.
-    await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/delete',id:tabId,wipeAccounts:false})+')')
+    // Exercise actual tab X, cancel, confirm, native session disposal and fresh identity.
+    await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:accountId,status:'running'})+')')
+    await until(async()=>liveViews().get(accountId)?.view.webContents.getURL()===url&&!liveViews().get(accountId)?.view.webContents.isLoadingMainFrame(),'restart removal fixture')
+    const removing=liveViews().get(accountId)!.view.webContents
+    const removedSession=removing.session
+    await removing.executeJavaScript('localStorage.setItem("removal-test","old");document.cookie="removeFixture=old; path=/"')
+    assert((await removedSession.cookies.get({url,name:'removeFixture'})).length===1,'seed removal cookie')
+    await click('closeTab','header')
+    await until(()=>run('Boolean(document.querySelector("[role=dialog]"))'),'remove game confirmation')
+    await click('cancel','[role=dialog]')
+    await until(()=>run('!document.querySelector("[role=dialog]")'),'cancel removal')
+    assert((await state()).accounts[accountId]?.status==='running'&&!removing.isDestroyed(),'cancel removed account')
+    await click('closeTab','header')
+    await click('removeGameTab','[role=dialog]')
+    await until(async()=>!(await state()).tabs.some(t=>t.id===tabId)&&!(await state()).accounts[accountId]&&!liveViews().has(accountId)&&await run('!document.querySelector("[role=dialog]")'),'confirmed removal and cleanup')
+    assert(removing.isDestroyed(),'removed renderer remains alive')
+    assert((await removedSession.cookies.get({url,name:'removeFixture'})).length===0,'removed session cookie retained')
+    const probe=new BrowserWindow({show:false,webPreferences:{session:removedSession,sandbox:true,contextIsolation:true,nodeIntegration:false}})
+    try{await probe.loadURL(url);assert(await probe.webContents.executeJavaScript('localStorage.getItem("removal-test")===null'),'removed partition retained localStorage')}
+    finally{probe.destroy()}
+    await clickHub('manual')
+    await fill(0,'E2E Fresh');await fill(1,url);await click('create','[role=dialog]')
+    await until(async()=> (await state()).tabs.some(t=>t.name==='E2E Fresh'),'fresh game')
+    const freshTab=(await state()).tabs.find(t=>t.name==='E2E Fresh')!.id
+    await click('addAccount','aside')
+    await fill(0,'Fresh Player');await click('create','[role=dialog]')
+    await until(async()=>Object.values((await state()).accounts).some(a=>a.name==='Fresh Player'),'fresh account')
+    const fresh=Object.values((await state()).accounts).find(a=>a.name==='Fresh Player')!
+    assert(fresh.id!==accountId&&freshTab!==tabId&&fresh.muted,'fresh account identity/default')
+    await click('startAccount','main')
+    await until(async()=>liveViews().get(fresh.id)?.view.webContents.getURL()===url&&!liveViews().get(fresh.id)?.view.webContents.isLoadingMainFrame(),'fresh account started')
+    const freshContents=liveViews().get(fresh.id)!.view.webContents
+    assert(await freshContents.executeJavaScript('localStorage.getItem("removal-test")===null&&!document.cookie.includes("removeFixture")'),'fresh account inherited deleted session')
+    await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/delete',id:freshTab,wipeAccounts:true})+')')
+    console.log('Verified default muted native account, red/green icons, confirmed tab deletion, cancellation, cookie cleanup and fresh isolated account')
     console.log('Verified UI E2E: version, invalid URL, create game/account, start, layout, theme, export, invalid/valid import, settings close')
   } finally {
     dialog.showSaveDialog=originalSave;dialog.showOpenDialog=originalOpen;dialog.showMessageBox=originalMessage;dialog.showErrorBox=originalError

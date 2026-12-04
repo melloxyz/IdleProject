@@ -165,7 +165,7 @@ export function Stage({companionId,onCompanion,onCompanionClose}:{companionId:st
                     label={account.muted ? t(locale, 'unmute') : t(locale, 'mute')}
                     onPress={() => void dispatch({ type: 'account/setMuted', id: account.id, muted: !account.muted })}
                   >
-                    {account.muted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
+                    {account.muted ? <VolumeX className="size-3.5 text-red-600" data-audio-state="muted" /> : <Volume2 className="size-3.5 text-emerald-700" data-audio-state="enabled" />}
                   </Mini>
                   <Mini
                     label={t(locale, 'popOut')}

@@ -7,6 +7,7 @@ import type { CatalogEntry } from '@shared/catalog/types'
 import { matchCatalogTabs } from '@shared/catalog/matching'
 import { validateCatalogLaunch } from '@shared/catalog/launch'
 import { tabById } from '@shared/workspace'
+import { tabRemovalAction } from '@shared/tabRemoval'
 import { dispatch, runDialogCommand, useAppStore } from '../store'
 import { SettingsModal } from './Settings'
 import { ShellModal } from './ShellModal'
@@ -53,6 +54,10 @@ export function Dialogs() {
 
   if (dialog.id === 'tab-create') {
     return <TabModal onClose={close} />
+  }
+
+  if (dialog.id === 'tab-remove') {
+    return <TabRemovalModal key={dialog.tabId} tabId={dialog.tabId} onClose={close}/>
   }
 
   if (dialog.id === 'tab-rename') {
@@ -106,6 +111,32 @@ export function Dialogs() {
   }
 
   return null
+}
+
+function TabRemovalModal({tabId,onClose}:{tabId:string;onClose:()=>void}) {
+  const snapshot=useAppStore(s=>s.snapshot),locale=snapshot.locale
+  const tab=tabById(snapshot,tabId)
+  const count=Object.values(snapshot.accounts).filter(a=>a.tabId===tabId).length
+  const [pending,setPending]=useState(false),[failed,setFailed]=useState(false)
+  const busy=useRef(false)
+  const close=()=>{if(!busy.current)onClose()}
+  const submit=async()=>{
+    if(busy.current||!tab)return
+    busy.current=true;setPending(true);setFailed(false)
+    try{await dispatch(tabRemovalAction(tabId));onClose()}
+    catch{setFailed(true);busy.current=false;setPending(false)}
+  }
+  return <ShellModal title={t(locale,'removeGameTab')} onClose={close} keyboardDismissDisabled={pending} footer={<>
+    <Button variant="secondary" isDisabled={pending} onPress={close}>{t(locale,'cancel')}</Button>
+    <Button variant="danger" isDisabled={pending||!tab} onPress={()=>void submit()}>{t(locale,'removeGameTab')}</Button>
+  </>}>
+    <div className="flex flex-col gap-3">
+      <p className="break-words font-semibold">{tab?.name??''}</p>
+      <p className="text-sm text-muted">{t(locale,'removeGameTabBody')}</p>
+      <p className="text-sm text-muted">{t(locale,'removeGameTabAccounts')}: {count}</p>
+      {failed?<p role="alert" className="text-sm text-danger">{t(locale,'runtimeOperationFailed')}</p>:null}
+    </div>
+  </ShellModal>
 }
 
 function PromptModal({

@@ -443,7 +443,7 @@ function reduceWorkspace(snapshot: WorkspaceSnapshot, action: WorkspaceAction): 
         url,
         homeUrl: url,
         status: 'closed',
-        muted: false,
+        muted: true,
         zoomFactor: 1,
         lastActivityAt: null,
         poppedOut: false,

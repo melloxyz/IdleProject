@@ -54,7 +54,7 @@ export function validateAction(v: unknown, s: WorkspaceSnapshot): v is Workspace
     case 'tab/rename': return fields('id', 'name') && tab() && text(v.name)
     case 'tab/reorder': return fields('orderedIds') && ids(v.orderedIds, id => tabId(id, s))
     case 'tab/close': case 'tab/reopen': case 'tab/activate': return fields('id') && tab()
-    case 'tab/delete': return fields('id', 'wipeAccounts') && tab() && bool(v.wipeAccounts)
+    case 'tab/delete': return fields('id', 'wipeAccounts') && tab() && v.wipeAccounts === true
     case 'tab/layout': return fields('id', 'layout') && tab() && oneOf(v.layout, ['grid', 'single', 'columns', 'rows', 'free'])
     case 'account/create': return shape(v, ['type', 'tabId'], ['name', 'color', 'url']) && tabId(v.tabId, s) &&
       (v.name === undefined || text(v.name)) && (v.color === undefined || color(v.color)) &&
