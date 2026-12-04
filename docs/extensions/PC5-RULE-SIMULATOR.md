@@ -1,0 +1,13 @@
+# PC5: offline rule simulator
+
+## Scope
+An intentionally isolated, deterministic simulator for fictional in-game gold buy/sell rules. It is not a trading bot, a pricing forecast, a real-account backtest or an executable order generator. It does not accept live observations, network/IPC commands, actual accounts, credentials, real currency or Gems. No persistence, scheduler, market write capability or changes to native VIP operations.
+
+## Core contract
+Single explicit asset, currency gold, side, requested quantity, unit price limit (maximum for buy, minimum for sell), cumulative gold and quantity caps, explicit fee in basis points, freshness, cooldown and rolling per-minute action limit. Whole-number accounting with BigInt intermediate amounts and fee rounded upward. Buy gold cap includes fee; sell cap counts gross turnover, proceeds are net of fee. Each simulated action requires sufficient fictional balance or holdings and advertised quantity; all-or-nothing, no partial fills. One attempt per quote ID per run (including rejected quotes), chronological timestamps, at most 500 events, strict exact-key validation, finite safe integer bounds, no future or stale quotes or missing price/quantity. An explicit fixture stop latches for the rest of the run. Every event returns one audit reason, with gross, fee and cost/proceeds for simulated actions. Invalid input rejects the entire scenario before evaluation. Independent runs reset ledger and deduplication; no cross-run or durable idempotency is claimed.
+
+## Companion
+SDK dashboard v9, extension 0.3.0, host >=0.4.15. New Simulator tab accepts fictional asset, side, limits and initial balances, replays a small deterministic fixture of quote changes, duplicates, incomplete/stale data, low quantity and emergency stop. Localized results and audit. No live game data flows into the simulator; it runs before live read consent. Opening the tab pauses scheduling of new Companion reads (an already in-flight read may finish); existing VIP operations remain separately confirmed under v8/v9. No game IPC or changes are initiated by simulation. No new manifest permissions. Configuration is ephemeral and resets when the panel unmounts.
+
+## Acceptance
+Unit tests and synthetic Electron fixture; owner checks the form, results and reasons. Fees/prices are fictional, not game fee estimates. No production market completeness or price/execution guarantees. Do not move to PC6 without separate approval and verified permitted interface, reliable identity, data completeness, authority, acknowledgement, durable idempotency and stop semantics. If these are unavailable remain offline/manual. Issue #46 remains deferred.

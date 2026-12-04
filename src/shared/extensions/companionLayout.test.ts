@@ -7,6 +7,6 @@ describe('Companion sections',()=>{
   expect(companionSections(7)).toEqual(['dashboard','hunt','inventory','market','automation'])
  })
  it('provides localized navigation for every supported locale',()=>{
-  for(const locale of ['en','pt','es','zh-Hans'] as const)for(const key of companionSections(7))expect(companionLayoutText(locale,key)).toBeTruthy()
+  for(const locale of ['en','pt','es','zh-Hans'] as const)for(const key of companionSections(9))expect(companionLayoutText(locale,key)).toBeTruthy()
  })
 })

@@ -1,7 +1,7 @@
 {
-  "version": 8,
-  "provider": "pokeidle.native-controls.v8",
-  "sections": ["inventory", "market", "automation"],
+  "version": 9,
+  "provider": "pokeidle.simulator.v9",
+  "sections": ["inventory", "market", "automation", "simulator"],
   "metrics": [
     "trainer",
     "pokemon",

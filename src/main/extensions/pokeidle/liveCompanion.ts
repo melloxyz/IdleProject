@@ -31,7 +31,7 @@ export class LiveCompanion{
     const version=e&&e.digest===this.digest?this.registry?.dashboard(e.manifest.id,e.digest)?.version??1:1
     if(version===1||version===2||version===3)return version
     return this.scanRequested?4:version>=5&&this.marketRequested?(version>=6?6:5):1
-  },()=>{const e=this.entry();const v=e&&e.digest===this.digest?this.registry?.dashboard(e.manifest.id,e.digest)?.version:0;return v===7||v===8?v:0})
+  },()=>{const e=this.entry();const v=e&&e.digest===this.digest?this.registry?.dashboard(e.manifest.id,e.digest)?.version:0;return v===7?7:v===8||v===9?8:0})
   private window:BrowserWindow|null=null
   private allowed:()=>boolean=()=>false
   private digest:string|null=null
@@ -113,7 +113,7 @@ export class LiveCompanion{
         if(authorized())return result('ready',true)
         const locale=this.snapshot().locale
         const dashboardVersion=registry.dashboard(entry.manifest.id,entry.digest)?.version??1
-        const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+(dashboardVersion>=6?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent')+'\n'+inventoryText(locale,'catalogConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===5?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===4?'\n'+inventoryText(locale,'automaticConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===3?'\n'+inventoryText(locale,'consent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===2?'\n'+inventoryText(locale,'legacyConsent'):'')+(dashboardVersion>=7?'\n'+nativeAutomationText(locale,'consent'):'')+(dashboardVersion===8?'\n'+nativeAutomationText(locale,'controlConsent'):'')+'\n'+liveText(locale,'consent')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN+'\n'+entry.manifest.version+'\n'+entry.digest,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
+        const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+(dashboardVersion>=6?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent')+'\n'+inventoryText(locale,'catalogConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===5?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===4?'\n'+inventoryText(locale,'automaticConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===3?'\n'+inventoryText(locale,'consent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===2?'\n'+inventoryText(locale,'legacyConsent'):'')+(dashboardVersion>=7?'\n'+nativeAutomationText(locale,'consent'):'')+(dashboardVersion>=8?'\n'+nativeAutomationText(locale,'controlConsent'):'')+'\n'+liveText(locale,'consent')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN+'\n'+entry.manifest.version+'\n'+entry.digest,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
         if(response.response!==1||!current())return result('locked')
         await registry.enable(POKEIDLE_EXTENSION,id,POKEIDLE_ORIGIN,['panel.render','game.state.read'],entry.digest)
         this.denied.delete(id)
@@ -122,7 +122,7 @@ export class LiveCompanion{
       }
       if(!authorized())return result('locked')
       if(input.kind==='automationSet'){
-        if(registry.dashboard(entry.manifest.id,entry.digest)?.version!==8||liveViews().get(id)?.visible!==false)return result('ready',true,null,'blocked')
+        if((registry.dashboard(entry.manifest.id,entry.digest)?.version??0)<8||liveViews().get(id)?.visible!==false)return result('ready',true,null,'blocked')
         const locale=this.snapshot().locale,t=(key:Parameters<typeof nativeAutomationText>[1])=>nativeAutomationText(locale,key)
         const response=await dialog.showMessageBox(win,{type:'warning',title:t('changeTitle'),message:t(input.key)+' · '+t(input.desired?'on':'off'),detail:t('changeDetail')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN,buttons:[companionText(locale,'cancel'),t('apply')],defaultId:0,cancelId:0,noLink:true})
         if(response.response!==1)return result('ready',authorized(),null,'cancelled')

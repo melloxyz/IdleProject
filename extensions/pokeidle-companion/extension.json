@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "idleproject.pokeidle",
-  "version": "0.2.6",
-  "engine": ">=0.4.14 <1.0.0",
+  "version": "0.3.0",
+  "engine": ">=0.4.15 <1.0.0",
   "name": {
     "en": "PokeIdle Companion",
     "pt": "PokeIdle Companion",
@@ -10,10 +10,10 @@
     "zh-Hans": "PokeIdle Companion"
   },
   "description": {
-    "en": "Read-only account and hunt dashboard for PokeIdle.",
-    "pt": "Painel de conta e hunt somente leitura para PokeIdle.",
-    "es": "Panel de cuenta y caza de solo lectura para PokeIdle.",
-    "zh-Hans": "PokeIdle 只读账户与狩猎面板。"
+    "en": "PokeIdle account dashboard, confirmed native settings and offline rule simulator.",
+    "pt": "Painel de conta PokeIdle, configurações nativas confirmadas e simulador offline.",
+    "es": "Panel de cuenta PokeIdle, controles nativos confirmados y simulador offline.",
+    "zh-Hans": "PokeIdle 账户面板、确认后的原生设置和离线规则模拟器。"
   },
   "scope": {
     "kind": "game",
