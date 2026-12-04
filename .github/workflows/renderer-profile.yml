@@ -1,0 +1,64 @@
+name: Renderer profiling
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/renderer-profile.yml'
+      - 'scripts/*renderer-profile*'
+      - 'scripts/record-performance-environment.ps1'
+      - 'src/renderer/**'
+      - 'src/shared/**'
+      - 'src/main/**'
+      - 'src/preload/**'
+      - 'electron.vite.config.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: renderer-profile-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  profile:
+    name: Paired renderer / Windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.34.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node --test scripts/renderer-profile-gate.test.mjs
+      - name: Record runner context
+        shell: pwsh
+        run: ./scripts/record-performance-environment.ps1 -Scenario renderer-profile
+      - name: Build before variant
+        env:
+          IDLEPROJECT_VERIFY_PROFILE_BUILD: '1'
+          IDLEPROJECT_RENDERER_PROFILE_VARIANT: before
+        run: pnpm exec electron-vite build --config scripts/renderer-profile.config.mjs
+      - run: node scripts/verify-renderer-profile.mjs before renderer-before.json
+      - name: Build after variant
+        env:
+          IDLEPROJECT_VERIFY_PROFILE_BUILD: '1'
+          IDLEPROJECT_RENDERER_PROFILE_VARIANT: after
+        run: pnpm exec electron-vite build --config scripts/renderer-profile.config.mjs
+      - run: node scripts/verify-renderer-profile.mjs after renderer-after.json
+      - run: node scripts/renderer-profile-gate.mjs renderer-before.json renderer-after.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: renderer-profile-evidence
+          path: |
+            performance-environment.json
+            renderer-before.json
+            renderer-after.json
+          if-no-files-found: error
+          retention-days: 90
