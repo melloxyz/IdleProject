@@ -20,6 +20,7 @@
   --radius-media: 16px;
   --section-gap: clamp(2.5rem, 6vw, 5.5rem);
   --viewer-bg: #202020;
+  --viewer-bar: #242424;
   --viewer-image: #10151f;
   --viewer-ink: #f3f3f3;
   --viewer-muted: #b3b3b3;
@@ -43,4 +44,5 @@
   --focus: #9abfff;
   --signal-wash: #172d50;
   --viewer-bg: #141414;
+  --viewer-bar: #202020;
 }

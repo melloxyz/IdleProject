@@ -50,7 +50,7 @@ const views = [
     ))}
   </div>
   <figcaption id="workspace-caption">
-    <span>{pt ? 'Captura real com contas de demonstração.' : 'Real app capture with demo accounts.'}</span>
+    <span>{pt ? 'Captura com contas de teste' : 'App capture with demo accounts'}</span>
     <a href={workspace.src}>
       <span>{pt ? 'Imagem completa' : 'Full image'}</span>
       <Maximize2 size={15} aria-hidden="true" />
@@ -74,6 +74,7 @@ const views = [
     margin: 0;
     padding: .375rem .625rem;
     border: 0;
+    background: var(--viewer-bar);
   }
 
   label > span {
@@ -88,8 +89,9 @@ const views = [
     cursor: pointer;
   }
 
-  label:hover > span { background: var(--viewer-hover); }
-  input:checked + span { background: var(--viewer-selected); }
+  input:not(:checked) + span { color: var(--viewer-muted); }
+  label:hover > span { color: var(--viewer-ink); background: var(--viewer-hover); }
+  input:checked + span { color: var(--viewer-ink); background: var(--viewer-selected); }
   input:focus-visible + span { outline: 2px solid var(--viewer-focus); outline-offset: -2px; }
 
   .account-dot { width: .5rem; height: .5rem; flex: none; border-radius: 50%; }
@@ -139,6 +141,10 @@ const views = [
 
   @keyframes inspect-session {
     from { opacity: .82; transform: translateY(.25rem); }
+  }
+
+  @media (forced-colors: active) {
+    input:checked + span { text-decoration: underline; text-underline-offset: .18em; }
   }
 
   @media (max-width: 30rem) {

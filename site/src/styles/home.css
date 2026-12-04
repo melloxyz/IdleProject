@@ -106,14 +106,15 @@ main { scroll-margin-block-start: 1rem; }
 
 .mobile-menu nav a { display: block; padding: .75rem; }
 
-.hero { background: var(--surface); }
+.hero { background: var(--canvas); }
 
 .hero-layout {
   display: grid;
   grid-template-columns: minmax(0, .31fr) minmax(0, .69fr);
   align-items: center;
   gap: clamp(1.5rem, 3vw, 2.75rem);
-  padding-block: clamp(2rem, 5.25vw, 5rem);
+  padding-block: clamp(1.5rem, 4.5vw, 4rem);
+  padding-block-end: clamp(1.5rem, 3vw, 2.75rem);
 }
 
 .hero-intro { container-type: inline-size; }
@@ -125,11 +126,11 @@ main { scroll-margin-block-start: 1rem; }
 }
 
 .hero h1 span { display: block; }
-.hero h1 span:last-child { color: var(--muted-ink); }
 
 .hero-description {
   max-width: 34ch;
   margin-top: 1.125rem;
+  color: var(--muted-ink);
   font-size: clamp(1rem, 1.4vw, 1.125rem);
   text-wrap: pretty;
 }
@@ -163,7 +164,9 @@ main { scroll-margin-block-start: 1rem; }
 
 .platforms { margin-top: .4375rem; color: var(--muted-ink); font-size: .875rem; }
 
-.session-section { padding-block: var(--section-gap); }
+.session-section {
+  padding-block: clamp(2.25rem, 5vw, 4.5rem) var(--section-gap);
+}
 
 main h2 {
   font-size: clamp(1.75rem, 3.1vw, 2.875rem);
@@ -179,8 +182,7 @@ main h2 {
   grid-template-columns: minmax(0, .42fr) minmax(0, .58fr);
   align-items: center;
   gap: 1rem clamp(1.5rem, 6vw, 5rem);
-  min-height: 12rem;
-  padding-block: 1.125rem;
+  padding-block: clamp(.875rem, 1.75vw, 1.5rem);
 }
 
 .session-list h3 {
@@ -212,16 +214,27 @@ main h2 {
 .sdk-layout {
   display: grid;
   grid-template-columns: minmax(0, .53fr) minmax(0, .47fr);
+  grid-template-areas: "preview copy";
   align-items: center;
   gap: 1.5rem clamp(2rem, 8vw, 7rem);
   padding-block: var(--section-gap);
 }
 
-.sdk figure { margin-inline: auto; width: min(100%, 22rem); }
+.sdk-copy { grid-area: copy; }
+.sdk figure { grid-area: preview; margin-inline: auto; width: min(100%, 22rem); }
 .sdk img { width: 100%; height: auto; border-radius: var(--radius-media); }
 .sdk figcaption { margin-top: .625rem; color: var(--muted-ink); font-size: .875rem; }
-.sdk .text-action, .contribute .text-action { margin-top: .75rem; }
-.contribute { padding-block: var(--section-gap); }
+.sdk .text-action { margin-top: .75rem; }
+.contribute {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem 2rem;
+  padding-block: clamp(2.25rem, 5vw, 4.5rem);
+}
+
+.site-footer { background: var(--surface); }
 
 .footer-inner {
   min-height: 5rem;
@@ -248,8 +261,7 @@ main h2 {
   .hero-description { margin-top: .875rem; }
   .hero-actions { margin-top: .875rem; }
   .session-list li, .sdk-layout { grid-template-columns: 1fr; }
-  .session-list li { padding-block: .875rem; }
-  .sdk-copy { grid-row: 1; }
+  .sdk-layout { grid-template-areas: "copy" "preview"; }
 }
 
 @media (max-width: 22rem) {

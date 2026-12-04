@@ -40,17 +40,17 @@ const copy = pt ? {
   platforms: 'Windows, macOS e Linux',
   sessions: 'Como as sessões funcionam',
   organization: ['Uma aba por jogo', 'Adicione o jogo pela URL e reúna suas contas na mesma aba. Abra outro jogo em uma nova aba.'],
-  isolation: ['Um login por conta', 'Cookies e dados do site ficam separados por conta. Ao reabrir uma sessão, o jogo pode aproveitar seu login anterior.'],
+  isolation: ['Login separado por conta', 'Cookies e dados ficam separados por conta. Se o login ainda estiver válido, você pode continuar de onde parou.'],
   tabsAlt: 'Aba do jogo Orbital Foundry com sua URL e a sessão Atlas abaixo.',
   accountsAlt: 'Contas Atlas e Vega listadas separadamente na barra lateral do IdleProject.',
   sdk: 'Crie seu primeiro painel',
-  sdkDescription: 'Use o SDK para criar um painel de texto do IdleProject. O guia mostra como empacotar, instalar e testar o exemplo Hello panel.',
+  sdkDescription: 'Monte um painel com o SDK e teste no IdleProject. O guia usa o exemplo Hello panel, do pacote à instalação.',
   sdkImage: 'Central de extensões do IdleProject com o painel Hello IdleProject ativo para Atlas.',
   sdkCaption: 'O painel do exemplo instalado no IdleProject.',
   guide: 'Começar',
   contribute: 'Contribuir',
   contributeDescription: 'Configure o ambiente local, rode os testes e envie uma contribuição.',
-  next: 'Quer contribuir?',
+  next: 'Contribua com o IdleProject',
   footer: 'Links do projeto',
 } : {
   title: ['Idle games.', 'Separate sessions.'],
@@ -66,17 +66,17 @@ const copy = pt ? {
   platforms: 'Windows, macOS, and Linux',
   sessions: 'How sessions work',
   organization: ['One tab per game', 'Add a game by URL and keep its accounts in one tab. Open another game in a new tab.'],
-  isolation: ['One sign-in per account', 'Each account keeps its own cookies and site data. When you reopen it, the game can reuse your sign-in.'],
+  isolation: ['Separate sign-ins', 'Each account keeps its own cookies and site data. If you’re still signed in, you can pick up where you left off.'],
   tabsAlt: 'Orbital Foundry game tab, with its URL and the Atlas session underneath.',
   accountsAlt: 'Atlas and Vega listed separately in the IdleProject sidebar.',
   sdk: 'Build your first panel',
-  sdkDescription: 'Use the SDK to create a text panel for IdleProject. The guide shows how to package, install, and test the Hello panel example.',
+  sdkDescription: 'Build a panel with the SDK and test it in IdleProject. The guide walks through Hello panel, from packaging to installation.',
   sdkImage: 'IdleProject extension center with the Hello IdleProject panel enabled for Atlas.',
   sdkCaption: 'The example panel running in IdleProject.',
   guide: 'Get started',
   contribute: 'Contribute',
   contributeDescription: 'Set up the app locally, run the tests, and send a contribution.',
-  next: 'Want to contribute?',
+  next: 'Contribute to IdleProject',
   footer: 'Project links',
 };
 
@@ -188,20 +188,22 @@ const navigation = [
       </section>
       <section class="sdk" aria-labelledby="sdk">
         <div class="container sdk-layout">
-          <figure>
-            <img src={extension.src} width={extension.width} height={extension.height} alt={copy.sdkImage} loading="lazy" decoding="async" />
-            <figcaption>{copy.sdkCaption}</figcaption>
-          </figure>
           <div class="sdk-copy">
             <h2 id="sdk">{copy.sdk}</h2>
             <p>{copy.sdkDescription}</p>
             <a class="text-action" href={extensionGuide}>{copy.extension}<ArrowRight size={16} aria-hidden="true" /></a>
           </div>
+          <figure>
+            <img src={extension.src} width={extension.width} height={extension.height} alt={copy.sdkImage} loading="lazy" decoding="async" />
+            <figcaption>{copy.sdkCaption}</figcaption>
+          </figure>
         </div>
       </section>
       <section class="container contribute" aria-labelledby="contribute">
-        <h2 id="contribute">{copy.next}</h2>
-        <p>{copy.contributeDescription}</p>
+        <div>
+          <h2 id="contribute">{copy.next}</h2>
+          <p>{copy.contributeDescription}</p>
+        </div>
         <a class="text-action" href={contributionGuide}>{copy.contribute}<ArrowRight size={16} aria-hidden="true" /></a>
       </section>
     </main>

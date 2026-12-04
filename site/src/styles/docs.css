@@ -58,6 +58,8 @@ site-search dialog { overscroll-behavior: contain; }
   color: var(--link);
 }
 
+.sidebar-content a:not([aria-current="page"]):hover { background: var(--field); }
+
 .sl-markdown-content :is(h2, h3, h4), h1#_top {
   font-weight: 650;
   letter-spacing: -.035em;
@@ -68,6 +70,7 @@ h1#_top { font-size: clamp(2rem, 4vw, 2.75rem); }
 
 .sl-markdown-content a:not(:where(.not-content *)) { text-underline-offset: .16em; }
 .sl-markdown-content img { border-radius: var(--radius-media); }
+.sl-markdown-content :not(pre) > code { border-radius: .25rem; }
 
 .expressive-code {
   --ec-brdRad: var(--radius-media);
