@@ -2,7 +2,7 @@ import { dialog, type BrowserWindow, type WebContents } from 'electron'
 import type { WorkspaceSnapshot } from '../../../shared/types'
 import { companionEligible,companionText,validateCompanionCommand,type CompanionResult } from '../../../shared/extensions/companion'
 import { POKEIDLE_EXTENSION,POKEIDLE_ORIGIN } from './hud'
-import { createPokeIdleHudBroker } from './provider'
+import { createPokeIdleCompanionBroker } from './provider'
 import { AccountGenerations } from '../accountGenerations'
 import { ExtensionRegistry } from '../registry'
 import { liveViews } from '../../views'
@@ -14,7 +14,7 @@ export class CompanionPreview {
   private readonly pending=new Set<string>()
   private epoch=0
   private readonly generations=new AccountGenerations(id=>this.broker.revokeAccount(id))
-  private readonly broker=createPokeIdleHudBroker((id,account)=>this.registry.authority(id,account),id=>this.generations.resolve(id),id=>{
+  private readonly broker=createPokeIdleCompanionBroker((id,account)=>this.registry.authority(id,account),id=>this.generations.resolve(id),id=>{
     const contents=this.fixtures.get(id),g=this.generations.resolve(id)
     return contents&&g&&liveViews().get(id)?.view.webContents===contents?{contents,generation:g.generation}:null
   })
