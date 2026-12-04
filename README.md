@@ -19,6 +19,10 @@ IdleProject gives players who juggle several idle games or accounts one desktop 
 - Arrange sessions side by side or in a grid. Mute, zoom, reload, or pop out each session independently.
 - Monitor CPU and memory use, set keyboard shortcuts, and import or export your workspace.
 
+## Performance benchmarks
+
+Review measured CPU, memory and session continuity on documented hardware, with reproducible commands and raw evidence in the [performance benchmark report](docs/performance.md). Results are synthetic and not a guarantee of real-game resource use.
+
 ## Download and supported platforms
 
 Choose your package under **Assets** in the [latest public release](https://github.com/melloxyz/IdleProject/releases/latest).
