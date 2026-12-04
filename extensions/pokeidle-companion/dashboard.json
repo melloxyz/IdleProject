@@ -1,6 +1,7 @@
 {
-  "version": 1,
-  "provider": "pokeidle.hunt.v1",
+  "version": 8,
+  "provider": "pokeidle.native-controls.v8",
+  "sections": ["inventory", "market", "automation"],
   "metrics": [
     "trainer",
     "pokemon",

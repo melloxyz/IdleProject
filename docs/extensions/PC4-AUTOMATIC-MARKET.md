@@ -1,0 +1,16 @@
+# PC4.3: automatic RMT history pilot (Companion 0.2.3)
+
+The exact SDK provider pokeidle.market.v5 adds an explicitly renewed, digest-bound read scope for the community RMT global price history. V1–V4 retain their previous scopes. The approved automatic inventory and tab layout remain; the RMT table now displays recent gold transaction totals with sample age.
+
+Source: historical public game client and the owner's research MARKET-READ-CONTRACT.md (initial page, sequence correlation and paging). The host does not implement the wire protocol, open sockets or issue direct server calls. It uses the current authenticated game's fixed ordinary RMT menu and public price-table controls. Opening RMT can initiate its own catalog request; opening the history initiates its own first-page request. The client resets the history data and filters on open and increments its history sequence on request. Host requires a newly created global history sheet, not an existing page. It observes the resulting list for up to a nominal 900ms (subject to renderer scheduling); broker deadline 2s. Host cannot independently verify server sequence, completeness or rate limits from rendered HTML. No pagination, filters, buy/sell, listing, deposits, withdrawals, CSV, account identities or non-gold rows. No live agent account test.
+
+A scan requires the active authorized Companion replacing the native game view, exact origin/path, economy mode, recognized Hunt state and closed common modal with no existing RMT sheet. Fixed menu selector and sheet identity checks. It attempts cleanup only of its own identified modal/sheet; trusted input aborts reading and leaves changed UI alone. Successful results require a restored closed modal. Missing/slow/unverified/empty (no valid gold rows) is unavailable, not a zero-price claim. If the game changes markup or its native handler behavior, compatibility and cleanup must be revalidated. A user returning during a pending read can briefly see the opened game screen; late data is rejected by generation/lease checks. No irreversible actions.
+
+At most one attempt per 60s per WebContents, separately scheduled from inventory (15s) and HUD (1s/5s), never overlapping scans. Cache in memory, account/generation/digest/grant revision bound, expires at 120s, clear on failed scan/disconnect/revoke/close/navigation; locally observed sample age is not the age of each transaction. Known rows are only a first-page partial slice and are clearly labeled transaction totals, not current offers or recommended prices. No direct purchases or sales. Automatic offer/catalog coverage, search/filter pagination, VIP controls and execution automation remain separate pending work.
+
+Manual test: install SDK package 0.2.3 into host 0.4.14, renew permission, open Companion in economy mode with no modal, visit the RMT tab without opening the game menu. Check that first-page history appears automatically and the game remains in its prior scene when returning. Confirm real-game compatibility before considering this pilot approved.
+
+Build:
+    corepack pnpm@10.34.0 extension:sdk:build
+    node dist/extension-sdk/cli.mjs pack extensions/pokeidle-companion dist/pokeidle-companion-0.2.3.idleext 0.4.14
+    node dist/extension-sdk/cli.mjs verify dist/pokeidle-companion-0.2.3.idleext 0.4.14

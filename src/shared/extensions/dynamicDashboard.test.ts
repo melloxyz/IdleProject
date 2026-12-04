@@ -11,9 +11,9 @@ describe('SDK dynamic dashboard',()=>{
   for(const bad of [{...spec,script:'alert(1)'},{...spec,metrics:['trainer','trainer']},{...spec,provider:'custom'},{...spec,intervals:[100]},{...spec,defaultInterval:1000},{...spec,metrics:['token']}])expect(parseDynamicDashboard(JSON.stringify(bad))).toBeNull()
  })
  it('builds the separately versioned Companion using the actual SDK',async()=>{
-  const pkg=await buildLocalExtension(join(process.cwd(),'extensions','pokeidle-companion'),'0.4.13')
+  const pkg=await buildLocalExtension(join(process.cwd(),'extensions','pokeidle-companion'),'0.4.14')
   expect(pkg.manifest.id).toBe('idleproject.pokeidle')
-  expect(pkg.manifest.version).toBe('0.1.0')
+  expect(pkg.manifest.version).toBe('0.2.6')
   expect(pkg.manifest.files.map(f=>f.path)).toEqual(['dashboard.json'])
   expect(pkg.manifest.permissions).toEqual(expect.arrayContaining(['panel.render','game.state.read']))
  })

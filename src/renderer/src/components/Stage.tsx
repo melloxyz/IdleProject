@@ -17,13 +17,13 @@ import type { Rect, StageReport } from '@shared/types'
 import { accountsForTab, visibleTabs } from '@shared/workspace'
 import { dispatch, useAppStore } from '../store'
 import { GamesHub } from './GamesHub'
-import { companionEligible,companionText,nativeCompanionPanels } from '@shared/extensions/companion'
+import { companionEligible,companionText,nativeCompanionPanels,type CompanionHud } from '@shared/extensions/companion'
 import { CompanionPanel } from './CompanionPanel'
 import type { CenterEntry } from '@shared/extensions/center'
 
 const emptyRect: Rect = { x: 0, y: 0, width: 0, height: 0 }
 
-export function Stage({extension,companionId,onCompanion,onCompanionClose}:{extension:CenterEntry|null;companionId:string|null;onCompanion:(id:string)=>void;onCompanionClose:()=>void}) {
+export function Stage({extension,companionId,capture,onCompanion,onCompanionClose}:{extension:CenterEntry|null;capture:{hud:CompanionHud;at:number}|null;companionId:string|null;onCompanion:(id:string)=>void;onCompanionClose:()=>void}) {
   const snapshot = useAppStore((state) => state.snapshot)
   const hubOpen = useAppStore(state => state.hubOpen)
   const hydrated = useAppStore(state => state.hydrated)
@@ -208,7 +208,7 @@ export function Stage({extension,companionId,onCompanion,onCompanionClose}:{exte
           )
         })
       )}
-      {extension?.dashboard&&companionId&&companionGeometry?<div key={companionId+extension.digest} className="absolute z-20 overflow-hidden" style={{left:companionGeometry.contents.x-stage.x,top:companionGeometry.contents.y-stage.y,width:companionGeometry.contents.width,height:companionGeometry.contents.height,transition:'none'}}><CompanionPanel extension={extension} accountId={companionId} onClose={onCompanionClose}/></div>:null}
+      {extension?.dashboard&&companionId&&companionGeometry?<div key={companionId+extension.digest} className="absolute z-20 overflow-hidden" style={{left:companionGeometry.contents.x-stage.x,top:companionGeometry.contents.y-stage.y,width:companionGeometry.contents.width,height:companionGeometry.contents.height,transition:'none'}}><CompanionPanel extension={extension} capture={capture} accountId={companionId} onClose={onCompanionClose}/></div>:null}
     </section>
   )
 }

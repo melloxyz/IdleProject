@@ -1,5 +1,7 @@
 # PC3.1: SDK dynamic dashboard and independently installable Companion
 
+Historical v1 contract and package 0.1.0; see [POKEIDLE-INVENTORY-MARKET.md](POKEIDLE-INVENTORY-MARKET.md) for the additional v2 contract and package 0.2.0.
+
 This checkpoint adds the first bounded dynamic dashboard resource to schema 1. The host and SDK both validate the exact dashboard.json resource: version 1, known provider pokeidle.hunt.v1, one to five distinct allowlisted Hunt metric keys in display order, intervals [1000,5000] and defaultInterval 5000. The resource is accepted only with id idleproject.pokeidle, exact HTTPS origin https://pokeidle.io, exactly panel.render and game.state.read permissions, and no other resources. Unknown provider, keys, arbitrary code/selectors, URLs, credentials, actions and network requests are unsupported. It is a narrowly scoped provider-backed contract, not a general programmable extension system. The host still owns the fixed PokeIdle adapter, trusted renderer components and security broker.
 
 The independently versioned source is extensions/pokeidle-companion (extension v0.1.0, host >=0.4.13 <1.0.0). Build and verify with the existing SDK:

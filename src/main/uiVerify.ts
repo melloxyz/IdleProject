@@ -11,6 +11,8 @@ import { hubText, type HubKey } from '@shared/catalog/hubView'
 import { LOCALES } from '@shared/types'
 import type { WorkspaceSnapshot } from '@shared/types'
 import { liveViews } from './views'
+import { READ_MARKET_CATALOG } from './extensions/pokeidle/provider'
+import { projectCatalog } from './extensions/pokeidle/inventoryMarket'
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 function assert(value: unknown, label: string): asserts value {
@@ -113,8 +115,11 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     let companionFixtureCount=0
     const captureSession=(ses:Session) => {
       const level=++companionFixtureCount
-      ses.protocol.handle('https', req=>{
-        if(req.url==='https://pokeidle.io/app')return new Response('<!doctype html><html class="'+(level%2===0?'modo-economia':'')+'"><body data-initial-active="'+(level%2===0)+'" data-clicks="0"><div id="tr-level">'+level+'</div><div id="tr-gold">1234</div><div id="tr-xp-txt">100 / 250 xp</div><div id="eco-placar"><span class="eco-luz" data-estado="cacando">●</span><b class="eco-tempo">1:30:00</b>'+[['xpTreinador',String(level*1000),'900/h'],['xpPokemon','2500','1500/h'],['lucro','-123','-82/h'],['abates','90','60/h'],['capturas','0','0,0/h']].map(([id,total,rate])=>'<div data-kpi="'+id+'"><b class="eco-kpi-v">'+total+'</b><span class="eco-kpi-h">'+rate+'</span></div>').join('')+'</div><button id="hunt-eco">Economy</button><button id="eco-sair">Scene</button><script>document.querySelector("#hunt-eco").onclick=()=>{document.documentElement.classList.add("modo-economia");document.body.dataset.clicks=String(Number(document.body.dataset.clicks)+1)};document.querySelector("#eco-sair").onclick=()=>document.documentElement.classList.remove("modo-economia")</script></body></html>',{headers:{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'"}})
+      ses.protocol.handle('https', async req=>{
+        if(req.url==='https://pokeidle.io/assets/new-stone.png')return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGNUXBv1n4GBgYGJAQoAIG8CK4ToisMAAAAASUVORK5CYII=','base64'),{headers:{'content-type':'image/png'}})
+        if(req.url==='https://pokeidle.io/assets/delayed-item.png'){await wait(250);return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jK1sAAAAASUVORK5CYII=','base64'),{headers:{'content-type':'image/png'}})}
+        if(req.url==='https://pokeidle.io/assets/fixture-item.png')return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jK1sAAAAASUVORK5CYII=','base64'),{headers:{'content-type':'image/png'}})
+        if(req.url==='https://pokeidle.io/app')return new Response('<!doctype html><html class="'+(level%2===0?'modo-economia':'')+'"><body data-initial-active="'+(level%2===0)+'" data-clicks="0"><div id="tr-level">'+level+'</div><div id="tr-gold">1234</div><div id="tr-xp-txt">100 / 250 xp</div><div id="eco-placar"><span class="eco-luz" data-estado="cacando">●</span><b class="eco-tempo">1:30:00</b>'+[['xpTreinador',String(level*1000),'900/h'],['xpPokemon','2500','1500/h'],['lucro','-123','-82/h'],['abates','90','60/h'],['capturas','0','0,0/h']].map(([id,total,rate])=>'<div data-kpi="'+id+'"><b class="eco-kpi-v">'+total+'</b><span class="eco-kpi-h">'+rate+'</span></div>').join('')+'</div><button id="hunt-eco">Economy</button><button id="eco-sair">Scene</button><script>document.querySelector("#hunt-eco").onclick=()=>{document.documentElement.classList.add("modo-economia");document.body.dataset.clicks=String(Number(document.body.dataset.clicks)+1)};document.querySelector("#eco-sair").onclick=()=>document.documentElement.classList.remove("modo-economia")</script></body></html>',{headers:{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; img-src 'self'"}})
         if(req.url!==fixtureUrl && req.url!==fixtureUrl+'?ref=fixture') return new Response('blocked',{status:403})
         visits.push(req.url)
         return new Response('<!doctype html><title>Catalog launch fixture</title><p>Isolated game</p>',{headers:{'content-type':'text/html; charset=utf-8'}})
@@ -364,6 +369,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'live read without open panel')
       await openCompanion('Companion B')
       await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'live consent required')
+      assert(!(await run('!!document.querySelector("[data-testid=inventory-market]")')),'v1 package must not expose PC4 panel')
       await pcClick('demo')
       await until(()=>run('document.querySelector("[data-testid=hunt-analyzer]")?.dataset.demo==="true"'),'live sample explicitly labeled')
       dialog.showMessageBox=async()=>({response:0,checkboxChecked:false})
@@ -407,14 +413,204 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await pcClick('enable')
       await until(async()=>await huntValue('profit')==='-123','re-enable before package update')
       await pcClick('return')
-      const reordered=Buffer.from(JSON.stringify({version:1,provider:'pokeidle.hunt.v1',metrics:['profit','captures','trainer','pokemon','kills'],intervals:[1000,5000],defaultInterval:5000}))
-      const nextManifest={...pcManifest,version:'0.1.1',files:[{path:'dashboard.json',size:reordered.length,sha256:createHash('sha256').update(reordered).digest('hex')}]}
+      const reordered=Buffer.from(JSON.stringify({version:3,provider:'pokeidle.capture.v3',sections:['inventory','market'],metrics:['profit','captures','trainer','pokemon','kills'],intervals:[1000,5000],defaultInterval:5000}))
+      const nextManifest={...pcManifest,version:'0.2.1',engine:'>=0.4.14 <1.0.0',files:[{path:'dashboard.json',size:reordered.length,sha256:createHash('sha256').update(reordered).digest('hex')}]}
       await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(nextManifest)).toString('base64')},{path:'dashboard.json',base64:reordered.toString('base64')}]}))
       assert(await run('window.idleproject.extensionCommand({kind:"pick"}).then(s=>s.status==="ok")'),'dynamic package update')
       await openCompanion('Companion B')
-      await until(()=>run('document.querySelector("[data-testid=companion-panel] h2")?.textContent.includes("0.1.1")&&!!document.querySelector("[data-companion-action=enable]")'),'package update requires new permission')
+      await until(()=>run('document.querySelector("[data-testid=companion-panel] h2")?.textContent.includes("0.2.1")&&!!document.querySelector("[data-companion-action=enable]")'),'package update requires new permission')
       assert(await run('[...document.querySelectorAll("[data-hunt-value]")].map(e=>e.dataset.huntValue).join(",")==="elapsed,profit,captures,trainer,pokemon,kills"'),'package controls card order')
+      // Synthetic visible UI shapes, never a live game request or account.
+      const markup='<div id="bolsa-corpo"><div class="bolsa-grade"><div class="bolsa-card" data-chave="i1"><div class="mk-ico"><img src="/assets/fixture-item.png" width="16" height="16"></div><div class="mk-nome">Fixture potion</div><div class="bolsa-qtd"><b>25</b></div></div><div class="bolsa-card" data-chave="b1"><div class="mk-nome">Fixture ball</div><div class="bolsa-qtd"><b>0</b></div></div><div class="bolsa-card bolsa-card-cx" data-chave="i2"><div class="mk-nome">Excluded collectible</div><div class="bolsa-qtd"><b>9</b></div></div></div></div><div id="cm-hist-corpo"><div class="cm-hist-lista global"><div class="cm-hist-linha"><span class="cm-hist-item">Fixture potion x 3</span><span class="cm-hist-nick">PRIVATE_SELLER</span><span class="cm-hist-valor"><span class="cm-preco"><span class="mk-moeda"><img alt="ouro" width="14" height="14">1200</span></span></span></div><div class="cm-hist-linha"><span class="cm-hist-item">Excluded gem</span><span class="cm-hist-valor"><span class="cm-preco orb">40</span></span></div><div class="cm-hist-linha"><span class="cm-hist-item"><span class="cm-hist-orb">Excluded transfer</span></span><span class="cm-hist-valor"><span class="cm-preco"><span class="mk-moeda"><img alt="ouro" width="14" height="14">20</span></span></span></div></div></div>'
+      await secondContents.executeJavaScript('document.body.insertAdjacentHTML("beforeend",'+JSON.stringify(markup)+')')
+      await pcClick('enable')
+      await until(()=>run('document.querySelector("[data-testid=inventory-slice]")?.dataset.status==="partial"&&document.querySelector("[data-testid=market-slice]")?.dataset.status==="partial"'),'PC4 visible inventory and gold history')
+      assert(await run('document.querySelector("[data-testid=inventory-slice] tbody")?.textContent.includes("Fixture potion25")&&document.querySelector("[data-testid=inventory-slice] tbody")?.textContent.includes("Fixture ball0")'),'PC4 item quantities and known zero')
+      assert(await run('document.querySelector("[data-testid=market-slice] tbody")?.textContent.includes("Fixture potion x 3")&&document.querySelectorAll("[data-testid=market-slice] tbody tr").length===1&&!document.querySelector("[data-testid=inventory-market]").textContent.includes("PRIVATE_SELLER")'),'PC4 gold-only rows exclude identities and gems')
+      await until(()=>run('!!document.querySelector("[data-testid=inventory-slice] img[data-testid=item-sprite]")?.naturalWidth'),'PC4 actual loaded item sprite')
+      await secondContents.executeJavaScript('document.querySelector(".bolsa-grade").innerHTML="<div class=aviso-modal>Empty fixture</div>";document.querySelector("#cm-hist-corpo").hidden=true')
+      await until(()=>run('document.querySelector("[data-testid=inventory-slice]")?.dataset.status==="empty"&&document.querySelector("[data-testid=market-slice]")?.dataset.status==="unavailable"'),'PC4 empty and hidden states')
+      await secondContents.executeJavaScript('document.querySelector("#bolsa-corpo").hidden=true')
+      await until(()=>run('document.querySelector("[data-testid=inventory-slice]")?.dataset.status==="unavailable"'),'PC4 hidden inventory cleared')
+      console.log('Verified PC4 provider v2: explicit new consent, bounded visible items and gold history, no identities/gems/transfers, known zero, empty and hidden states')
       await pcClick('return')
+      await until(async()=>liveViews().get(pcB.id)?.visible===true,'native view visible before capture')
+      const offer='<div class="cmi-painel"><div class="cmp-tit"><b>Fixture offer</b></div><div class="cmp-ico"><img src="/assets/fixture-item.png" width="16" height="16"></div><div class="cmp-switch" data-moeda="gold">Gold</div><div class="cmv-linha"><span class="cmv-quem">PRIVATE_SELLER</span><span class="cmv-preco"><span class="cm-preco"><span class="mk-moeda"><img alt="ouro" width="14" height="14">77</span></span></span></div></div>'
+      await secondContents.executeJavaScript('document.body.insertAdjacentHTML("beforeend",'+JSON.stringify(offer)+');document.querySelector("#bolsa-corpo").hidden=false;document.querySelector(".bolsa-grade").innerHTML='+JSON.stringify('<div class="bolsa-card" data-chave="i9"><div class="mk-ico"><img src="/assets/fixture-item.png" width="16" height="16"></div><div class="mk-nome">Capture fixture</div><div class="bolsa-qtd"><b>52</b></div></div>'))
+      await until(()=>secondContents.executeJavaScript('document.querySelector(".bolsa-grade img").complete&&document.querySelector(".bolsa-grade img").naturalWidth>0'),'capture sprite decoded')
+      await wait(1100)
+      const captureResult=await liveCommand('capture') as {authorized:boolean;hud?:{inventory?:{rows:{quantity:number;sprite?:string}[]};market?:{rows:{gold:number;unit?:boolean}[]}}}
+      assert(captureResult.authorized&&captureResult.hud?.inventory?.rows[0]?.quantity===52&&!!captureResult.hud.inventory.rows[0].sprite&&captureResult.hud.market?.rows[0]?.gold===77&&captureResult.hud.market.rows[0].unit===true,'explicit visible capture and gold offer unit price')
+      assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'capture lease released')
+      await wait(1100)
+      await openCompanion('Companion B')
+      await until(()=>run('document.querySelector("[data-testid=inventory-slice] tbody")?.textContent.includes("Capture fixture52")'),'capture opening shows real rows')
+      await secondContents.executeJavaScript('document.querySelector("#bolsa-corpo").hidden=true;document.querySelector(".cmi-painel").hidden=true')
+      await until(()=>run('document.querySelector("[data-testid=inventory-slice]")?.dataset.captured==="true"&&document.querySelector("[data-testid=market-slice]")?.dataset.captured==="true"'),'capture fallback explicitly labeled')
+      await pcClick('return')
+      console.log('Verified PC4 v3 loaded sprite, explicit visible pre-panel capture, gold offer unit price, released lease and labeled fallback')
+      // V4: the fixture begins with all inventory UI closed. No user opens the bag.
+      const automaticDashboard=Buffer.from(JSON.stringify({version:4,provider:'pokeidle.autonomous.v4',sections:['inventory','market'],metrics:['trainer','pokemon','profit','kills','captures'],intervals:[1000,5000],defaultInterval:5000}))
+      const automaticManifest={...nextManifest,version:'0.2.2',files:[{path:'dashboard.json',size:automaticDashboard.length,sha256:createHash('sha256').update(automaticDashboard).digest('hex')}]}
+      await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(automaticManifest)).toString('base64')},{path:'dashboard.json',base64:automaticDashboard.toString('base64')}]}))
+      assert(await run('window.idleproject.extensionCommand({kind:"pick"}).then(s=>s.status==="ok")'),'automatic package update')
+      await secondContents.executeJavaScript("(() => {\n document.querySelector('#bolsa-corpo')?.remove();\n document.querySelector('#cm-hist-corpo')?.remove();\n document.querySelector('.cmi-painel')?.remove();\n document.body.insertAdjacentHTML('beforeend','<button id=\"btn-bolsa\">Backpack</button><div id=\"modal\" class=\"hidden\" hidden><div class=\"modal-caixa\" data-modal=\"bolsa\"><button id=\"modal-voltar\">Back</button><button id=\"modal-fechar\">Close</button><div id=\"bolsa-corpo\" data-bolso=\"\"></div></div></div>');\n const modal=document.querySelector('#modal'),host=document.querySelector('#bolsa-corpo');\n document.body.dataset.autoScans='0';document.body.dataset.autoItems='0';document.body.dataset.autoForbidden='0';document.body.dataset.autoQuantity='52';document.body.dataset.newLoot='0';\n const hub=()=>{\n  host.dataset.bolso='';\n  host.innerHTML='<div class=\"mochila-bolsos\">'+['treinador','raros','pedras','banco'].map(id=>'<button class=\"mochila-bolso\" data-aba=\"'+id+'\">'+id+'</button>').join('')+'</div>';\n  host.querySelector('.mochila-bolsos').onclick=e=>{\n   const id=e.target.dataset.aba;\n   if(id==='banco'){document.body.dataset.autoForbidden='1';return;}\n   host.dataset.bolso=id;\n   const rows=id==='treinador'?'<div class=\"bolsa-card\" data-chave=\"i9\"><div class=\"mk-ico\"><img src=\"/assets/delayed-item.png\" width=\"16\" height=\"16\"></div><div class=\"mk-nome\">Automatic potion</div><div class=\"bolsa-qtd\"><b>'+document.body.dataset.autoQuantity+'</b></div></div>':id==='pedras'&&document.body.dataset.newLoot==='1'?'<div class=\"bolsa-card\" data-chave=\"i876543\"><div class=\"mk-ico\"><img src=\"/assets/new-stone.png\" width=\"16\" height=\"16\"></div><div class=\"mk-nome\">Previously unseen stone</div><div class=\"bolsa-qtd\"><b>19</b></div></div>':id==='raros'&&document.body.dataset.newLoot==='0'?'<div class=\"bolsa-card\" data-chave=\"b9\"><div class=\"mk-nome\">Automatic ball</div><div class=\"bolsa-qtd\"><b>12</b></div></div>':'<div class=\"aviso-modal\">Empty</div>';\n   host.innerHTML='<div class=\"bolsa-grade\">'+rows+'</div>';\n   host.querySelectorAll('.bolsa-card').forEach(c=>c.onclick=()=>{document.body.dataset.autoItems='1';});\n  };\n };\n document.querySelector('#btn-bolsa').onclick=()=>{document.body.dataset.autoScans=String(Number(document.body.dataset.autoScans)+1);modal.hidden=false;modal.classList.remove('hidden');hub();};\n document.querySelector('#modal-voltar').onclick=hub;\n document.querySelector('#modal-fechar').onclick=()=>{modal.hidden=true;modal.classList.add('hidden');};\n return true;\n})()")
+      await openCompanion('Companion B')
+      await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'automatic new consent')
+      assert(await secondContents.executeJavaScript('document.body.dataset.autoScans==="0"&&document.querySelector("#modal").hidden'),'no automatic action before consent')
+      await pcClick('enable')
+      await until(()=>run('document.querySelector("[data-companion-section=dashboard]")?.getAttribute("aria-pressed")==="true"&&!document.querySelector("[data-testid=inventory-slice]")?.checkVisibility()&&document.querySelector("[data-testid=hunt-analyzer]")?.checkVisibility()'),'compact dashboard hides detailed inventory')
+      await run('document.querySelector("[data-companion-section=inventory]").click()')
+      await until(()=>run('document.querySelector("[data-testid=inventory-slice]")?.checkVisibility()&&!document.querySelector("[data-testid=hunt-analyzer]")?.checkVisibility()'),'inventory tab replaces overview')
+      await until(()=>run('document.querySelector("[data-testid=inventory-slice] tbody")?.textContent.includes("Automatic potion52")&&document.querySelector("[data-testid=inventory-slice] tbody")?.textContent.includes("Automatic ball12")'),'automatic inventory without manual navigation')
+      assert(await secondContents.executeJavaScript('document.body.dataset.autoScans==="1"&&document.body.dataset.autoItems==="0"&&document.body.dataset.autoForbidden==="0"&&document.querySelector("#modal").hidden'),'bounded automatic visit closes modal and never clicks items')
+      assert(await run('!document.querySelector("[data-testid=inventory-slice] tbody").textContent.includes("Previously unseen stone")'),'new item absent before acquisition')
+      // Simulate the game acquiring a previously unknown ID and loading its public asset.
+      // This is fixture-only; the production adapter never requests extra images.
+      await secondContents.executeJavaScript('document.body.dataset.autoQuantity="67";document.body.dataset.newLoot="1";const img=new Image();img.src="/assets/new-stone.png";img.decode()')
+      await wait(2000)
+      assert(await secondContents.executeJavaScript('document.body.dataset.autoScans==="1"'),'inventory scan independent of fast HUD cadence')
+      await wait(14000)
+      await until(()=>run('document.querySelector("[data-testid=inventory-slice] tbody")?.textContent.includes("Automatic potion67")'),'automatic inventory refresh')
+      assert(await secondContents.executeJavaScript('document.body.dataset.autoScans==="2"&&document.querySelector("#modal").hidden'),'automatic refresh restores modal')
+      await until(()=>run('!![...document.querySelectorAll("[data-testid=inventory-slice] tbody tr")].find(r=>r.textContent.includes("Automatic potion"))?.querySelector("img[data-testid=item-sprite]")?.naturalWidth'),'automatic inventory delayed sprite')
+      await until(()=>run('(()=>{const rows=[...document.querySelectorAll("[data-testid=inventory-slice] tbody tr")],fresh=rows.find(r=>r.textContent.includes("Previously unseen stone19")),prior=rows.find(r=>r.textContent.includes("Automatic potion67")),a=fresh?.querySelector("img[data-testid=item-sprite]"),b=prior?.querySelector("img[data-testid=item-sprite]");return !!a?.naturalWidth&&!!b?.naturalWidth&&a.src!==b.src&&!rows.some(r=>r.textContent.includes("Automatic ball"))})()'),'new item discovered with its own sprite and quantity; consumed item removed')
+      await run('document.querySelector("[data-companion-section=market]").click()')
+      await until(()=>run('document.querySelector("[data-testid=market-slice]")?.checkVisibility()&&!document.querySelector("[data-testid=inventory-slice]")?.checkVisibility()'),'RMT tab isolates market')
+      await run('document.querySelector("[data-companion-section=hunt]").click()')
+      await until(()=>run('document.querySelector("[data-testid=hunt-analyzer]")?.checkVisibility()&&!document.querySelector("[data-companion-value=level]")?.checkVisibility()&&document.querySelector("[data-companion-action=return]")?.checkVisibility()&&document.querySelector("[data-companion-action=interval]")?.checkVisibility()'),'Hunt tab and fixed controls')
+      await run('document.querySelector("[data-companion-section=dashboard]").click()')
+      await until(()=>run('document.querySelector("[data-companion-value=level]")?.checkVisibility()'),'dashboard navigation restored')
+      await pcClick('return')
+      assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'automatic lease closed')
+      console.log('Verified PC4.1 automatic inventory categories: no manual navigation, renewed grant, safe category whitelist, periodic refreshed quantities, delayed sprite, restored game modal and companion navigation')
+      // V6 authorizes a fresh public history and catalog read, not a trade.
+      // The prior grant's scan must not be reused. Let the per-view 15s gate
+      // expire so this new grant gets its own inventory sample before the RMT read.
+      await wait(15000)
+      const marketDashboard=Buffer.from(JSON.stringify({version:6,provider:'pokeidle.catalog.v6',sections:['inventory','market'],metrics:['trainer','pokemon','profit','kills','captures'],intervals:[1000,5000],defaultInterval:5000}))
+      const marketManifest={...automaticManifest,version:'0.2.4',files:[{path:'dashboard.json',size:marketDashboard.length,sha256:createHash('sha256').update(marketDashboard).digest('hex')}]}
+      await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(marketManifest)).toString('base64')},{path:'dashboard.json',base64:marketDashboard.toString('base64')}]}))
+      assert(await run('window.idleproject.extensionCommand({kind:"pick"}).then(s=>s.status==="ok")'),'RMT package update')
+      await secondContents.executeJavaScript("(() => {\n const modal=document.querySelector('#modal'),box=modal.querySelector('.modal-caixa');\n const oldOpen=document.querySelector('#btn-bolsa').onclick;\n document.querySelector('#btn-bolsa').onclick=()=>{box.dataset.modal='bolsa';oldOpen();};\n document.body.dataset.marketOpens='0';document.body.dataset.historyOpens='0';document.body.dataset.economicClicks='0';\n document.body.insertAdjacentHTML('beforeend','<div class=\"menu-topo\"><button data-modal=\"community\">RMT</button></div>');\n const historyMarkup='<div class=\"cm-hist-lista global\"><div class=\"cm-hist-linha\"><span class=\"cm-hist-item\">Fixture trade x 2</span><span class=\"cm-hist-nick\">PRIVATE_SELLER</span><span class=\"cm-hist-valor\"><span class=\"cm-preco\"><span class=\"mk-moeda\"><img alt=\"ouro\" width=\"14\" height=\"14\">246</span></span></span></div><div class=\"cm-hist-linha\"><span class=\"cm-hist-item\">Excluded gem</span><span class=\"cm-hist-valor\"><span class=\"cm-preco orb\">40</span></span></div><div class=\"cm-hist-linha\"><span class=\"cm-hist-item\"><span class=\"cm-hist-orb\">Excluded transfer</span></span><span class=\"cm-hist-valor\"><span class=\"cm-preco\"><span class=\"mk-moeda\"><img alt=\"ouro\" width=\"14\" height=\"14\">20</span></span></span></div></div>';\n document.querySelector('.menu-topo button[data-modal=\"community\"]').onclick=()=>{\n  box.dataset.modal='community';modal.hidden=false;modal.classList.remove('hidden');\n  document.body.dataset.marketOpens=String(Number(document.body.dataset.marketOpens)+1);\n  box.querySelector('#cm-lista')?.remove();\n  box.insertAdjacentHTML('beforeend','<div id=\"cm-lista\" class=\"cm-lista-itens\"><div class=\"cmi-tabela\"><button class=\"cmi-linha\"><span class=\"cmi-nome\"><b>Stale fixture</b></span><span class=\"cmi-precos\"><span class=\"cmi-de\"><span class=\"cm-preco\"><span class=\"mk-moeda\"><img alt=\"ouro\">999</span></span></span></span></button></div></div>');\n  const table=box.querySelector('.cmi-tabela');\n  setTimeout(()=>{if(table.isConnected)table.innerHTML='<button class=\"cmi-linha\" data-item=\"876543\"><span class=\"cmi-ico\"><img src=\"/assets/new-stone.png\" width=\"16\" height=\"16\"></span><span class=\"cmi-nome\"><b>Active fixture stone</b></span><span class=\"cmi-precos\"><span class=\"cmi-de\"><span class=\"cm-preco\" title=\"1.234\"><span class=\"mk-moeda\"><img alt=\"ouro\">1.2k</span></span></span></span></button><button class=\"cmi-linha\"><span class=\"cmi-nome\"><b>Gem only fixture</b></span><span class=\"cmi-precos\"><span class=\"cmi-de\"><span class=\"cm-preco orb\">10</span></span></span></button>';},250);\n  box.querySelector('#cm-historico-global')?.remove();\n  box.insertAdjacentHTML('beforeend','<button id=\"cm-historico-global\">Price history</button><button id=\"fixture-buy\">Buy</button>');\n  box.querySelector('#fixture-buy').onclick=()=>{document.body.dataset.economicClicks='1';};\n  box.querySelector('#cm-historico-global').onclick=()=>{\n   document.body.dataset.historyOpens=String(Number(document.body.dataset.historyOpens)+1);\n   box.insertAdjacentHTML('beforeend','<div class=\"cm-folha\"><button class=\"cm-fechar\">Close</button><div id=\"cm-hist-corpo\" class=\"cm-hist cm-hist-global\"><div class=\"cm-vazio\">…</div></div></div>');\n   const sheet=box.querySelector('.cm-folha'),host=sheet.querySelector('#cm-hist-corpo');\n   sheet.querySelector('.cm-fechar').onclick=()=>sheet.remove();\n   setTimeout(()=>{if(host.isConnected)host.innerHTML=historyMarkup;},150);\n  };\n };\n return true;\n})()")
+      await openCompanion('Companion B')
+      await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'RMT scope renewed consent')
+      assert(await secondContents.executeJavaScript('document.body.dataset.marketOpens==="0"'),'no RMT before grant')
+      await pcClick('enable')
+      await run('document.querySelector("[data-companion-section=market]").click()')
+      await until(()=>run('document.querySelector("[data-testid=market-slice] tbody")?.textContent.includes("Fixture trade x 2")&&document.querySelector("[data-testid=market-slice] tbody")?.textContent.includes("246")'),'automatic delayed RMT history')
+      assert(await run('document.querySelectorAll("[data-testid=market-slice] tbody tr").length===1&&!document.querySelector("[data-testid=market-slice]").textContent.includes("PRIVATE_SELLER")'),'gold history excludes gems, transfers and identities')
+      assert(await secondContents.executeJavaScript('document.body.dataset.marketOpens==="1"&&document.body.dataset.historyOpens==="1"&&document.body.dataset.economicClicks==="0"&&document.querySelector("#modal").hidden&&!document.querySelector(".cm-folha")'),'RMT read restores both layers without trade')
+      await run('document.querySelector("[data-market-section=catalog]").click()')
+      await until(()=>run('document.querySelector("[data-testid=catalog-slice] tbody")?.textContent.includes("Active fixture stone")'),'fresh catalog separate from history')
+      assert(await run('document.querySelectorAll("[data-testid=catalog-slice] tbody tr").length===1&&document.querySelector("[data-testid=catalog-slice] tbody").textContent.replace(/[^0-9]/g,"")==="1234"&&!document.querySelector("[data-testid=catalog-slice]").textContent.includes("Stale fixture")'),'exact gold minimum excludes cached rows and gems')
+      await until(()=>run('!!document.querySelector("[data-testid=catalog-slice] img[data-testid=market-sprite]")?.naturalWidth&&!!document.querySelector("[data-market-category] option[value=stone]")'),'RMT sprite and public-ID backpack category')
+      await run('document.querySelector("[data-market-view=grid]").click()')
+      await until(()=>run('document.querySelector("[data-testid=market-card-grid]")?.textContent.includes("Active fixture stone")&&!!document.querySelector("[data-testid=market-card-grid] img[data-testid=market-sprite]")?.naturalWidth'),'RMT cards with decoded sprite')
+      await run('(()=>{const n=document.querySelector("[data-market-search]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(n,"absent");n.dispatchEvent(new Event("input",{bubbles:true}));})()')
+      await until(()=>run('!document.querySelector("[data-testid=market-card-grid]")&&document.querySelector("[data-testid=market-result-count]")?.textContent.includes("0/1")'),'local RMT search excludes unmatched item')
+      await run('(()=>{const n=document.querySelector("[data-market-search]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(n,"stone");n.dispatchEvent(new Event("input",{bubbles:true}));})()')
+      await until(()=>run('document.querySelector("[data-testid=market-card-grid]")?.textContent.includes("Active fixture stone")'),'local RMT search finds item')
+      await run('document.querySelector("[data-market-view=list]").click()')
+      await until(()=>run('document.querySelector("[data-testid=catalog-slice] tbody")?.textContent.includes("Active fixture stone")'),'RMT list restored')
+      await run('document.querySelector("[data-market-section=history]").click()')
+      await until(()=>run('document.querySelector("[data-testid=market-slice] tbody")?.textContent.includes("Fixture trade x 2")'),'history restored')
+      await wait(2100)
+      assert(await secondContents.executeJavaScript('document.body.dataset.marketOpens==="1"'),'fast HUD does not repeat market queries')
+      await pcClick('return')
+      assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'RMT lease released')
+      console.log('Verified automatic RMT v6: delayed first page and fresh catalog, exact gold minimum, stale/gem exclusion, separate tabs, scope consent, no trade, restored modal and independent cadence')
+      // Exercise the actual V6 reader on synthetic grouped species cards. The
+      // canvases are initially empty and receive distinct frames asynchronously.
+      await secondContents.executeJavaScript(`(() => {
+        const opener=document.querySelector('.menu-topo button[data-modal="community"]'),old=opener.onclick;
+        opener.onclick=()=>{
+          old();
+          const root=document.querySelector('#cm-lista');
+          root.classList.remove('cm-lista-itens');
+          const card=(name,gold)=>'<div class="cm-card-especie"><div class="cm-arte"><canvas width="32" height="32"></canvas></div><span class="cm-nome-txt">'+name+'</span><div class="cm-rodape"><div class="cm-fav-item-preco"><span class="cm-preco"><span class="mk-moeda"><img alt="ouro" width="14" height="14">'+gold+'</span></span></div></div></div>';
+          root.innerHTML=card('Fixture ancient',101)+card('Fixture brave',202)+card('Fixture pending',303);
+          // The native adapter requires newly rendered rows after opening.
+          setTimeout(()=>{
+            root.innerHTML=card('Fixture ancient',101)+card('Fixture brave',202)+card('Fixture pending',303);
+            setTimeout(()=>{
+              const canvases=root.querySelectorAll('canvas');
+              for(let i=0;i<2;i++){const ctx=canvases[i].getContext('2d');ctx.fillStyle=i?'blue':'red';ctx.fillRect(4,4,24,24);}
+            },250);
+          },100);
+        };
+      })()`)
+      const speciesResult=await secondContents.executeJavaScriptInIsolatedWorld(1001,[{code:READ_MARKET_CATALOG}],false)
+      const species=projectCatalog(speciesResult?.catalog).rows
+      assert(species.length===3&&species[0].kind==='species'&&species[0].gold===101&&species[1].gold===202&&!!species[0].sprite&&!!species[1].sprite&&species[0].sprite!==species[1].sprite&&!species[2].sprite,'grouped RMT species: delayed distinct native canvas PNGs; blank remains unavailable')
+      assert(await secondContents.executeJavaScript('document.querySelector("#modal").hidden&&!document.querySelector(".cm-folha")&&document.body.dataset.economicClicks==="0"'),'grouped species read restores modal without trade')
+      console.log('Verified grouped species canvas capture, delayed frames, distinct sprites, blank fallback and modal restoration')
+
+      // V7 observes native settings, never clicks or writes them.
+      const automationDashboard=Buffer.from(JSON.stringify({version:7,provider:'pokeidle.automation.v7',sections:['inventory','market','automation'],metrics:['trainer','pokemon','profit','kills','captures'],intervals:[1000,5000],defaultInterval:5000}))
+      const automationManifest={...marketManifest,version:'0.2.5',files:[{path:'dashboard.json',size:automationDashboard.length,sha256:createHash('sha256').update(automationDashboard).digest('hex')}]}
+      await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(automationManifest)).toString('base64')},{path:'dashboard.json',base64:automationDashboard.toString('base64')}]}))
+      assert(await run('window.idleproject.extensionCommand({kind:"pick"}).then(s=>s.status==="ok")'),'native automation package update')
+      await secondContents.executeJavaScript(`(() => {
+        const ids=['auto-ball-captura','auto-ball-sem-parar','auto-revive','auto-potion','auto-voltar-hunt'];
+        const p=document.createElement('div');p.id='p-auto';
+        for(const id of ids){const box=document.createElement('input');box.type='checkbox';box.id=id;box.checked=id==='auto-revive';box.addEventListener('change',()=>{document.body.dataset.automationWrites='1'});p.append(box);}
+        document.body.append(p);document.body.dataset.automationWrites='0';
+      })()`)
+      await openCompanion('Companion B')
+      await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'v7 renewed read consent')
+      await run('document.querySelector("[data-companion-section=automation]").click()')
+      assert(await run('document.querySelector("[data-native-setting=autoRevive]")?.dataset.state==="unknown"'),'no automation state before consent')
+      await pcClick('enable')
+      await until(()=>run('document.querySelector("[data-native-setting=autoRevive]")?.dataset.state==="true"&&document.querySelector("[data-native-setting=autoPotion]")?.dataset.state==="false"'),'v7 observes native states')
+      await secondContents.executeJavaScript('document.querySelector("#auto-potion").checked=true')
+      await until(()=>run('document.querySelector("[data-native-setting=autoPotion]")?.dataset.state==="true"'),'v7 refresh observes external fixture change')
+      await secondContents.executeJavaScript('document.querySelector("#p-auto").hidden=true')
+      await until(()=>run('document.querySelector("[data-native-setting=autoRevive]")?.dataset.state==="unknown"'),'v7 hidden settings unavailable')
+      assert(await secondContents.executeJavaScript('document.body.dataset.automationWrites==="0"'),'v7 never writes native settings')
+      await pcClick('return')
+      assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'v7 closed lease')
+      console.log('Verified native automation v7: renewed read consent, visible state, external change refresh, hidden state unavailable, no writes')
+      const controlDashboard=Buffer.from(JSON.stringify({version:8,provider:'pokeidle.native-controls.v8',sections:['inventory','market','automation'],metrics:['trainer','pokemon','profit','kills','captures'],intervals:[1000,5000],defaultInterval:5000}))
+      const controlManifest={...automationManifest,version:'0.2.6',files:[{path:'dashboard.json',size:controlDashboard.length,sha256:createHash('sha256').update(controlDashboard).digest('hex')}]}
+      await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(controlManifest)).toString('base64')},{path:'dashboard.json',base64:controlDashboard.toString('base64')}]}))
+      assert(await run('window.idleproject.extensionCommand({kind:"pick"}).then(s=>s.status==="ok")'),'native control package update')
+      await secondContents.executeJavaScript(`(() => {
+        document.querySelector('#p-auto').hidden=false;
+        document.querySelector('#tr-ativos')?.remove();
+        const vip=document.createElement('div');vip.id='tr-ativos';vip.innerHTML='<button class="tr-ativo vip"><span class="selo-vip">VIP</span><span class="tr-ativo-tempo" data-ate="'+(Date.now()+86400000)+'">1d</span></button>';document.body.append(vip);
+        const a=document.querySelector('#auto-ball-captura'),b=document.querySelector('#auto-ball-sem-parar');
+        a.addEventListener('change',()=>{if(a.checked)b.checked=false;document.body.dataset.captureClicks=String(Number(document.body.dataset.captureClicks??0)+1)});
+        b.addEventListener('change',()=>{if(b.checked)a.checked=false;document.body.dataset.captureClicks=String(Number(document.body.dataset.captureClicks??0)+1)});
+        document.body.dataset.captureClicks='0';
+      })()`)
+      await openCompanion('Companion B')
+      await pcClick('enable')
+      await run('document.querySelector("[data-companion-section=automation]").click()')
+      const clickNative=async(key:string)=>until(()=>run('(()=>{const b=document.querySelector("[data-native-control='+key+']");if(!b||b.disabled)return false;b.click();return true})()'),'native control '+key)
+      await until(()=>run('document.querySelector("[data-native-control=captureUntilCaught]")?.disabled===false'),'v8 VIP observed')
+      dialog.showMessageBox=async()=>({response:0,checkboxChecked:false})
+      await clickNative('captureUntilCaught')
+      await until(()=>run('!!document.querySelector("[data-automation-outcome=cancelled]")'),'cancelled native operation')
+      assert(await secondContents.executeJavaScript('document.body.dataset.captureClicks==="0"'),'cancelled action does not click')
+      dialog.showMessageBox=async()=>({response:1,checkboxChecked:false})
+      await clickNative('captureUntilCaught')
+      await until(()=>run('!!document.querySelector("[data-automation-outcome=dispatched]")'),'native dispatch not server ack')
+      await until(()=>run('document.querySelector("[data-native-setting=captureUntilCaught]")?.dataset.state==="true"'),'capture enabled observed')
+      assert(await secondContents.executeJavaScript('document.body.dataset.captureClicks==="1"'),'single native click')
+      await wait(3100)
+      await clickNative('continuousCapture')
+      await until(()=>run('document.querySelector("[data-native-setting=continuousCapture]")?.dataset.state==="true"&&document.querySelector("[data-native-setting=captureUntilCaught]")?.dataset.state==="false"'),'native mutually exclusive capture')
+      await wait(3100)
+      await clickNative('continuousCapture')
+      await until(()=>run('document.querySelector("[data-native-setting=continuousCapture]")?.dataset.state==="false"'),'capture disabled observed')
+      assert(await secondContents.executeJavaScript('document.body.dataset.captureClicks==="3"'),'exactly three confirmed native clicks')
+      await secondContents.executeJavaScript('document.querySelector("#tr-ativos").remove()')
+      await until(()=>run('document.querySelector("[data-native-control=captureUntilCaught]")?.disabled===true'),'missing VIP blocks activation')
+      await pcClick('return')
+      assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'v8 closed lease')
+      console.log('Verified native controls v8: renewed consent, per-change confirmation/cancel, one native click, capture exclusivity, disable and missing VIP guard; server acknowledgement not claimed')
+
       const installed=await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries.find(e=>e.manifest.id==="idleproject.pokeidle"))') as {digest:string}
       assert(await run('window.idleproject.extensionCommand('+JSON.stringify({kind:'remove',id:'idleproject.pokeidle',digest:installed.digest})+').then(s=>s.entries.length===0)'),'dynamic package uninstall')
       await until(()=>run('!document.querySelector("button[aria-label=\\"PokeIdle Companion\\"]")'),'uninstall hides Companion')
