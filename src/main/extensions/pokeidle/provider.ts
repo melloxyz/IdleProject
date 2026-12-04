@@ -4,7 +4,7 @@ import { POKEIDLE_ORIGIN, POKEIDLE_EXTENSION, HudReadGate, projectHud } from './
 import { projectCompanionSnapshot } from './hunt'
 import { AUTOMATIC_MARKET_SOURCE } from './automaticMarket'
 import { READ_SPECIES_SPRITE } from './speciesSprite'
-import {READ_NATIVE_AUTOMATION,projectNativeAutomation} from './nativeAutomation'
+import {READ_NATIVE_AUTOMATION,READ_NATIVE_VIP,projectNativeAutomation} from './nativeAutomation'
 import { AUTOMATIC_INVENTORY_SOURCE } from './automaticInventory'
 import { projectInventory,projectMarket,projectCatalog } from './inventoryMarket'
 import type { CompanionHud } from '../../../shared/extensions/companion'
@@ -273,10 +273,10 @@ function projectBaseDashboard(raw:unknown):CompanionHud{
 }
 
 function projectDashboard(raw:unknown):CompanionHud{
- if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&Object.keys(raw).length===2&&Object.hasOwn(raw,'snapshot')&&Object.hasOwn(raw,'automation')){
+ if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&(Object.keys(raw).length===2||Object.keys(raw).length===3&&Object.hasOwn(raw,'automationVip'))&&Object.hasOwn(raw,'snapshot')&&Object.hasOwn(raw,'automation')){
   const hud=projectBaseDashboard(Object.getOwnPropertyDescriptor(raw,'snapshot')?.value)
   const automation=hud.status==='unavailable'||hud.hunt.status==='stale'||hud.hunt.status==='unavailable'?null:projectNativeAutomation(Object.getOwnPropertyDescriptor(raw,'automation')?.value)
-  return Object.freeze({...hud,automation})
+  return Object.freeze({...hud,automation,...(Object.hasOwn(raw,'automationVip')?{automationVip:automation&&Object.getOwnPropertyDescriptor(raw,'automationVip')?.value===true?true as const:null}:{})})
  }
  return projectBaseDashboard(raw)
 }
@@ -311,6 +311,6 @@ function createBroker<T>(authority:AuthorityResolver,live:LiveResolver,resolve:V
 export function createPokeIdleHudBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver){
   return createBroker(authority,live,resolve,READ_HUD,projectHud)
 }
-export function createPokeIdleCompanionBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver,overview:()=>1|2|3|4|5|6=()=>1,automation:()=>boolean=()=>false){
-  return createBroker(authority,live,resolve,()=>{const version=overview();const source=version===6?READ_MARKET_CATALOG:version===5?READ_MARKET:version===4?READ_AUTOMATIC:version===3?READ_CAPTURE:version===2?READ_OVERVIEW:READ_COMPANION;return automation()?`(async()=>({snapshot:await (${source}),automation:${READ_NATIVE_AUTOMATION}}))()`:source},projectDashboard)
+export function createPokeIdleCompanionBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver,overview:()=>1|2|3|4|5|6=()=>1,automation:()=>0|7|8=()=>0){
+  return createBroker(authority,live,resolve,()=>{const version=overview();const source=version===6?READ_MARKET_CATALOG:version===5?READ_MARKET:version===4?READ_AUTOMATIC:version===3?READ_CAPTURE:version===2?READ_OVERVIEW:READ_COMPANION;const scope=automation();return scope?`(async()=>({snapshot:await (${source}),automation:${READ_NATIVE_AUTOMATION}${scope===8?',automationVip:'+READ_NATIVE_VIP:''}}))()`:source},projectDashboard)
 }

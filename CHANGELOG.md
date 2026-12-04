@@ -12,7 +12,7 @@ All notable project changes are recorded here. Versioning follows semantic versi
 - Show automatic RMT catalog minimums in gold for the currently selected native catalog, separately from transaction history; preserve existing filters.
 - Refine RMT browsing with public item sprites, local search, category filters, price sorting, list/cards and a shared bounded sprite cache.
 - Refine Companion with compact overview, Hunt, Inventory and RMT sections and fixed monitoring controls; retain bounded decoded public sprite assets across inventory sweeps.
-- Add an opt-in read-only native automation settings pilot with a separately versioned SDK dashboard v7; no game writes.
+- Add an opt-in native automation settings pilot with SDK dashboard v7 read-only and v8 explicitly confirmed native switches, gated by observed VIP eligibility; no direct game protocol writes or claimed server acknowledgement.
 
 ## [0.4.13] - 2026-12-04
 

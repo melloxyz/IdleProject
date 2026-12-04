@@ -12,6 +12,8 @@ import { AutomaticInventoryCache,INVENTORY_SCAN_INTERVAL } from './automaticInve
 import { enrichCatalog } from './catalogEnrichment'
 import { AutomaticMarketCache,MARKET_SCAN_INTERVAL } from './automaticMarket'
 import { inventoryText } from '../../../shared/extensions/inventoryText'
+import {nativeChangeSource} from './nativeAutomation'
+import type {AutomationOutcome} from '../../../shared/extensions/nativeAutomation'
 import {nativeAutomationText} from '../../../shared/extensions/nativeAutomation'
 import type { CompanionConsentStore } from './consentStore'
 import type { ExtensionRegistry } from '../registry'
@@ -29,7 +31,7 @@ export class LiveCompanion{
     const version=e&&e.digest===this.digest?this.registry?.dashboard(e.manifest.id,e.digest)?.version??1:1
     if(version===1||version===2||version===3)return version
     return this.scanRequested?4:version>=5&&this.marketRequested?(version>=6?6:5):1
-  },()=>{const e=this.entry();return !!e&&e.digest===this.digest&&this.registry?.dashboard(e.manifest.id,e.digest)?.version===7})
+  },()=>{const e=this.entry();const v=e&&e.digest===this.digest?this.registry?.dashboard(e.manifest.id,e.digest)?.version:0;return v===7||v===8?v:0})
   private window:BrowserWindow|null=null
   private allowed:()=>boolean=()=>false
   private digest:string|null=null
@@ -42,6 +44,7 @@ export class LiveCompanion{
   private marketRequested=false
   private readonly denied=new Set<string>()
   private readonly attempts=new WeakMap<WebContents,number>()
+  private readonly writeAttempts=new WeakMap<WebContents,number>()
   constructor(private readonly snapshot:()=>WorkspaceSnapshot,private readonly registry:ExtensionRegistry|null,private readonly fast:CompanionConsentStore|null){}
   private entry(){
     const e=this.registry?.list().find(e=>e.manifest.id===POKEIDLE_EXTENSION&&e.compatible)
@@ -70,7 +73,7 @@ export class LiveCompanion{
   async command(input:unknown,win:BrowserWindow,allowed:()=>boolean):Promise<CompanionResult>{
     if(!validateCompanionCommand(input))throw new Error('Invalid companion command')
     const id=input.accountId
-    const result=(status:CompanionResult['status'],authorized=false,hud:CompanionResult['hud']=null):CompanionResult=>({status,authorized,hud,live:true,interval:this.interval(id)})
+    const result=(status:CompanionResult['status'],authorized=false,hud:CompanionResult['hud']=null,automationOutcome?:AutomationOutcome):CompanionResult=>({status,authorized,hud,live:true,interval:this.interval(id),...(automationOutcome?{automationOutcome}:{})})
     if(input.kind==='close'){if(this.consent.current(id)!==null){this.inventoryCache.clear();this.marketCache.clear()}this.consent.close(id);this.generations.invalidate(id);return result('locked')}
     if(!allowed()||win.isDestroyed()||!win.isVisible()||win.isMinimized())return result('unavailable',!!this.authority(id)&&this.consent.current(id)!==null)
     if(input.kind==='capture'){
@@ -110,7 +113,7 @@ export class LiveCompanion{
         if(authorized())return result('ready',true)
         const locale=this.snapshot().locale
         const dashboardVersion=registry.dashboard(entry.manifest.id,entry.digest)?.version??1
-        const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+(dashboardVersion>=6?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent')+'\n'+inventoryText(locale,'catalogConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===5?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===4?'\n'+inventoryText(locale,'automaticConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===3?'\n'+inventoryText(locale,'consent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===2?'\n'+inventoryText(locale,'legacyConsent'):'')+(dashboardVersion===7?'\n'+nativeAutomationText(locale,'consent'):'')+'\n'+liveText(locale,'consent')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN+'\n'+entry.manifest.version+'\n'+entry.digest,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
+        const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+(dashboardVersion>=6?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent')+'\n'+inventoryText(locale,'catalogConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===5?'\n'+inventoryText(locale,'automaticConsent')+'\n'+inventoryText(locale,'marketConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===4?'\n'+inventoryText(locale,'automaticConsent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===3?'\n'+inventoryText(locale,'consent'):registry.dashboard(entry.manifest.id,entry.digest)?.version===2?'\n'+inventoryText(locale,'legacyConsent'):'')+(dashboardVersion>=7?'\n'+nativeAutomationText(locale,'consent'):'')+(dashboardVersion===8?'\n'+nativeAutomationText(locale,'controlConsent'):'')+'\n'+liveText(locale,'consent')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN+'\n'+entry.manifest.version+'\n'+entry.digest,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
         if(response.response!==1||!current())return result('locked')
         await registry.enable(POKEIDLE_EXTENSION,id,POKEIDLE_ORIGIN,['panel.render','game.state.read'],entry.digest)
         this.denied.delete(id)
@@ -118,6 +121,25 @@ export class LiveCompanion{
         return this.consent.allow(id,revision,b.contents,b.generation)?result('ready',true):result('unavailable')
       }
       if(!authorized())return result('locked')
+      if(input.kind==='automationSet'){
+        if(registry.dashboard(entry.manifest.id,entry.digest)?.version!==8||liveViews().get(id)?.visible!==false)return result('ready',true,null,'blocked')
+        const locale=this.snapshot().locale,t=(key:Parameters<typeof nativeAutomationText>[1])=>nativeAutomationText(locale,key)
+        const response=await dialog.showMessageBox(win,{type:'warning',title:t('changeTitle'),message:t(input.key)+' · '+t(input.desired?'on':'off'),detail:t('changeDetail')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN,buttons:[companionText(locale,'cancel'),t('apply')],defaultId:0,cancelId:0,noLink:true})
+        if(response.response!==1)return result('ready',authorized(),null,'cancelled')
+        if(!current()||!authorized()||liveViews().get(id)?.visible!==false)return result('unavailable',false,null,'blocked')
+        const now=performance.now(),last=this.writeAttempts.get(b.contents)
+        if(last!==undefined&&now-last<3000)return result('ready',true,null,'blocked')
+        this.writeAttempts.set(b.contents,now)
+        // One explicit native click only; no direct game protocol, no auto-retry.
+        // Dispatch is not an acknowledgement. The operation may have happened even if the view is lost.
+        let outcome:AutomationOutcome='uncertain'
+        try{
+          const observed=await b.contents.executeJavaScriptInIsolatedWorld(1001,[{code:nativeChangeSource(input.key,input.desired,input.expected)}],false)
+          if(observed==='dispatched'||observed==='blocked')outcome=observed
+        }catch{/* outcome remains uncertain */}
+        if(!current()||!authorized())return result('unavailable',false,null,'uncertain')
+        return result('ready',true,null,outcome)
+      }
       const now=performance.now(),previous=this.attempts.get(b.contents)
       if(previous!==undefined&&now-previous<1000)return result('unavailable',true)
       this.attempts.set(b.contents,now)

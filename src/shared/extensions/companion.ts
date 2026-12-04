@@ -1,6 +1,6 @@
 import type { Account, Locale, PanelGeometry } from '../types'
 import type { HuntSnapshot } from './hunt'
-import type {NativeAutomation} from './nativeAutomation'
+import {NATIVE_AUTOMATION_KEYS,type NativeAutomation,type NativeAutomationKey,type AutomationOutcome} from './nativeAutomation'
 import type { InventorySnapshot,MarketSnapshot,CatalogSnapshot } from './inventoryMarket'
 import { refreshMs,type RefreshMs } from './dynamicDashboard'
 export function nativeCompanionPanels(panels:PanelGeometry[],fullIds:readonly string[]):PanelGeometry[]{
@@ -8,15 +8,15 @@ export function nativeCompanionPanels(panels:PanelGeometry[],fullIds:readonly st
   return panels.filter(p=>!fullIds.includes(p.accountId)&&!replaced.some(r=>p.contents.x<r.contents.x+r.contents.width&&p.contents.x+p.contents.width>r.contents.x&&p.contents.y<r.contents.y+r.contents.height&&p.contents.y+p.contents.height>r.contents.y))
 }
 export const COMPANION_ORIGIN='https://pokeidle.io'
-export type CompanionCommand={kind:'open'|'close'|'status'|'read'|'enable'|'disable'|'capture';accountId:string}|{kind:'interval';accountId:string;interval:RefreshMs}
-export type CompanionHud=Readonly<{status:'ready'|'partial'|'unavailable';level:number|null;gold:number|null;xp:Readonly<{current:number;required:number}>|null;hunt:HuntSnapshot;inventory?:InventorySnapshot;inventoryAgeSeconds?:number;market?:MarketSnapshot;marketAgeSeconds?:number;catalog?:CatalogSnapshot;automation?:NativeAutomation|null}>
-export type CompanionResult=Readonly<{status:'preview'|'locked'|'ready'|'partial'|'unavailable';authorized:boolean;hud:CompanionHud|null;live?:true;interval?:RefreshMs}>
+export type CompanionCommand={kind:'open'|'close'|'status'|'read'|'enable'|'disable'|'capture';accountId:string}|{kind:'interval';accountId:string;interval:RefreshMs}|{kind:'automationSet';accountId:string;key:NativeAutomationKey;desired:boolean;expected:boolean}
+export type CompanionHud=Readonly<{status:'ready'|'partial'|'unavailable';level:number|null;gold:number|null;xp:Readonly<{current:number;required:number}>|null;hunt:HuntSnapshot;inventory?:InventorySnapshot;inventoryAgeSeconds?:number;market?:MarketSnapshot;marketAgeSeconds?:number;catalog?:CatalogSnapshot;automation?:NativeAutomation|null;automationVip?:true|null}>
+export type CompanionResult=Readonly<{status:'preview'|'locked'|'ready'|'partial'|'unavailable';authorized:boolean;hud:CompanionHud|null;live?:true;interval?:RefreshMs;automationOutcome?:AutomationOutcome}>
 export function validateCompanionCommand(value:unknown):value is CompanionCommand{
   if(!value||typeof value!=='object'||Array.isArray(value)||!Object.hasOwn(value,'kind')||!Object.hasOwn(value,'accountId'))return false
   const v=value as CompanionCommand
   const pattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
   const account=typeof v.accountId==='string'&&pattern.exec(v.accountId)?.[0]===v.accountId
-  return account&&(v.kind==='interval'?Object.keys(v).length===3&&Object.hasOwn(value,'interval')&&refreshMs(v.interval)!==null:Object.keys(v).length===2&&['open','close','status','read','enable','disable','capture'].includes(v.kind))
+  return account&&(v.kind==='automationSet'?Object.keys(v).length===5&&Object.hasOwn(v,'key')&&Object.hasOwn(v,'desired')&&Object.hasOwn(v,'expected')&&NATIVE_AUTOMATION_KEYS.includes(v.key)&&typeof v.desired==='boolean'&&typeof v.expected==='boolean'&&v.expected!==v.desired:v.kind==='interval'?Object.keys(v).length===3&&Object.hasOwn(value,'interval')&&refreshMs(v.interval)!==null:Object.keys(v).length===2&&['open','close','status','read','enable','disable','capture'].includes(v.kind))
 }
 export function companionEligible(url:string):boolean{
   try{const u=new URL(url);return u.origin===COMPANION_ORIGIN&&!u.username&&!u.password}catch{return false}

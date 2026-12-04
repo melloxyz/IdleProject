@@ -6,6 +6,7 @@ import { chromeAriaLocale } from '@shared/i18n'
 import { useAppStore } from '../store'
 import { HuntDashboard } from './HuntDashboard'
 import {NativeAutomationPanel} from './NativeAutomationPanel'
+import {nativeAutomationText,type NativeAutomationKey,type AutomationOutcome} from '@shared/extensions/nativeAutomation'
 import { InventoryMarket } from './InventoryMarket'
 import { demoHud } from './companionDemo'
 import { HUNT_SAMPLE_TTL_MS,huntSampleFresh } from '@shared/extensions/hunt'
@@ -20,6 +21,7 @@ export function CompanionPanel({extension,accountId,onClose,capture}:{extension:
   const t=(key:Parameters<typeof companionText>[1])=>companionText(locale,key)
   const [result,setResult]=useState<CompanionResult|null>(null)
   const [busy,setBusy]=useState(false)
+  const [automationOutcome,setAutomationOutcome]=useState<AutomationOutcome|undefined>(undefined)
   const [demo,setDemo]=useState(false)
   const [expired,setExpired]=useState(false)
   const [paused,setPaused]=useState(false)
@@ -35,15 +37,17 @@ export function CompanionPanel({extension,accountId,onClose,capture}:{extension:
   const sampleAt=useRef<number|null>(null)
   const active=useRef(false),pending=useRef(false),revision=useRef(0),dirty=useRef<'open'|'status'|null>(null)
   const closeRef=useRef<HTMLButtonElement>(null)
-  async function run(kind:CompanionCommand['kind'],interval?:RefreshMs){
+  async function run(kind:CompanionCommand['kind'],interval?:RefreshMs,change?:{key:NativeAutomationKey;desired:boolean;expected:boolean}){
+    if(kind==='automationSet'&&!change)return
     if(kind==='disable')setCaptured(null)
     if(pending.current){if(kind==='open')dirty.current='open';return}
     pending.current=true;setBusy(true)
+    if(kind==='automationSet'||kind==='open'||kind==='disable')setAutomationOutcome(undefined)
     const ticket=revision.current
     if(kind==='read')lastAttempt.current=performance.now()
     else if(kind==='enable'||kind==='disable'||kind==='open'){setDemo(false);setResult(null);sampleAt.current=null;setExpired(false)}
-    try{const next=await window.idleproject.companionCommand(kind==='interval'?{kind,accountId,interval:interval??5000}:{kind,accountId});if(active.current&&revision.current===ticket){sampleAt.current=next.hud?performance.now():null;if(!next.authorized||next.hud?.hunt.status==='stale')setCaptured(null);setExpired(false);setResult(next)}}
-    catch{if(active.current&&revision.current===ticket){setCaptured(null);setResult({status:'unavailable',authorized:false,hud:null})}}
+    try{const next=await window.idleproject.companionCommand(kind==='automationSet'?{kind,accountId,...change!}:kind==='interval'?{kind,accountId,interval:interval??5000}:{kind,accountId});if(active.current&&revision.current===ticket){if(kind==='automationSet'){setAutomationOutcome(next.automationOutcome??'uncertain');lastAttempt.current=-Infinity}sampleAt.current=next.hud?performance.now():null;if(!next.authorized||next.hud?.hunt.status==='stale')setCaptured(null);setExpired(false);setResult(next)}}
+    catch{if(active.current&&revision.current===ticket){if(kind==='automationSet')setAutomationOutcome('uncertain');setCaptured(null);setResult({status:'unavailable',authorized:false,hud:null})}}
     finally{pending.current=false;if(active.current){setBusy(false);if(dirty.current){const next=dirty.current;dirty.current=null;void run(next)}}}
   }
   useEffect(()=>{
@@ -51,7 +55,7 @@ export function CompanionPanel({extension,accountId,onClose,capture}:{extension:
     void run('open')
     closeRef.current?.focus()
     const off=window.idleproject.onExtensionChanged(()=>{
-      revision.current++;setCaptured(null);setResult(null);sampleAt.current=null;setExpired(false);setDemo(false)
+      revision.current++;setAutomationOutcome(undefined);setCaptured(null);setResult(null);sampleAt.current=null;setExpired(false);setDemo(false)
       if(pending.current){dirty.current??='status'}else void run('status')
     })
     return()=>{active.current=false;revision.current++;off();void window.idleproject.companionCommand({kind:'close',accountId}).catch(()=>undefined)}
@@ -97,7 +101,7 @@ export function CompanionPanel({extension,accountId,onClose,capture}:{extension:
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold">{extension.manifest.name[locale]??extension.manifest.name.en} <span className="text-xs font-normal text-muted">v{extension.manifest.version}</span></h2>
-          <p className="truncate text-xs text-muted" title={snapshot.accounts[accountId]?.name}>{snapshot.accounts[accountId]?.name} · {t('scope')}</p>
+          <p className="truncate text-xs text-muted" title={snapshot.accounts[accountId]?.name}>{snapshot.accounts[accountId]?.name} · {extension.dashboard?.version===8?nativeAutomationText(locale,'controlConsent'):t('scope')}</p>
         </div>
         <button ref={closeRef} type="button" data-companion-action="return" className="flex shrink-0 items-center gap-1.5 rounded-md border border-default-200 px-2.5 py-1.5 text-xs hover:bg-default-100 focus-visible:outline focus-visible:outline-2" onClick={onClose}><Gamepad2 className="size-4"/>{t('returnToGame')}</button>
       </div>
@@ -119,7 +123,7 @@ export function CompanionPanel({extension,accountId,onClose,capture}:{extension:
         <button type="button" onClick={()=>setSection('market')} className="flex items-center gap-3 rounded-lg border border-default-200 p-2.5 text-left hover:bg-default-100"><Store className="size-5 shrink-0 text-muted"/><div className="min-w-0 flex-1"><p className="text-xs font-medium">{layout('market')}</p><p className="text-xs text-muted">{extension.dashboard?.version===4?layout('marketPending'):layout('details')}</p></div><ChevronRight className="size-4 shrink-0 text-muted"/></button>
       </div>:null}
       {extension.dashboard&&extension.dashboard.version>=2?<div className={section==='inventory'||section==='market'?'h-full min-h-0':'hidden'}><InventoryMarket section={section==='market'?'market':'inventory'} automatic={extension.dashboard.version>=4} automaticMarket={extension.dashboard.version>=5} catalogEnabled={extension.dashboard.version>=6} hud={hud} capture={result?.authorized&&captured&&huntSampleFresh(captured.at,performance.now())?captured.hud:null} locale={locale} demo={showingDemo}/></div>:null}
-      {extension.dashboard?.version===7&&section==='automation'?<NativeAutomationPanel state={showingDemo?null:hud?.automation??null} locale={locale}/>:null}
+      {(extension.dashboard?.version??0)>=7&&section==='automation'?<NativeAutomationPanel state={showingDemo?null:hud?.automation??null} locale={locale} controls={extension.dashboard?.version===8} vip={hud?.automationVip??null} busy={busy||!result?.authorized||paused} outcome={automationOutcome} onChange={(key,desired,expected)=>void run('automationSet',undefined,{key,desired,expected})}/>:null}
     </div>
     <footer className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-default-200 px-3 py-2">
       <p role="status" className="min-w-0 flex-1 text-xs text-muted">{busy&&!hud?t('loading'):showingDemo?huntText(locale,'demoNotice'):expired?huntText(locale,'expired'):!result?t('unavailable'):result.status==='ready'&&!hud?t('waiting'):t(result.status)}</p>

@@ -1,6 +1,6 @@
 {
-  "version": 7,
-  "provider": "pokeidle.automation.v7",
+  "version": 8,
+  "provider": "pokeidle.native-controls.v8",
   "sections": ["inventory", "market", "automation"],
   "metrics": [
     "trainer",

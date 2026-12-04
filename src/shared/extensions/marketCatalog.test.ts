@@ -30,4 +30,10 @@ describe('RMT catalog projection',()=>{
   expect(parseDynamicDashboard(JSON.stringify({...v,sections:['inventory','market']}))).toBeNull()
   expect(parseDynamicDashboard(JSON.stringify({...v,write:true}))).toBeNull()
  })
+ it('requires exact v8 native controls scope',()=>{
+  const v={version:8,provider:'pokeidle.native-controls.v8',sections:['inventory','market','automation'],metrics:['trainer'],intervals:[1000,5000],defaultInterval:5000}
+  expect(parseDynamicDashboard(JSON.stringify(v))).toEqual(v)
+  expect(parseDynamicDashboard(JSON.stringify({...v,version:7}))).toBeNull()
+  expect(parseDynamicDashboard(JSON.stringify({...v,script:'arbitrary'}))).toBeNull()
+ })
 })

@@ -571,6 +571,46 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await pcClick('return')
       assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'v7 closed lease')
       console.log('Verified native automation v7: renewed read consent, visible state, external change refresh, hidden state unavailable, no writes')
+      const controlDashboard=Buffer.from(JSON.stringify({version:8,provider:'pokeidle.native-controls.v8',sections:['inventory','market','automation'],metrics:['trainer','pokemon','profit','kills','captures'],intervals:[1000,5000],defaultInterval:5000}))
+      const controlManifest={...automationManifest,version:'0.2.6',files:[{path:'dashboard.json',size:controlDashboard.length,sha256:createHash('sha256').update(controlDashboard).digest('hex')}]}
+      await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(controlManifest)).toString('base64')},{path:'dashboard.json',base64:controlDashboard.toString('base64')}]}))
+      assert(await run('window.idleproject.extensionCommand({kind:"pick"}).then(s=>s.status==="ok")'),'native control package update')
+      await secondContents.executeJavaScript(`(() => {
+        document.querySelector('#p-auto').hidden=false;
+        document.querySelector('#tr-ativos')?.remove();
+        const vip=document.createElement('div');vip.id='tr-ativos';vip.innerHTML='<button class="tr-ativo vip"><span class="selo-vip">VIP</span><span class="tr-ativo-tempo" data-ate="'+(Date.now()+86400000)+'">1d</span></button>';document.body.append(vip);
+        const a=document.querySelector('#auto-ball-captura'),b=document.querySelector('#auto-ball-sem-parar');
+        a.addEventListener('change',()=>{if(a.checked)b.checked=false;document.body.dataset.captureClicks=String(Number(document.body.dataset.captureClicks??0)+1)});
+        b.addEventListener('change',()=>{if(b.checked)a.checked=false;document.body.dataset.captureClicks=String(Number(document.body.dataset.captureClicks??0)+1)});
+        document.body.dataset.captureClicks='0';
+      })()`)
+      await openCompanion('Companion B')
+      await pcClick('enable')
+      await run('document.querySelector("[data-companion-section=automation]").click()')
+      const clickNative=async(key:string)=>until(()=>run('(()=>{const b=document.querySelector("[data-native-control='+key+']");if(!b||b.disabled)return false;b.click();return true})()'),'native control '+key)
+      await until(()=>run('document.querySelector("[data-native-control=captureUntilCaught]")?.disabled===false'),'v8 VIP observed')
+      dialog.showMessageBox=async()=>({response:0,checkboxChecked:false})
+      await clickNative('captureUntilCaught')
+      await until(()=>run('!!document.querySelector("[data-automation-outcome=cancelled]")'),'cancelled native operation')
+      assert(await secondContents.executeJavaScript('document.body.dataset.captureClicks==="0"'),'cancelled action does not click')
+      dialog.showMessageBox=async()=>({response:1,checkboxChecked:false})
+      await clickNative('captureUntilCaught')
+      await until(()=>run('!!document.querySelector("[data-automation-outcome=dispatched]")'),'native dispatch not server ack')
+      await until(()=>run('document.querySelector("[data-native-setting=captureUntilCaught]")?.dataset.state==="true"'),'capture enabled observed')
+      assert(await secondContents.executeJavaScript('document.body.dataset.captureClicks==="1"'),'single native click')
+      await wait(3100)
+      await clickNative('continuousCapture')
+      await until(()=>run('document.querySelector("[data-native-setting=continuousCapture]")?.dataset.state==="true"&&document.querySelector("[data-native-setting=captureUntilCaught]")?.dataset.state==="false"'),'native mutually exclusive capture')
+      await wait(3100)
+      await clickNative('continuousCapture')
+      await until(()=>run('document.querySelector("[data-native-setting=continuousCapture]")?.dataset.state==="false"'),'capture disabled observed')
+      assert(await secondContents.executeJavaScript('document.body.dataset.captureClicks==="3"'),'exactly three confirmed native clicks')
+      await secondContents.executeJavaScript('document.querySelector("#tr-ativos").remove()')
+      await until(()=>run('document.querySelector("[data-native-control=captureUntilCaught]")?.disabled===true'),'missing VIP blocks activation')
+      await pcClick('return')
+      assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'v8 closed lease')
+      console.log('Verified native controls v8: renewed consent, per-change confirmation/cancel, one native click, capture exclusivity, disable and missing VIP guard; server acknowledgement not claimed')
+
       const installed=await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries.find(e=>e.manifest.id==="idleproject.pokeidle"))') as {digest:string}
       assert(await run('window.idleproject.extensionCommand('+JSON.stringify({kind:'remove',id:'idleproject.pokeidle',digest:installed.digest})+').then(s=>s.entries.length===0)'),'dynamic package uninstall')
       await until(()=>run('!document.querySelector("button[aria-label=\\"PokeIdle Companion\\"]")'),'uninstall hides Companion')

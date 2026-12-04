@@ -44,3 +44,37 @@ export function planNativeChange(raw:unknown,key:unknown,desired:unknown,writeGr
  }
  return Object.freeze({[k]:desired})
 }
+
+export const READ_NATIVE_VIP=String.raw`(()=>{
+ const visible=n=>n.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+ const hosts=document.querySelectorAll('#tr-ativos');
+ if(hosts.length!==1||!visible(hosts[0]))return null;
+ const rows=hosts[0].querySelectorAll('button.tr-ativo.vip');
+ if(rows.length!==1||!visible(rows[0]))return null;
+ const badges=rows[0].querySelectorAll('.selo-vip'),times=rows[0].querySelectorAll('.tr-ativo-tempo');
+ if(badges.length!==1||!visible(badges[0])||badges[0].textContent.trim()!=='VIP'||times.length!==1||!visible(times[0]))return null;
+ const expiry=times[0].getAttribute('data-ate');
+ if(expiry!==null&&(!/^[0-9]{1,16}$/.test(expiry)||!Number.isSafeInteger(Number(expiry))||Number(expiry)<=Date.now()))return null;
+ return true;
+})()`
+// Synchronous, fixed native UI operation. No direct transport, retry or assertion
+// that the server acknowledged it. Revalidate the observed state at click time.
+export function nativeChangeSource(key:NativeAutomationKey,desired:boolean,expected:boolean):string{
+ if(!NATIVE_AUTOMATION_KEYS.includes(key)||typeof desired!=='boolean'||typeof expected!=='boolean'||desired===expected)throw new Error('invalid native automation intent')
+ return `(()=>{
+ const current=${READ_NATIVE_AUTOMATION};
+ const key=${JSON.stringify(key)},desired=${desired},expected=${expected};
+ if(!current||current[key]!==expected||current.captureUntilCaught&&current.continuousCapture)return 'blocked';
+ const visible=n=>n.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+ const lights=document.querySelectorAll('#eco-placar .eco-luz');
+ if(lights.length!==1||!visible(lights[0])||!['cacando','parado','fora'].includes(lights[0].getAttribute('data-estado')))return 'blocked';
+ const modals=document.querySelectorAll('#modal');
+ if(modals.length>1||modals.length===1&&visible(modals[0]))return 'blocked';
+ if(desired&&(key==='captureUntilCaught'||key==='continuousCapture')&&(${READ_NATIVE_VIP})!==true)return 'blocked';
+ const selectors={captureUntilCaught:'#auto-ball-captura',continuousCapture:'#auto-ball-sem-parar',autoRevive:'#auto-revive',autoPotion:'#auto-potion',returnToHunt:'#auto-voltar-hunt'};
+ const panels=document.querySelectorAll('#p-auto'),nodes=panels[0].querySelectorAll(selectors[key]),node=nodes[0];
+ if(nodes.length!==1||!(node instanceof HTMLInputElement)||node.type!=='checkbox'||node.disabled||!visible(node)||node.checked!==expected)return 'blocked';
+ node.click();
+ return 'dispatched';
+ })()`
+}
