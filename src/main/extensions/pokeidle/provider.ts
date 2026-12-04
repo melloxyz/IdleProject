@@ -2,6 +2,8 @@ import type { WebContents } from 'electron'
 import { ProjectedCapabilityBroker, type Authority, type LiveAccount } from '../capabilityBroker'
 import { POKEIDLE_ORIGIN, POKEIDLE_EXTENSION, HudReadGate, projectHud } from './hud'
 import { projectCompanionSnapshot } from './hunt'
+import { projectInventory,projectMarket } from './inventoryMarket'
+import type { CompanionHud } from '../../../shared/extensions/companion'
 
 type Binding=Readonly<{contents:WebContents; generation:number}>
 // Fixed source compiled into the trusted main module. No selector, script or URL
@@ -50,12 +52,67 @@ const READ_COMPANION=String.raw`(() => {
   }};
 })()`
 
+const READ_OVERVIEW=String.raw`(() => {
+  const base=${READ_COMPANION};
+  if(!base)return null;
+  const visible=n=>n.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+  const one=(root,selector)=>{
+    if(!root)return null;
+    const nodes=root.querySelectorAll(selector);
+    return nodes.length===1&&visible(nodes[0])?nodes[0]:null;
+  };
+  const text=(n,max)=>{
+    const value=n?.textContent;
+    return typeof value==='string'&&value.length<=max?value:null;
+  };
+  const grid=one(one(document,'#bolsa-corpo'),'.bolsa-grade:not(.bolsa-lixeira-on)');
+  let inventory=null,market=null;
+  if(grid){
+    const cards=grid.querySelectorAll('.bolsa-card');
+    const rows=[];
+    for(let i=0;i<Math.min(cards.length,100);i++){
+      const card=cards[i];
+      if(!visible(card)||card.classList.contains('bolsa-card-cx')||card.classList.contains('skin-card-bolsa'))continue;
+      const key=card.getAttribute('data-chave');
+      if(typeof key!=='string'||!(/^[bi][0-9]{1,12}$/).test(key))continue;
+      rows.push({name:text(one(card,'.mk-nome'),120),quantity:text(one(card,'.bolsa-qtd > b'),32)});
+    }
+    inventory={rows,empty:cards.length===0&&!!one(grid,'.aviso-modal'),truncated:cards.length>100};
+  }
+  const list=one(one(document,'#cm-hist-corpo'),'.cm-hist-lista.global');
+  if(list){
+    const entries=list.querySelectorAll('.cm-hist-linha');
+    const rows=[];
+    for(let i=0;i<Math.min(entries.length,100);i++){
+      const row=entries[i];
+      if(!visible(row))continue;
+      const item=one(row,'.cm-hist-item'),price=one(row,'.cm-hist-valor .cm-preco:not(.orb) .mk-moeda');
+      if(!item||item.querySelector('.cm-hist-orb')||!price||!one(price,'img[alt="ouro"]'))continue;
+      // Do not read names of buyer/seller, timestamps, titles or identity attributes.
+      let label='';
+      for(const child of item.childNodes){if(child.nodeType===3){label+=child.textContent;if(label.length>120)break;}}
+      rows.push({name:label.length<=120?label:null,gold:text(price,32)});
+    }
+    market={rows,empty:false,truncated:entries.length>100};
+  }
+  return {...base,inventory,market};
+})()`
+
+function projectDashboard(raw:unknown):CompanionHud{
+  if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&Object.keys(raw).length===4&&['hud','hunt','inventory','market'].every(k=>Object.hasOwn(raw,k))){
+    const field=(key:string)=>Object.getOwnPropertyDescriptor(raw,key)?.value
+    const hud=projectCompanionSnapshot({hud:field('hud'),hunt:field('hunt')})
+    return Object.freeze({...hud,inventory:projectInventory(hud.hunt.status==='stale'?null:field('inventory')),market:projectMarket(hud.hunt.status==='stale'?null:field('market'))})
+  }
+  return projectCompanionSnapshot(raw)
+}
+
 // Main-owned account/view bindings and explicit scoped authority are required.
 // Never accept a renderer-provided reference or arbitrary source.
 type AuthorityResolver=(id:string,account:string)=>Authority|null
 type LiveResolver=(account:string)=>LiveAccount|null
 type ViewResolver=(account:string)=>Binding|null
-function createBroker<T>(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver,code:string,projection:(value:unknown)=>T) {
+function createBroker<T>(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver,code:string|((account:string)=>string),projection:(value:unknown)=>T) {
   const gate=new HudReadGate()
   const check=(account:string,generation:number):Binding=>{
     const b=resolve(account), l=live(account)
@@ -70,7 +127,7 @@ function createBroker<T>(authority:AuthorityResolver,live:LiveResolver,resolve:V
     async(target,signal)=>{
       const b=check(target.accountId,target.generation)
       return gate.read(b.contents,signal,async()=>{
-        const value=await b.contents.executeJavaScriptInIsolatedWorld(1001,[{code}],false)
+        const value=await b.contents.executeJavaScriptInIsolatedWorld(1001,[{code:typeof code==='string'?code:code(target.accountId)}],false)
         const current=check(target.accountId,target.generation)
         if(current.contents!==b.contents||signal.aborted)throw new Error('hud-source-unavailable')
         return value
@@ -80,6 +137,6 @@ function createBroker<T>(authority:AuthorityResolver,live:LiveResolver,resolve:V
 export function createPokeIdleHudBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver){
   return createBroker(authority,live,resolve,READ_HUD,projectHud)
 }
-export function createPokeIdleCompanionBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver){
-  return createBroker(authority,live,resolve,READ_COMPANION,projectCompanionSnapshot)
+export function createPokeIdleCompanionBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver,overview:()=>boolean=()=>false){
+  return createBroker(authority,live,resolve,()=>overview()?READ_OVERVIEW:READ_COMPANION,projectDashboard)
 }

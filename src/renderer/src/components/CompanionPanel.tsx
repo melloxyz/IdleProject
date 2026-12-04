@@ -5,6 +5,7 @@ import { companionText,type CompanionCommand,type CompanionResult } from '@share
 import { chromeAriaLocale } from '@shared/i18n'
 import { useAppStore } from '../store'
 import { HuntDashboard } from './HuntDashboard'
+import { InventoryMarket } from './InventoryMarket'
 import { demoHud } from './companionDemo'
 import { HUNT_SAMPLE_TTL_MS,huntSampleFresh } from '@shared/extensions/hunt'
 import { huntText } from '@shared/extensions/huntText'
@@ -97,6 +98,7 @@ export function CompanionPanel({extension,accountId,onClose}:{extension:CenterEn
     </div>
     {canDemo?<Button data-companion-action="demo" variant="secondary" onPress={()=>setDemo(value=>!value)}>{huntText(locale,showingDemo?'hideDemo':'demo')}</Button>:null}
     <HuntDashboard hunt={hud?.hunt??null} locale={locale} metrics={extension.dashboard?.metrics??[]} demo={showingDemo} expired={expired}/>
+    {extension.dashboard?.version===2?<InventoryMarket hud={hud} locale={locale} demo={showingDemo}/>:null}
     {result?.live&&result.authorized?<div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted">{!paused?liveText(locale,'auto')+' · '+interval/1000+'s':liveText(locale,'resume')}</span><select aria-label={liveText(locale,'frequency')} data-companion-action="interval" value={interval} disabled={busy} className="rounded border border-default-200 bg-canvas px-2 py-1 text-sm" onChange={e=>void run('interval',Number(e.target.value)===1000?1000:5000)}>{(extension.dashboard?.intervals??[1000,5000]).map(ms=><option key={ms} value={ms}>{ms===1000?liveText(locale,'fast'):liveText(locale,'economy')}</option>)}</select><Button size="sm" variant="secondary" data-companion-action="pause" onPress={()=>setPaused(value=>!value)}>{liveText(locale,paused?'resume':'pause')}</Button></div>:null}
     {result?.live&&!result.authorized&&result.status==='unavailable'?<Button variant="secondary" data-companion-action="retry" isDisabled={busy} onPress={()=>void run('open')}>{liveText(locale,'retry')}</Button>:null}
     {result?.status!=='preview'&&result?.authorized?<><Button data-companion-action="read" isDisabled={busy} onPress={()=>void run('read')}><RefreshCw className="size-4"/>{t('refresh')}</Button><Button variant="secondary" data-companion-action="disable" isDisabled={busy} onPress={()=>void run('disable')}>{t('disable')}</Button></>:result?.status==='locked'?<Button data-companion-action="enable" isDisabled={busy} onPress={()=>void run('enable')}>{t('enable')}</Button>:null}

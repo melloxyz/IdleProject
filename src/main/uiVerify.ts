@@ -364,6 +364,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'live read without open panel')
       await openCompanion('Companion B')
       await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'live consent required')
+      assert(!(await run('!!document.querySelector("[data-testid=inventory-market]")')),'v1 package must not expose PC4 panel')
       await pcClick('demo')
       await until(()=>run('document.querySelector("[data-testid=hunt-analyzer]")?.dataset.demo==="true"'),'live sample explicitly labeled')
       dialog.showMessageBox=async()=>({response:0,checkboxChecked:false})
@@ -407,13 +408,25 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await pcClick('enable')
       await until(async()=>await huntValue('profit')==='-123','re-enable before package update')
       await pcClick('return')
-      const reordered=Buffer.from(JSON.stringify({version:1,provider:'pokeidle.hunt.v1',metrics:['profit','captures','trainer','pokemon','kills'],intervals:[1000,5000],defaultInterval:5000}))
-      const nextManifest={...pcManifest,version:'0.1.1',files:[{path:'dashboard.json',size:reordered.length,sha256:createHash('sha256').update(reordered).digest('hex')}]}
+      const reordered=Buffer.from(JSON.stringify({version:2,provider:'pokeidle.overview.v2',sections:['inventory','market'],metrics:['profit','captures','trainer','pokemon','kills'],intervals:[1000,5000],defaultInterval:5000}))
+      const nextManifest={...pcManifest,version:'0.2.0',engine:'>=0.4.14 <1.0.0',files:[{path:'dashboard.json',size:reordered.length,sha256:createHash('sha256').update(reordered).digest('hex')}]}
       await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(nextManifest)).toString('base64')},{path:'dashboard.json',base64:reordered.toString('base64')}]}))
       assert(await run('window.idleproject.extensionCommand({kind:"pick"}).then(s=>s.status==="ok")'),'dynamic package update')
       await openCompanion('Companion B')
-      await until(()=>run('document.querySelector("[data-testid=companion-panel] h2")?.textContent.includes("0.1.1")&&!!document.querySelector("[data-companion-action=enable]")'),'package update requires new permission')
+      await until(()=>run('document.querySelector("[data-testid=companion-panel] h2")?.textContent.includes("0.2.0")&&!!document.querySelector("[data-companion-action=enable]")'),'package update requires new permission')
       assert(await run('[...document.querySelectorAll("[data-hunt-value]")].map(e=>e.dataset.huntValue).join(",")==="elapsed,profit,captures,trainer,pokemon,kills"'),'package controls card order')
+      // Synthetic visible UI shapes, never a live game request or account.
+      const markup='<div id="bolsa-corpo"><div class="bolsa-grade"><div class="bolsa-card" data-chave="i1"><div class="mk-nome">Fixture potion</div><div class="bolsa-qtd"><b>25</b></div></div><div class="bolsa-card" data-chave="b1"><div class="mk-nome">Fixture ball</div><div class="bolsa-qtd"><b>0</b></div></div><div class="bolsa-card bolsa-card-cx" data-chave="i2"><div class="mk-nome">Excluded collectible</div><div class="bolsa-qtd"><b>9</b></div></div></div></div><div id="cm-hist-corpo"><div class="cm-hist-lista global"><div class="cm-hist-linha"><span class="cm-hist-item">Fixture potion x 3</span><span class="cm-hist-nick">PRIVATE_SELLER</span><span class="cm-hist-valor"><span class="cm-preco"><span class="mk-moeda"><img alt="ouro" width="14" height="14">1200</span></span></span></div><div class="cm-hist-linha"><span class="cm-hist-item">Excluded gem</span><span class="cm-hist-valor"><span class="cm-preco orb">40</span></span></div><div class="cm-hist-linha"><span class="cm-hist-item"><span class="cm-hist-orb">Excluded transfer</span></span><span class="cm-hist-valor"><span class="cm-preco"><span class="mk-moeda"><img alt="ouro" width="14" height="14">20</span></span></span></div></div></div>'
+      await secondContents.executeJavaScript('document.body.insertAdjacentHTML("beforeend",'+JSON.stringify(markup)+')')
+      await pcClick('enable')
+      await until(()=>run('document.querySelector("[data-testid=inventory-slice]")?.dataset.status==="partial"&&document.querySelector("[data-testid=market-slice]")?.dataset.status==="partial"'),'PC4 visible inventory and gold history')
+      assert(await run('document.querySelector("[data-testid=inventory-slice] tbody")?.textContent.includes("Fixture potion25")&&document.querySelector("[data-testid=inventory-slice] tbody")?.textContent.includes("Fixture ball0")'),'PC4 item quantities and known zero')
+      assert(await run('document.querySelector("[data-testid=market-slice] tbody")?.textContent.includes("Fixture potion x 3")&&document.querySelectorAll("[data-testid=market-slice] tbody tr").length===1&&!document.querySelector("[data-testid=inventory-market]").textContent.includes("PRIVATE_SELLER")'),'PC4 gold-only rows exclude identities and gems')
+      await secondContents.executeJavaScript('document.querySelector(".bolsa-grade").innerHTML="<div class=aviso-modal>Empty fixture</div>";document.querySelector("#cm-hist-corpo").hidden=true')
+      await until(()=>run('document.querySelector("[data-testid=inventory-slice]")?.dataset.status==="empty"&&document.querySelector("[data-testid=market-slice]")?.dataset.status==="unavailable"'),'PC4 empty and hidden states')
+      await secondContents.executeJavaScript('document.querySelector("#bolsa-corpo").hidden=true')
+      await until(()=>run('document.querySelector("[data-testid=inventory-slice]")?.dataset.status==="unavailable"'),'PC4 hidden inventory cleared')
+      console.log('Verified PC4 provider v2: explicit new consent, bounded visible items and gold history, no identities/gems/transfers, known zero, empty and hidden states')
       await pcClick('return')
       const installed=await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries.find(e=>e.manifest.id==="idleproject.pokeidle"))') as {digest:string}
       assert(await run('window.idleproject.extensionCommand('+JSON.stringify({kind:'remove',id:'idleproject.pokeidle',digest:installed.digest})+').then(s=>s.entries.length===0)'),'dynamic package uninstall')

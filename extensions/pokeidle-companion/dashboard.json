@@ -1,6 +1,7 @@
 {
-  "version": 1,
-  "provider": "pokeidle.hunt.v1",
+  "version": 2,
+  "provider": "pokeidle.overview.v2",
+  "sections": ["inventory", "market"],
   "metrics": [
     "trainer",
     "pokemon",

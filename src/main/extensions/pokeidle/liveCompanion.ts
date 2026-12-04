@@ -8,6 +8,7 @@ import { AccountGenerations } from '../accountGenerations'
 import { PanelConsent,eligibleLiveAccount } from './liveConsent'
 import { liveViews } from '../../views'
 import { liveText } from '../../../shared/extensions/liveText'
+import { inventoryText } from '../../../shared/extensions/inventoryText'
 import type { CompanionConsentStore } from './consentStore'
 import type { ExtensionRegistry } from '../registry'
 
@@ -19,7 +20,10 @@ export class LiveCompanion{
     const b=this.binding(id),a=this.authority(id)
     if(extension!==POKEIDLE_EXTENSION||!b||!a||this.consent.authority(id,b.contents,b.generation)===null)return null
     return a
-  },id=>this.generations.resolve(id),id=>this.binding(id))
+  },id=>this.generations.resolve(id),id=>this.binding(id),()=>{
+    const e=this.entry()
+    return !!e&&e.digest===this.digest&&this.registry?.dashboard(e.manifest.id,e.digest)?.version===2
+  })
   private window:BrowserWindow|null=null
   private allowed:()=>boolean=()=>false
   private digest:string|null=null
@@ -84,7 +88,7 @@ export class LiveCompanion{
       if(input.kind==='enable'){
         if(authorized())return result('ready',true)
         const locale=this.snapshot().locale
-        const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+'\n'+liveText(locale,'consent')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN+'\n'+entry.manifest.version+'\n'+entry.digest,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
+        const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+(registry.dashboard(entry.manifest.id,entry.digest)?.version===2?'\n'+inventoryText(locale,'consent'):'')+'\n'+liveText(locale,'consent')+'\n'+this.snapshot().accounts[id].name+'\n'+POKEIDLE_ORIGIN+'\n'+entry.manifest.version+'\n'+entry.digest,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
         if(response.response!==1||!current())return result('locked')
         await registry.enable(POKEIDLE_EXTENSION,id,POKEIDLE_ORIGIN,['panel.render','game.state.read'],entry.digest)
         this.denied.delete(id)
