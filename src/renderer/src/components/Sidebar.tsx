@@ -33,7 +33,7 @@ function FooterIcon({
 function AccountMetricLabels({ accountId, locale }: { accountId: string; locale: Locale }) {
   const [cpu, ram] = useAppStore(useShallow(state => selectAccountMetricLabels(state.metrics, accountId)))
   return (
-    <span className="flex gap-2 font-mono text-[11px] tabular-nums text-muted">
+    <span data-account-metrics={accountId} className="flex gap-2 font-mono text-[11px] tabular-nums text-muted">
       <span>{t(locale, 'cpu')} {cpu}</span>
       <span>{t(locale, 'ram')} {ram}</span>
     </span>

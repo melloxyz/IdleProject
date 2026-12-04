@@ -94,8 +94,35 @@ export async function verifyPerformance(win) {
       phases.push({name,elapsedMs,minTicks:Math.min(...after.map((v,i)=>v-before[i])),metricsMessagesSent,samples})
       console.log('Sustained fixture completed: '+name+'; 120 samples')
     }
+    // Validate actual renderer text outside the timed measurement phases.
+    // Send known payloads over the existing main-to-renderer metrics IPC.
+    win.showInactive()
+    const until = async (predicate, label) => {
+      for (let i=0;i<100;i++) {
+        if (await predicate()) return
+        await wait(100)
+      }
+      throw Error('Renderer metric verification timeout: '+label)
+    }
+    const ids = items.map(([id])=>id)
+    const readLabels = () => run('(()=>({accounts:Object.fromEntries([...document.querySelectorAll("[data-account-metrics]")].map(e=>[e.dataset.accountMetrics,[...e.children].map(x=>x.textContent.trim())])),aggregate:Object.fromEntries([...document.querySelectorAll("[data-aggregate-metric]")].map(e=>[e.dataset.aggregateMetric,e.textContent.trim()]))}))()')
+    const mib=1048576
+    const fixture = {at:Date.now(),perAccount:Object.fromEntries(ids.map((id,i)=>[id,{cpu:i+1,memoryBytes:(100+i)*mib,lastActivityAt:null}])),aggregate:{cpu:10,memoryBytes:406*mib,gpuCpu:null,gpuMemoryBytes:null,fps:null,uptimeMs:7200000}}
+    const matches = (labels,id,cpu,ram) => labels.accounts[id]?.[0]?.endsWith(' '+cpu) && labels.accounts[id]?.[1]?.endsWith(' '+ram)
+    shell.send('idleproject:metrics',fixture)
+    await until(async()=>{const labels=await readLabels();return ids.every((id,i)=>matches(labels,id,(i+1)+'.0%',(100+i)+' MB')) && labels.aggregate.cpu?.endsWith(' 10%') && labels.aggregate.ram?.endsWith(' 406 MB') && labels.aggregate.uptime?.endsWith(' 2h 0m') && !('gpu' in labels.aggregate)},'initial values')
+    const initial=await readLabels()
+    const next={...fixture,at:fixture.at+1000,perAccount:{...fixture.perAccount,[ids[0]]:{cpu:3.5,memoryBytes:150*mib,lastActivityAt:fixture.at}},aggregate:{...fixture.aggregate,cpu:12.5,memoryBytes:456*mib,gpuCpu:0,gpuMemoryBytes:0,uptimeMs:7260000}}
+    shell.send('idleproject:metrics',next)
+    await until(async()=>{const labels=await readLabels();return matches(labels,ids[0],'3.5%','150 MB') && labels.aggregate.cpu?.endsWith(' 13%') && labels.aggregate.ram?.endsWith(' 456 MB') && labels.aggregate.gpu?.endsWith(' 0.0% 0 B') && labels.aggregate.uptime?.endsWith(' 2h 1m')},'changed account and aggregate')
+    const changed=await readLabels()
+    for (const id of ids.slice(1)) assert.deepEqual(changed.accounts[id],initial.accounts[id])
+    shell.send('idleproject:metrics',{...next,at:next.at+1000,perAccount:{},aggregate:{...next.aggregate,gpuMemoryBytes:null}})
+    await until(async()=>{const labels=await readLabels();return ids.every(id=>matches(labels,id,'0.0%','0 B')) && !('gpu' in labels.aggregate)},'missing metrics and GPU')
     await dispatch({type:'account/stopFarm'})
     assert.equal(liveViews().size,0)
+    await until(async()=>Object.keys((await readLabels()).accounts).length===0,'closed accounts remove metric labels')
+    console.log('Renderer metric IPC verified: four accounts, changed labels, unrelated account labels, GPU availability, missing metrics and closed accounts')
     await writeFile(join(app.getPath('userData'),'performance-result.json'),JSON.stringify({schemaVersion:1,sessionCount:count,phases}))
   } finally {server.closeAllConnections();server.close()}
 }

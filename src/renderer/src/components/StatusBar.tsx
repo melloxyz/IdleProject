@@ -19,10 +19,10 @@ function AggregateMetricLabels({ locale }: { locale: Locale }) {
   const [cpu, ram, gpu, uptime] = useAppStore(useShallow(state => selectAggregateMetricLabels(state.metrics)))
   return (
     <>
-      <span>{t(locale, 'cpu')} {cpu}</span>
-      <span>{t(locale, 'ram')} {ram}</span>
-      {gpu !== null ? <span>{t(locale, 'gpu')} {gpu}</span> : null}
-      <span>{t(locale, 'uptime')} {uptime}</span>
+      <span data-aggregate-metric="cpu">{t(locale, 'cpu')} {cpu}</span>
+      <span data-aggregate-metric="ram">{t(locale, 'ram')} {ram}</span>
+      {gpu !== null ? <span data-aggregate-metric="gpu">{t(locale, 'gpu')} {gpu}</span> : null}
+      <span data-aggregate-metric="uptime">{t(locale, 'uptime')} {uptime}</span>
     </>
   )
 }
