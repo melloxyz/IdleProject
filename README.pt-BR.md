@@ -1,75 +1,59 @@
-[English](README.md) | [Português (Brasil)](README.pt-BR.md)
+<p align="center">
+  <img src="assets/icon.png" width="96" height="96" alt="Logo do IdleProject">
+</p>
+<h1 align="center">IdleProject</h1>
+<p align="center">Um app desktop para organizar jogos idle de navegador e usar cada conta em sua própria sessão.</p>
+<p align="center"><a href="README.md">English</a> · <a href="README.pt-BR.md">Português (Brasil)</a></p>
+<p align="center"><strong><a href="https://github.com/melloxyz/IdleProject/releases/latest">Baixar o IdleProject</a></strong></p>
+<p align="center">
+  <a href="https://github.com/melloxyz/IdleProject/releases/latest"><img src="https://img.shields.io/github/v/release/melloxyz/IdleProject" alt="Release mais recente"></a>
+  <a href="https://github.com/melloxyz/IdleProject/actions/workflows/ci.yml"><img src="https://github.com/melloxyz/IdleProject/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI na main"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/melloxyz/IdleProject" alt="Licença MIT"></a>
+</p>
 
-<img src="assets/icon.png" alt="Logo do IdleProject (Painel)" width="96" height="96">
+## Visão geral
 
-# IdleProject
+O IdleProject reúne jogos e contas em um só lugar para quem joga vários títulos idle ou usa mais de uma conta. Adicione um jogo pelo endereço e mantenha o login ao reabrir a sessão.
 
-IdleProject é um aplicativo desktop para organizar jogos idle de navegador e manter várias contas em sessões separadas e persistentes.
-
-**[Baixe a versão mais recente](https://github.com/melloxyz/IdleProject/releases/latest)**
-
-## O que você pode fazer
-
-- Organize os jogos em abas usando os endereços de cada site. Cada conta mantém seus próprios cookies e dados no armazenamento local do Chromium.
-- Organize as sessões em grade, visualização única, colunas, linhas ou disposição livre. Ajuste o zoom, silencie, recarregue ou abra cada sessão em uma janela separada.
-- Monitore o uso de CPU e memória, configure atalhos de teclado e o ícone da bandeja e mantenha o computador acordado enquanto as sessões estiverem ativas.
-- Importe e exporte seu espaço de trabalho ou sua lista de jogos. Escolha o tema claro ou escuro e use o app em inglês, português do Brasil, espanhol ou chinês simplificado.
-
-O IdleProject guarda seu espaço de trabalho e os dados das sessões no próprio dispositivo. Os sites dos jogos continuam acessando seus próprios serviços.
+- Organize os jogos em abas e mantenha os cookies e dados de cada conta em uma sessão persistente própria.
+- Distribua as sessões lado a lado ou em grade. Silencie, ajuste o zoom, recarregue ou abra cada sessão em uma janela separada.
+- Acompanhe o uso de CPU e memória, configure atalhos e importe ou exporte seu espaço de trabalho.
 
 ## Download e plataformas suportadas
 
-Na [página da versão mais recente](https://github.com/melloxyz/IdleProject/releases/latest), escolha o pacote para seu sistema na seção **Assets**.
+Escolha o pacote para seu sistema em **Assets**, na [release pública mais recente](https://github.com/melloxyz/IdleProject/releases/latest).
 
-| Plataforma | Pacote publicado |
-| --- | --- |
-| Windows x64 | Instalador (`-setup-x64.exe`) ou executável portátil (`-portable-x64.exe`) |
-| macOS Intel ou Apple silicon | Imagem de disco (`-mac-x64.dmg` para Intel, `-mac-arm64.dmg` para Apple silicon) |
-| Linux x64 | AppImage (`-linux-x86_64.AppImage`) |
+- **Windows (x64)** — Instalador Setup (`-setup-x64.exe`) ou executável Portable (`-portable-x64.exe`).
+- **macOS** — Imagem de disco para Apple silicon (`-mac-arm64.dmg`) ou Intel (`-mac-x64.dmg`).
+- **Linux (x64)** — AppImage (`-linux-x86_64.AppImage`).
 
-O IdleProject está em desenvolvimento na série 0.x. No [histórico de versões](https://github.com/melloxyz/IdleProject/releases), as versões marcadas como **Pre-release** são prévias para testes. Para uso diário, escolha a versão regular mais recente.
+Os pacotes não são assinados. Consulte o [guia de download e atualização](docs/distribution.md) para verificar o arquivo, atualizar ou voltar a uma versão anterior.
 
-Os pacotes não têm assinatura digital. Consulte o [guia de download e atualização (em inglês)](docs/distribution.md) para verificar a procedência e o SHA-256 dos arquivos, conhecer as limitações de cada plataforma e fazer backup da versão portátil. Mantenha as proteções do sistema operacional ativas.
+### Primeiros passos
 
-## Primeiros passos
+1. Abra o IdleProject, selecione **Nova aba** e informe o endereço do jogo.
+2. Selecione **Adicionar conta**, dê um nome à conta e escolha **Iniciar**.
+3. Entre na sua conta do jogo nessa sessão. Repita para cada conta que quiser usar.
 
-1. Abra o app e escolha **Nova aba** para adicionar um jogo pelo endereço do site.
-2. Escolha **Adicionar conta**, dê um nome à sessão e selecione **Iniciar**.
-3. Entre na sua conta pelo site do jogo dentro da sessão. Adicione outra conta para usar um login separado no mesmo jogo.
+### Em desenvolvimento
 
-As versões distribuídas consultam o GitHub e mostram o link do pacote correspondente em **Configurações → Atualizações**. Baixe e instale as atualizações manualmente. O guia explica como [atualizar e voltar à versão anterior (em inglês)](docs/distribution.md#update-manually).
+O IdleProject está em desenvolvimento na série 0.x. Veja no [changelog](CHANGELOG.md) as mudanças na `main`. As versões marcadas como **Pre-release** no [histórico de releases](https://github.com/melloxyz/IdleProject/releases) são prévias.
 
-## Desenvolvimento local
+## Desenvolvimento e contribuição
 
-Instale o Node.js 24 e confira se o Corepack está disponível. Os comandos usam o pnpm 10.34.0, versão fixada em [`package.json`](package.json).
+Instale o Node.js 24 e verifique se o Corepack está disponível. Execute os comandos a partir da raiz do repositório.
 
 ```sh
-git clone https://github.com/melloxyz/IdleProject.git
-cd IdleProject
 corepack pnpm@10.34.0 install --frozen-lockfile
 corepack pnpm@10.34.0 dev
 ```
 
-Rode as verificações relevantes antes de abrir um pull request.
+Execute os testes com `corepack pnpm@10.34.0 test`.
 
-```sh
-corepack pnpm@10.34.0 lint
-corepack pnpm@10.34.0 test
-corepack pnpm@10.34.0 typecheck:node
-corepack pnpm@10.34.0 typecheck:web
-corepack pnpm@10.34.0 build
-```
+Abra pull requests para a `main` e use a [lista de verificação do PR](.github/PULL_REQUEST_TEMPLATE.md). Consulte o [guia de design da interface](DESIGN.md), a [arquitetura e os limites das extensões](docs/extensions/CONTRACT.md) e o [guia do SDK de extensões](docs/extensions/SDK.md).
 
-A interface desktop usa Electron e React. O estado do espaço de trabalho é gerenciado por reducers em TypeScript compartilhado. Para mudanças nas sessões, rode `corepack pnpm@10.34.0 verify:isolation` após o build para verificar o isolamento dos cookies e do armazenamento local em um perfil temporário.
+## Suporte, licença e créditos
 
-## Como contribuir
+Pesquise ou relate problemas no [GitHub Issues](https://github.com/melloxyz/IdleProject/issues). Inclua a versão do app, o sistema operacional, o tipo de pacote e os passos para reproduzir. Remova dados pessoais de logs e capturas de tela.
 
-Crie um fork do repositório e envie um pull request para a `main`. Mantenha a mudança focada e explique o que mudou, como testar e quais verificações você rodou. Para mudanças perceptíveis a quem usa o app, adicione uma entrada em **Unreleased** no [changelog](CHANGELOG.md). O [guia de releases (em inglês)](docs/distribution.md#release-maintenance) cobre versionamento e publicação.
-
-## Onde reportar problemas
-
-Pesquise nas [issues do GitHub](https://github.com/melloxyz/IdleProject/issues) antes de abrir um relato. Inclua a versão do IdleProject, o sistema operacional e a arquitetura, o tipo de pacote, os passos para reproduzir e os comportamentos esperado e observado. Remova informações pessoais de logs e capturas de tela. Mantenha os dados das sessões e as pastas do perfil em privado.
-
-## Licença
-
-O IdleProject é mantido de forma independente por melloxyz e distribuído sob a [licença MIT](LICENSE). O projeto começou como um fork do [Idle Manager de MatheusBBarni](https://github.com/MatheusBBarni/idle-manager) no commit de origem `c5e09fba22c64f79b5672d22dbb617cb4ea03e04` (v0.5.2). A licença preserva o aviso de direitos autorais e o termo de permissão originais.
+O IdleProject é mantido de forma independente por melloxyz sob a [licença MIT](LICENSE). O projeto começou como um fork do [Idle Manager de MatheusBBarni](https://github.com/MatheusBBarni/idle-manager) no [commit de origem `c5e09fb` (v0.5.2)](https://github.com/MatheusBBarni/idle-manager/commit/c5e09fba22c64f79b5672d22dbb617cb4ea03e04). A licença preserva o aviso de direitos autorais e o termo de permissão originais.
