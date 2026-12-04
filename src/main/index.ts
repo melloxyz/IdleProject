@@ -28,7 +28,9 @@ import { verifyExtensionRegistry } from './extensions/registryVerify'
 import { verifyExtensionIsolation } from './extensions/isolationVerify'
 import { verifyCapabilityBroker } from './extensions/brokerVerify'
 import { verifyPokeIdleHud } from './extensions/pokeidle/hudVerify'
-import { validateCompanionCommand } from '../shared/extensions/companion'
+import { companionEligible,validateCompanionCommand } from '../shared/extensions/companion'
+import { EconomyDefaults } from './extensions/pokeidle/economyDefaults'
+import type { WebContents } from 'electron'
 import { ExtensionCenter } from './extensions/center'
 import { REGISTRY_FILE } from './extensions/registry'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
@@ -214,9 +216,16 @@ function recoverGame(id: string): void {
 
 function installViewCallbacks(): void {
   const lastTouch = new Map<string, number>()
+  const economy=new EconomyDefaults()
+  const economyContents=new Map<string,WebContents>()
   setViewCallbacks({
     sessionChanged: (id,url) => {
       extensionCenter?.sessionChanged(id,url)
+      const prior=economyContents.get(id)
+      const game=liveViews().get(id)?.view.webContents
+      if(prior&&(!url||prior!==game)){economy.cancel(prior);economyContents.delete(id)}
+      const eligible=()=>!quitPending&&!importing&&!updatePreparing&&snapshot.accounts[id]?.status==='running'&&companionEligible(snapshot.accounts[id].homeUrl)&&liveViews().get(id)?.view.webContents===game
+      if(url&&game&&eligible()){economyContents.set(id,game);economy.start(game,eligible)}
       const contents=mainWindow?.webContents
       if(contents&&!contents.isDestroyed()&&!contents.isCrashed()) {try{contents.send('idleproject:extensionChanged')}catch{/* Shell closing. */}}
     },

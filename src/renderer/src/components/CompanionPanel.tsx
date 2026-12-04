@@ -1,6 +1,6 @@
 import { useEffect,useRef,useState } from 'react'
 import { Button } from '@heroui/react'
-import { Pin,PinOff,RefreshCw,X } from 'lucide-react'
+import { Maximize2,Gamepad2,RefreshCw,X } from 'lucide-react'
 import { companionText,type CompanionCommand,type CompanionResult } from '@shared/extensions/companion'
 import { chromeAriaLocale } from '@shared/i18n'
 import { useAppStore } from '../store'
@@ -37,7 +37,7 @@ export function CompanionPanel({accountId,pinned,onPin,onClose}:{accountId:strin
   return <aside data-testid="companion-panel" data-pinned={pinned} data-account={accountId} aria-label={t('title')} aria-busy={busy} className="flex h-full w-full flex-col gap-4 overflow-y-auto rounded-lg border border-default-200 bg-canvas p-4 text-foreground shadow-lg">
     <div className="flex items-center gap-2">
       <h2 className="min-w-0 flex-1 text-base font-semibold">{t('title')}</h2>
-      <Button isIconOnly size="sm" variant="ghost" aria-label={pinned?t('unpin'):t('pin')} data-companion-action="pin" onPress={onPin}>{pinned?<PinOff className="size-4"/>:<Pin className="size-4"/>}</Button>
+      {pinned?<Button size="sm" variant="secondary" data-companion-action="return" onPress={onClose}><Gamepad2 className="size-4"/>{t('unpin')}</Button>:<Button isIconOnly size="sm" variant="ghost" aria-label={t('pin')} data-companion-action="pin" onPress={onPin}><Maximize2 className="size-4"/></Button>}
       <button ref={closeRef} type="button" data-companion-action="close" aria-label={t('close')} className="rounded p-1.5 hover:bg-default-100 focus-visible:outline focus-visible:outline-2" onClick={onClose}><X className="size-4"/></button>
     </div>
     <div className="rounded-md border border-default-200 p-3">
