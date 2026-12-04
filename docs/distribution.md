@@ -1,6 +1,6 @@
 # Download and update guide
 
-Use the [official GitHub Releases](https://github.com/melloxyz/IdleProject/releases) to get IdleProject. The [platform table](../README.md#download-and-supported-platforms) lists the published packages and their filename suffixes. Preview builds carry a **Pre-release** label.
+Use the [official GitHub Releases](https://github.com/melloxyz/IdleProject/releases) to get IdleProject. The [download section](../README.md#download-and-supported-platforms) lists the published packages and their filename suffixes. Preview builds carry a **Pre-release** label.
 
 ## Verify a download
 
