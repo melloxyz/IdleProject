@@ -4,6 +4,12 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-04
+
+### Added
+- Add the native PokeIdle Companion preview with direct full-account view, return-to-game control, four locales, and verification-only HUD consent and read integration.
+- Default eligible PokeIdle sessions to the game's native economy mode when the known enable control is available, respecting manual overrides within a document.
+
 ## [0.4.8] - 2026-12-04
 
 ### Added

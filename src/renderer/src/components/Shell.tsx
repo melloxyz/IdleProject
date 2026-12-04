@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect,useState } from 'react'
+import { companionPanelAccount } from '@shared/extensions/companion'
 import { t } from '@shared/i18n'
 import { fromDomKeyboardEvent, isChromeCommand, matchShortcut } from '@shared/shortcuts'
 import { runChromeShortcut } from '../chromeShortcuts'
@@ -11,6 +12,14 @@ import { StatusBar } from './StatusBar'
 
 export function Shell() {
   const snapshot = useAppStore((state) => state.snapshot)
+  const hubOpen=useAppStore(s=>s.hubOpen)
+  const dialog=useAppStore(s=>s.dialog)
+  const [selected,setSelected]=useState<string|null>(null)
+  const tab=snapshot.tabs.find(t=>t.id===snapshot.activeTabId&&!t.archived)
+  const id=companionPanelAccount(selected,selected&&tab?.accountOrder.includes(selected)?snapshot.accounts[selected]:undefined,hubOpen)
+  const shown=id&&dialog.id==='none'
+  useEffect(()=>{if(selected&&!id)setSelected(null)},[selected,id])
+  useEffect(()=>{if(dialog.id!=='none')setSelected(null)},[dialog.id])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -19,6 +28,7 @@ export function Shell() {
       }
       const store = useAppStore.getState()
       if (event.key === 'Escape' && !event.defaultPrevented && store.hubOpen && store.dialog.id === 'none' && !store.popoverOpen && store.snapshot.tabs.some(tab => !tab.archived)) { event.preventDefault(); store.setHubOpen(false); return }
+      if(event.key==='Escape'&&shown&&!event.defaultPrevented&&store.dialog.id==='none'){event.preventDefault();setSelected(null);return}
       if (event.defaultPrevented || store.dialog.id !== 'none') return
       const command = matchShortcut(fromDomKeyboardEvent(event), snapshot.shortcuts, 'chrome')
       if (!isChromeCommand(command)) {
@@ -33,15 +43,15 @@ export function Shell() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [snapshot])
+  }, [snapshot,shown])
 
   return (
     <div className="flex h-full flex-col bg-canvas text-foreground">
       <Chrome />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
-        <main className="relative min-w-0 flex-1" aria-label={t(snapshot.locale, 'appName')}>
-          <Stage />
+        <main className="relative flex min-w-0 flex-1" aria-label={t(snapshot.locale, 'appName')}>
+          <div className="relative min-w-0 flex-1"><Stage companionId={shown?id:null} onCompanion={setSelected} onCompanionClose={()=>setSelected(null)} /></div>
         </main>
       </div>
       <StatusBar />

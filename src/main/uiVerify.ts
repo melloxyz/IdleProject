@@ -1,4 +1,5 @@
-import { app, dialog, type BrowserWindow, type Session } from 'electron'
+import { app, dialog, type BrowserWindow, type Session, type WebContents } from 'electron'
+import { companionText } from '@shared/extensions/companion'
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import { extensionText } from '@shared/extensions/centerText'
@@ -15,7 +16,7 @@ const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms
 function assert(value: unknown, label: string): asserts value {
   if (!value) throw new Error('E2E: ' + label)
 }
-export async function verifyUi(win: BrowserWindow): Promise<void> {
+export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string,contents:WebContents)=>void): Promise<void> {
   const wc = win.webContents
   const run = (js: string) => wc.executeJavaScript(js, true)
   const state = () => run('window.idleproject.getState()') as Promise<WorkspaceSnapshot>
@@ -109,8 +110,11 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
     // sessions. Real game sites and real referral registration are never contacted.
     const fixtureUrl='https://example.com/fixture-alpha'
     const visits:string[]=[]
+    let companionFixtureCount=0
     const captureSession=(ses:Session) => {
+      const level=++companionFixtureCount
       ses.protocol.handle('https', req=>{
+        if(req.url==='https://pokeidle.io/app')return new Response('<!doctype html><html class="'+(level%2===0?'modo-economia':'')+'"><body data-initial-active="'+(level%2===0)+'" data-clicks="0"><div id="tr-level">'+level+'</div><div id="tr-gold">1234</div><div id="tr-xp-txt">100 / 250 xp</div><button id="hunt-eco">Economy</button><button id="eco-sair">Scene</button><script>document.querySelector("#hunt-eco").onclick=()=>{document.documentElement.classList.add("modo-economia");document.body.dataset.clicks=String(Number(document.body.dataset.clicks)+1)};document.querySelector("#eco-sair").onclick=()=>document.documentElement.classList.remove("modo-economia")</script></body></html>',{headers:{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'"}})
         if(req.url!==fixtureUrl && req.url!==fixtureUrl+'?ref=fixture') return new Response('blocked',{status:403})
         visits.push(req.url)
         return new Response('<!doctype html><title>Catalog launch fixture</title><p>Isolated game</p>',{headers:{'content-type':'text/html; charset=utf-8'}})
@@ -254,6 +258,89 @@ export async function verifyUi(win: BrowserWindow): Promise<void> {
       await until(async()=>!liveViews().has(c.id),'cleanup duplicate fixture')
       await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/delete',id:a.tabId,wipeAccounts:true})+')')
       await until(async()=>!(await state()).tabs.length && !liveViews().has(a.id) && !liveViews().has(b.id),'cleanup launch fixtures')
+      // Native Companion proof: two intercepted game-like WebContentsViews, not live accounts.
+      const pcUrl='https://pokeidle.io/app'
+      const pc=await run('window.idleproject.dispatch({type:"tab/create",name:"Companion fixture",baseUrl:"https://pokeidle.io/app"})') as WorkspaceSnapshot
+      const pcTab=pc.activeTabId!
+      const createCompanion=async(name:string)=>{
+        const next=await run('window.idleproject.dispatch('+JSON.stringify({type:'account/create',tabId:pcTab,name})+')') as WorkspaceSnapshot
+        const account=Object.values(next.accounts).find(a=>a.name===name)!
+        await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:account.id,status:'running'})+')')
+        await until(async()=>liveViews().get(account.id)?.view.webContents.getURL()===pcUrl&&!liveViews().get(account.id)?.view.webContents.isLoadingMainFrame(),'Companion fixture loaded')
+        const contents=liveViews().get(account.id)!.view.webContents
+        registerCompanion(account.id,contents)
+        return account
+      }
+      const pcA=await createCompanion('Companion A'),pcB=await createCompanion('Companion B')
+      for(const account of [pcA,pcB]){
+        const contents=liveViews().get(account.id)!.view.webContents
+        await until(()=>contents.executeJavaScript('document.documentElement.classList.contains("modo-economia") && Number(document.body.dataset.clicks)===(document.body.dataset.initialActive==="true"?0:1)'),'default economy once per account')
+      }
+      const economyCheck=liveViews().get(pcA.id)!.view.webContents
+      await economyCheck.executeJavaScript('document.querySelector("#eco-sair").click()')
+      await wait(2300)
+      assert(await economyCheck.executeJavaScript('!document.documentElement.classList.contains("modo-economia")'),'manual scene override was forced back to economy')
+      console.log('Verified economy default independently for inactive and already-active synthetic accounts; manual scene override respected')
+      const pcManifest={schemaVersion:1,id:'idleproject.pokeidle',version:'1.0.0',engine:'>=0.4.0 <1.0.0',name:{en:'Synthetic Companion'},description:{en:'Verification only'},scope:{kind:'game',origins:['https://pokeidle.io']},permissions:['game.state.read'],files:[]}
+      await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(pcManifest)).toString('base64')}]}))
+      dialog.showOpenDialog=async()=>({canceled:false,filePaths:[packageFile]})
+      dialog.showMessageBox=async()=>({response:1,checkboxChecked:false})
+      assert(await run('window.idleproject.extensionCommand({kind:"pick"}).then(s=>s.status==="ok")'),'Companion package install')
+      const pcClick=async(action:string)=>until(()=>run('(()=>{const e=document.querySelector("[data-companion-action='+action+']");if(!e||e.disabled)return false;e.click();return true})()'),'Companion '+action)
+      const openCompanion=async(name:string)=>until(()=>run('(()=>{const b=[...document.querySelectorAll("button[aria-label=\\"PokeIdle Companion\\"]")].find(b=>b.parentElement.parentElement.textContent.includes('+JSON.stringify(name)+'));if(!b)return false;b.click();return true})()'),'Companion open '+name)
+      const panelAccount=(id:string)=>run('document.querySelector("[data-testid=companion-panel]")?.dataset.account==='+JSON.stringify(id))
+      const value=(key:string)=>run('document.querySelector("[data-companion-value='+key+']")?.textContent')
+      await openCompanion('Companion A')
+      await until(()=>panelAccount(pcA.id),'Companion selected account')
+      await until(async()=>!liveViews().get(pcA.id)?.visible&&liveViews().get(pcB.id)?.visible,'Companion directly replaces only selected account')
+      assert(await run('!!document.querySelector("[data-companion-action=return]") && !document.querySelector("[data-companion-action=pin]")'),'Companion opens directly in full-account mode without floating controls')
+      await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'Companion locked')
+      dialog.showMessageBox=async()=>({response:0,checkboxChecked:false})
+      await pcClick('enable')
+      await until(()=>run('document.querySelector("[data-testid=companion-panel]")?.getAttribute("aria-busy")==="false" && !!document.querySelector("[data-companion-action=enable]")'),'Companion consent cancelled')
+      dialog.showMessageBox=async()=>({response:1,checkboxChecked:false})
+      await pcClick('enable')
+      await until(()=>run('!!document.querySelector("[data-companion-action=read]")'),'Companion consent confirmed')
+      await pcClick('read')
+      await until(async()=>await value('xp')==='100 / 250','Companion HUD read')
+      const firstLevel=await value('level')
+      await until(async()=>!liveViews().get(pcA.id)?.visible&&liveViews().get(pcB.id)?.visible,'Companion full view remains isolated')
+      const expected=liveViews().get(pcA.id)!.lastBounds!
+      await until(async()=>{const panelRect=await run('(()=>{const e=document.querySelector("[data-testid=companion-panel]");if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}})()') as {x:number;y:number;width:number;height:number}|null;return panelRect&&(['x','y','width','height'] as const).every(key=>Math.abs(panelRect[key]-expected[key])<=1)},'Companion full view exact bounds')
+      for(const locale of LOCALES){
+        await run('window.idleproject.dispatch('+JSON.stringify({type:'prefs/locale',locale})+')')
+        await until(()=>run('document.querySelector("[data-companion-action=read]")?.textContent.trim()==='+JSON.stringify(companionText(locale,'refresh'))),'Companion locale '+locale)
+      }
+      await run('window.idleproject.dispatch({type:"prefs/theme",theme:"light"})')
+      await until(()=>run('document.documentElement.classList.contains("light")'),'Companion light theme')
+      await run('window.idleproject.dispatch({type:"prefs/theme",theme:"dark"})')
+      await run('window.idleproject.dispatch({type:"prefs/locale",locale:"pt"})')
+      await pcClick('return')
+      await until(async()=>liveViews().get(pcA.id)?.visible&&liveViews().get(pcB.id)?.visible&&await run('!document.querySelector("[data-testid=companion-panel]")'),'Companion returns to unchanged game view')
+      await openCompanion('Companion B')
+      await until(()=>panelAccount(pcB.id),'Companion switched account')
+      await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'Companion second account locked')
+      assert(await value('level')==='—','Companion data leaked between accounts')
+      await pcClick('enable')
+      await until(()=>run('!!document.querySelector("[data-companion-action=read]")'),'Companion second consent')
+      await pcClick('read')
+      await until(async()=>await value('xp')==='100 / 250','Companion second HUD')
+      assert(await value('level')!==firstLevel,'Companion same account data returned')
+      await pcClick('disable')
+      await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'Companion revoked')
+      assert(await value('level')==='—','Companion stale revoked data')
+      await run('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))')
+      await until(()=>run('!document.querySelector("[data-testid=companion-panel]")'),'Companion Escape')
+      await openCompanion('Companion A')
+      await until(()=>panelAccount(pcA.id),'Companion reopened')
+      await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:pcA.id,status:'closed'})+')')
+      await until(()=>run('!document.querySelector("[data-testid=companion-panel]")'),'Companion close on stop')
+      await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/delete',id:pcTab,wipeAccounts:true})+')')
+      await until(async()=>!(await state()).tabs.length&&!liveViews().has(pcA.id)&&!liveViews().has(pcB.id),'Companion cleanup')
+      const pcEntry=await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries.find(e=>e.manifest.id==="idleproject.pokeidle"))') as {digest:string}
+      assert(await run('window.idleproject.extensionCommand('+JSON.stringify({kind:'remove',id:'idleproject.pokeidle',digest:pcEntry.digest})+').then(s=>s.entries.length===0)'),'Companion package removed')
+      dialog.showOpenDialog=originalOpen;dialog.showMessageBox=originalMessage
+      console.log('Verified PC2 native Companion: direct full account bounds, return to game, per-account consent/read/revoke, no stale account data, four locales, theme, Escape and stop')
       await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Hub after cleanup')
     } finally { app.removeListener('session-created',captureSession) }
     console.log('Verified internal referral and official launches, isolated named accounts, tab reuse, existing account open/reopen, explicit duplicate and canonical restart')

@@ -17,7 +17,7 @@ export function projectHud(raw:unknown):HudSnapshot{
   const value=field('xp')
   let xp:HudSnapshot['xp']=null
   if(typeof value==='string'&&value.length<=65){
-    const parts=value.split('/')
+    const parts=value.trim().replace(/\s+xp$/i,'').split('/')
     if(parts.length===2){
       const current=integer(parts[0]),required=integer(parts[1])
       if(current!==null&&required!==null&&required>0&&current<=required)xp=Object.freeze({current,required})

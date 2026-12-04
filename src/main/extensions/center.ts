@@ -6,6 +6,8 @@ import { extensionText } from '../../shared/extensions/centerText'
 import { validateExtensionCommand, type CenterResult } from '../../shared/extensions/center'
 import { ExtensionRegistry } from './registry'
 import { AccountGenerations } from './accountGenerations'
+import { CompanionPreview } from './pokeidle/companionPreview'
+import type { WebContents } from 'electron'
 
 function accountOrigin(snapshot:WorkspaceSnapshot,id:string):string|undefined {
   if(!Object.hasOwn(snapshot.accounts,id)) return undefined
@@ -18,6 +20,13 @@ function accountOrigin(snapshot:WorkspaceSnapshot,id:string):string|undefined {
 // The only public surface is the trusted-shell handler registered in main.
 // Native dialogs retain the selected path and require explicit confirmation.
 export class ExtensionCenter {
+  private companion:CompanionPreview|null=null
+  verificationCompanion(id:string,contents:WebContents):void {
+    if(!process.argv.includes('--verify-isolation')||process.env.IDLEPROJECT_VERIFY_RESULT!=='1'||!this.registry)throw new Error('Verification required')
+    this.companion??=new CompanionPreview(this.registry,this.snapshot)
+    this.companion.registerFixture(id,contents)
+  }
+  get verificationCompanionController(){return this.registry?this.companion:null}
   private busy=false
   private epoch=0
   // No production game-data provider exists yet. Track real session generations
@@ -28,7 +37,7 @@ export class ExtensionCenter {
     if(!url||this.snapshot().accounts[id]?.status!=='running')return
     try{const origin=new URL(url).origin;if(isExtensionOrigin(origin))this.generations.activate(id,origin)}catch{/* Fail closed. */}
   }
-  cancelPending():void {this.epoch++}
+  cancelPending():void {this.epoch++;this.companion?.invalidateAll()}
   invalidateAll():void {this.cancelPending();this.generations.invalidateAll()}
   private constructor(private registry:ExtensionRegistry|null,private readonly snapshot:()=>WorkspaceSnapshot) {}
   static async open(root:string,version:string,snapshot:()=>WorkspaceSnapshot) {
@@ -102,6 +111,7 @@ export class ExtensionCenter {
   }
   async revokeAccount(id:string):Promise<void>{
     this.epoch++
+    this.companion?.invalidateAccount(id)
     this.generations.invalidate(id)
     const registry=this.registry
     if(!registry) throw new Error('Extension registry unavailable')

@@ -28,6 +28,9 @@ import { verifyExtensionRegistry } from './extensions/registryVerify'
 import { verifyExtensionIsolation } from './extensions/isolationVerify'
 import { verifyCapabilityBroker } from './extensions/brokerVerify'
 import { verifyPokeIdleHud } from './extensions/pokeidle/hudVerify'
+import { companionEligible,validateCompanionCommand } from '../shared/extensions/companion'
+import { EconomyDefaults } from './extensions/pokeidle/economyDefaults'
+import type { WebContents } from 'electron'
 import { ExtensionCenter } from './extensions/center'
 import { REGISTRY_FILE } from './extensions/registry'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
@@ -213,9 +216,16 @@ function recoverGame(id: string): void {
 
 function installViewCallbacks(): void {
   const lastTouch = new Map<string, number>()
+  const economy=new EconomyDefaults()
+  const economyContents=new Map<string,WebContents>()
   setViewCallbacks({
     sessionChanged: (id,url) => {
       extensionCenter?.sessionChanged(id,url)
+      const prior=economyContents.get(id)
+      const game=liveViews().get(id)?.view.webContents
+      if(prior&&(!url||prior!==game)){economy.cancel(prior);economyContents.delete(id)}
+      const eligible=()=>!quitPending&&!importing&&!updatePreparing&&snapshot.accounts[id]?.status==='running'&&companionEligible(snapshot.accounts[id].homeUrl)&&liveViews().get(id)?.view.webContents===game
+      if(url&&game&&eligible()){economyContents.set(id,game);economy.start(game,eligible)}
       const contents=mainWindow?.webContents
       if(contents&&!contents.isDestroyed()&&!contents.isCrashed()) {try{contents.send('idleproject:extensionChanged')}catch{/* Shell closing. */}}
     },
@@ -503,6 +513,12 @@ function registerIpc(): void {
     })
     return snapshot
   },2)
+  trustedHandle('idleproject:companionCommand', command => {
+    if(!validateCompanionCommand(command))return rejectPayload()
+    const window=mainWindow
+    if(!verifying||!window||window.isDestroyed()||!extensionCenter?.verificationCompanionController)return {status:'preview',authorized:false,hud:null}
+    return extensionCenter.verificationCompanionController.command(command,window,()=>mainWindow===window&&!importing&&!quitPending&&!updatePreparing)
+  },1)
   trustedHandle('idleproject:extensionCommand', command => {
     const window = mainWindow
     if (!extensionCenter || !window || window.isDestroyed()) return {status:'unavailable',entries:[]}
@@ -704,7 +720,7 @@ async function startPrimary(): Promise<void> {
           beginQuit()
           return
         }
-        await verifyUi(mainWindow)
+        await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents))
         await verifyCoreSecurity(mainWindow, preloadPath)
         await verifyExtensionRegistry(app.getVersion())
         await verifyExtensionIsolation(mainWindow)

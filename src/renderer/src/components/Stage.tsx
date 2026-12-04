@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ExternalLink,
+  Puzzle,
   RotateCw,
   Volume2,
   VolumeX,
@@ -16,10 +17,12 @@ import type { Rect, StageReport } from '@shared/types'
 import { accountsForTab, visibleTabs } from '@shared/workspace'
 import { dispatch, useAppStore } from '../store'
 import { GamesHub } from './GamesHub'
+import { companionEligible,companionText,nativeCompanionPanels } from '@shared/extensions/companion'
+import { CompanionPanel } from './CompanionPanel'
 
 const emptyRect: Rect = { x: 0, y: 0, width: 0, height: 0 }
 
-export function Stage() {
+export function Stage({companionId,onCompanion,onCompanionClose}:{companionId:string|null;onCompanion:(id:string)=>void;onCompanionClose:()=>void}) {
   const snapshot = useAppStore((state) => state.snapshot)
   const hubOpen = useAppStore(state => state.hubOpen)
   const hydrated = useAppStore(state => state.hydrated)
@@ -35,6 +38,7 @@ export function Stage() {
   const running = accounts.filter((account) => account.status === 'running')
   const firstAccount = accounts[0]
   const panels = tab ? layoutPanels(stage, tab, snapshot.accounts) : []
+  const companionGeometry=panels.find(panel=>panel.accountId===companionId)
 
   useLayoutEffect(() => {
     const node = ref.current
@@ -46,8 +50,9 @@ export function Stage() {
       const nextStage = { x: box.x, y: box.y, width: box.width, height: box.height }
       setStage(previous => sameRect(previous, nextStage) ? previous : nextStage)
       const nextPanels = tab ? layoutPanels(nextStage, tab, snapshot.accounts) : []
+      const showCompanion=nextPanels.some(panel=>panel.accountId===companionId)
       const nextReport = { stage: nextStage, overlayOpen: hubOpen || !hydrated || dialog.id !== 'none' || popoverOpen,
-        chromeEditable: urlFocused, panels: hubOpen ? [] : nextPanels }
+        chromeEditable: urlFocused, panels: hubOpen ? [] : nativeCompanionPanels(nextPanels,showCompanion&&companionId?[companionId]:[]) }
       if (!sameStageReport(lastReport.current, nextReport)) {
         window.idleproject.reportStage(nextReport)
         lastReport.current = nextReport
@@ -61,7 +66,7 @@ export function Stage() {
       observer.disconnect()
       window.removeEventListener('resize', report)
     }
-  }, [tab, snapshot.activeTabId, snapshot.accounts, dialog.id, popoverOpen, urlFocused, hubOpen, hydrated])
+  }, [tab, snapshot.activeTabId, snapshot.accounts, dialog.id, popoverOpen, urlFocused, hubOpen, hydrated, companionId])
 
   return (
     <section ref={ref} className="relative h-full overflow-hidden bg-background">
@@ -155,6 +160,7 @@ export function Stage() {
                   {account.name} · {account.url.replace(/^https?:\/\//, '')}
                 </button>
                 <div className="flex items-center gap-0.5">
+                  {companionEligible(account.homeUrl)&&!account.poppedOut?<Mini label={companionText(locale,'title')} onPress={()=>onCompanion(account.id)}><Puzzle className="size-3.5"/></Mini>:null}
                   <Mini
                     label={account.muted ? t(locale, 'unmute') : t(locale, 'mute')}
                     onPress={() => void dispatch({ type: 'account/setMuted', id: account.id, muted: !account.muted })}
@@ -201,6 +207,7 @@ export function Stage() {
           )
         })
       )}
+      {companionId&&companionGeometry?<div key={companionId} className="absolute z-20 overflow-hidden" style={{left:companionGeometry.contents.x-stage.x,top:companionGeometry.contents.y-stage.y,width:companionGeometry.contents.width,height:companionGeometry.contents.height,transition:'none'}}><CompanionPanel accountId={companionId} onClose={onCompanionClose}/></div>:null}
     </section>
   )
 }
