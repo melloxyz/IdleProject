@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-04
+
+### Added
+- Add the native PokeIdle Companion preview panel with floating and pinned layouts, four locales, and verification-only HUD consent and read integration.
+
 ## [0.4.8] - 2026-12-04
 
 ### Added
