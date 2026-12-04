@@ -10,6 +10,15 @@ const uploaded = files.map(file => ({ ...file, state: 'uploaded' }))
 const draft = { id: 5, tag_name: 'v0.1.0', draft: true, prerelease: true }
 
 describe('release publication gate', () => {
+  it('creates a draft against the verified existing tag without sending target_commitish', async () => {
+    const { draftCreationFields } = await import(modulePath)
+    for (const prerelease of [false, true]) {
+      const tag = prerelease ? 'v0.4.18-beta.1' : 'v0.4.18'
+      const fields = draftCreationFields(tag, prerelease)
+      expect(fields).toEqual(['-f', 'tag_name=' + tag, '-f', 'name=' + tag, '-F', 'body=@release-assets/release-notes.txt', '-F', 'draft=true', '-F', 'prerelease=' + prerelease, '-f', 'make_latest=false'])
+      expect(fields.some((field: string) => field.startsWith('target_commitish='))).toBe(false)
+    }
+  })
   it('waits for an exact newly created draft to become visible without creating another', async () => {
     const { confirmCreatedDraft } = await import(modulePath)
     let reads = 0
