@@ -1,0 +1,101 @@
+import { app } from 'electron'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import assert from 'node:assert/strict'
+import { liveViews } from '../src/main/views'
+import { collectMetrics } from '../src/main/metrics'
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+const count = 4
+
+export async function verifyPerformance(win) {
+  if (process.env.IDLEPROJECT_VERIFY_RESULT !== '1' ||
+      process.env.IDLEPROJECT_VERIFY_SUSTAINED !== '1' ||
+      !process.env.IDLEPROJECT_VERIFY_PROFILE) throw Error('Isolated sustained verification required')
+  const server = createServer((_req,res) => {
+    res.writeHead(200, {'Content-Type':'text/html','Cache-Control':'no-store'})
+    res.end('<!doctype html><title>Idle fixture</title><div id="tick"></div><script>window.ticks=0;setInterval(()=>{window.ticks++;document.getElementById("tick").textContent=String(window.ticks)},100)</script>')
+  })
+  try {
+    server.listen(0,'127.0.0.1')
+    await once(server,'listening')
+    const address = server.address()
+    assert.ok(address && typeof address !== 'string')
+    const url = 'http://127.0.0.1:' + address.port + '/'
+    const shell = win.webContents
+    const run = js => shell.executeJavaScript(js)
+    const dispatch = action => run('window.idleproject.dispatch('+JSON.stringify(action)+')')
+    for (let i=0;i<100 && (shell.isLoadingMainFrame() || !shell.getURL());i++) await wait(100)
+    const state = await dispatch({type:'tab/create',name:'Sustained fixture',baseUrl:url})
+    const tabId = state.tabs[0].id
+    while (liveViews().size < count) {
+      const next = await dispatch({type:'account/create',tabId})
+      const id = next.tabs[0].accountOrder.at(-1)
+      await dispatch({type:'account/setStatus',id,status:'running'})
+    }
+    for (let i=0;i<100 && [...liveViews().values()].some(v=>v.view.webContents.isLoadingMainFrame() || v.view.webContents.getURL()!==url);i++) await wait(100)
+    const items = [...liveViews()]
+    assert.equal(items.length,count)
+    assert.equal(new Set(items.map(([,v])=>v.view.webContents.session)).size,count)
+    for (let i=0;i<items.length;i++) {
+      const contents = items[i][1].view.webContents
+      assert.equal(contents.getURL(),url)
+      assert.equal(await contents.executeJavaScript('localStorage.getItem("pc7-sustained-marker")'),null)
+      await contents.executeJavaScript('localStorage.setItem("pc7-sustained-marker",'+JSON.stringify(String(i))+')')
+    }
+    const checkAccounts = async () => {
+      const snapshot = await run('window.idleproject.getState()')
+      assert.equal(liveViews().size,count)
+      for (let i=0;i<items.length;i++) {
+        const [id, item] = items[i]
+        assert.equal(snapshot.accounts[id]?.status,'running')
+        assert.equal(liveViews().get(id),item)
+        const contents = item.view.webContents
+        assert.ok(!contents.isDestroyed() && !contents.isCrashed())
+        assert.equal(contents.getURL(),url)
+        assert.equal(await contents.executeJavaScript('localStorage.getItem("pc7-sustained-marker")'),String(i))
+      }
+    }
+    const ticks = () => Promise.all(items.map(([,item])=>item.view.webContents.executeJavaScript('window.ticks')))
+    const phases = []
+    for (const name of ['visible','hidden']) {
+      if (name === 'visible') win.showInactive()
+      else win.hide()
+      await wait(1000)
+      assert.equal(win.isVisible(),name === 'visible')
+      await checkAccounts()
+      const before = await ticks()
+      collectMetrics(liveViews()) // prime Electron CPU counters
+      const started = performance.now(), samples = []
+      let metricsMessagesSent = 0
+      for (let i=0;i<120;i++) {
+        const scheduled = performance.now()
+        await wait(1000)
+        const delayMs = Math.max(0,performance.now()-scheduled-1000)
+        assert.equal(win.isVisible(),name === 'visible')
+        const payload = collectMetrics(liveViews())
+        // Verification startup bypasses the normal scheduler. Exercise its
+        // same metrics IPC only in the visible phase; hidden sampling is test instrumentation.
+        if (name === 'visible') {
+          shell.send('idleproject:metrics',payload)
+          metricsMessagesSent++
+        }
+        const ipcStart = performance.now()
+        const snapshot = await run('window.idleproject.getState()')
+        const ipcMs = performance.now()-ipcStart
+        assert.ok(items.every(([id])=>snapshot.accounts[id]?.status==='running'))
+        samples.push({cpu:payload.aggregate.cpu,workingSetMiB:payload.aggregate.memoryBytes/1048576,ipcMs,delayMs})
+      }
+      const after = await ticks()
+      const elapsedMs = performance.now()-started
+      await checkAccounts()
+      phases.push({name,elapsedMs,minTicks:Math.min(...after.map((v,i)=>v-before[i])),metricsMessagesSent,samples})
+      console.log('Sustained fixture completed: '+name+'; 120 samples')
+    }
+    await dispatch({type:'account/stopFarm'})
+    assert.equal(liveViews().size,0)
+    await writeFile(join(app.getPath('userData'),'performance-result.json'),JSON.stringify({schemaVersion:1,sessionCount:count,phases}))
+  } finally {server.closeAllConnections();server.close()}
+}

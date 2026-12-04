@@ -1,0 +1,56 @@
+name: Sustained core performance
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/performance-sustained.yml'
+      - 'scripts/*performance-sustained*'
+      - 'src/main/index.ts'
+      - 'src/main/views.ts'
+      - 'src/main/metrics.ts'
+      - 'src/main/appSession.ts'
+      - 'src/main/persistence.ts'
+      - 'src/preload/**'
+      - 'src/renderer/**'
+      - 'src/shared/**'
+      - 'electron.vite.config.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sustained-performance-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  sustained:
+    name: Sustained core / Windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.34.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Test sustained report gate
+        run: node --test scripts/performance-sustained-gate.test.mjs
+      - name: Build disposable verification variant
+        env:
+          IDLEPROJECT_VERIFY_SUSTAINED_BUILD: '1'
+        run: pnpm exec electron-vite build --config scripts/performance-sustained.config.mjs
+      - name: Record runner context
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          $cpu = Get-CimInstance Win32_Processor
+          "Synthetic runner: $($cpu.Name); $($cpu.NumberOfLogicalProcessors) logical CPUs; $([math]::Round($os.TotalVisibleMemorySize/1024)) MiB total RAM." | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+      - name: Measure visible and hidden four-session workload
+        run: node scripts/verify-performance-sustained.mjs performance-sustained.json
+      - name: Validate and summarize sustained measurements
+        run: node scripts/performance-sustained-gate.mjs performance-sustained.json
