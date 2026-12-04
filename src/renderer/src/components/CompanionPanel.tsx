@@ -1,6 +1,6 @@
 import { useEffect,useRef,useState } from 'react'
 import { Button } from '@heroui/react'
-import { Gamepad2,RefreshCw } from 'lucide-react'
+import { Gamepad2,RefreshCw,LayoutDashboard,Crosshair,Backpack,Store,ChevronRight } from 'lucide-react'
 import { companionText,type CompanionCommand,type CompanionResult,type CompanionHud } from '@shared/extensions/companion'
 import { chromeAriaLocale } from '@shared/i18n'
 import { useAppStore } from '../store'
@@ -12,6 +12,7 @@ import { huntText } from '@shared/extensions/huntText'
 import type { CenterEntry } from '@shared/extensions/center'
 import type { RefreshMs } from '@shared/extensions/dynamicDashboard'
 import { liveText } from '@shared/extensions/liveText'
+import { companionSections,companionLayoutText,type CompanionSection } from '@shared/extensions/companionLayout'
 
 export function CompanionPanel({extension,accountId,onClose,capture}:{extension:CenterEntry;capture:{hud:CompanionHud;at:number}|null;accountId:string;onClose:()=>void}){
   const snapshot=useAppStore(s=>s.snapshot),locale=snapshot.locale
@@ -21,6 +22,7 @@ export function CompanionPanel({extension,accountId,onClose,capture}:{extension:
   const [demo,setDemo]=useState(false)
   const [expired,setExpired]=useState(false)
   const [paused,setPaused]=useState(false)
+  const [section,setSection]=useState<CompanionSection>('dashboard')
   const [captured,setCaptured]=useState(capture)
   useEffect(()=>{
     if(!captured)return
@@ -84,31 +86,45 @@ export function CompanionPanel({extension,accountId,onClose,capture}:{extension:
   const hud=showingDemo?demoHud:expired?null:result?.hud
   const fmt=(value:number|null|undefined)=>value==null?'—':new Intl.NumberFormat(chromeAriaLocale(locale)).format(value)
   const pct=hud?.xp?Math.min(100,hud.xp.current/hud.xp.required*100):0
-  return <aside data-testid="companion-panel" data-account={accountId} aria-label={t('title')} aria-busy={busy} className="flex h-full w-full flex-col gap-4 overflow-y-auto rounded-lg border border-default-200 bg-canvas p-4 text-foreground shadow-lg">
-    <div className="flex items-center gap-2">
-      <h2 className="min-w-0 flex-1 text-base font-semibold">{extension.manifest.name[locale]??extension.manifest.name.en} <span className="text-xs text-muted">v{extension.manifest.version}</span></h2>
-      <button ref={closeRef} type="button" data-companion-action="return" className="flex shrink-0 items-center gap-2 rounded-md border border-default-200 px-3 py-2 text-sm hover:bg-default-100 focus-visible:outline focus-visible:outline-2" onClick={onClose}><Gamepad2 className="size-4"/>{t('returnToGame')}</button>
+  const sections=companionSections(extension.dashboard?.version??1)
+  const icons={dashboard:LayoutDashboard,hunt:Crosshair,inventory:Backpack,market:Store}
+  const layout=(key:Parameters<typeof companionLayoutText>[1])=>companionLayoutText(locale,key)
+  const overview=section==='dashboard',huntVisible=overview||section==='hunt'
+  const itemTypes=showingDemo?2:hud?.inventory?.status==='partial'||hud?.inventory?.status==='empty'?hud.inventory.rows.length:null
+  return <aside data-testid="companion-panel" data-account={accountId} aria-label={t('title')} aria-busy={busy} className="flex h-full w-full min-h-0 flex-col overflow-hidden rounded-lg border border-default-200 bg-canvas text-foreground shadow-lg">
+    <header className="shrink-0 border-b border-default-200 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-sm font-semibold">{extension.manifest.name[locale]??extension.manifest.name.en} <span className="text-xs font-normal text-muted">v{extension.manifest.version}</span></h2>
+          <p className="truncate text-xs text-muted" title={snapshot.accounts[accountId]?.name}>{snapshot.accounts[accountId]?.name} · {t('scope')}</p>
+        </div>
+        <button ref={closeRef} type="button" data-companion-action="return" className="flex shrink-0 items-center gap-1.5 rounded-md border border-default-200 px-2.5 py-1.5 text-xs hover:bg-default-100 focus-visible:outline focus-visible:outline-2" onClick={onClose}><Gamepad2 className="size-4"/>{t('returnToGame')}</button>
+      </div>
+      <nav aria-label={layout('navigation')} className="mt-2 flex gap-1 overflow-x-auto">
+        {sections.map(key=>{const Icon=icons[key];return <button key={key} type="button" data-companion-section={key} aria-pressed={section===key} onClick={()=>setSection(key)} className={'flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium focus-visible:outline focus-visible:outline-2 '+(section===key?'bg-default-200 text-foreground':'text-muted hover:bg-default-100')}><Icon className="size-3.5"/>{layout(key)}</button>})}
+      </nav>
+    </header>
+    <div data-testid="companion-content" className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div className={overview?'grid grid-cols-[repeat(auto-fit,minmax(min(100%,128px),1fr))] gap-2':'hidden'}>
+        <div className="rounded-lg border border-default-200 bg-canvas-soft p-2.5"><p className="text-xs text-muted">{t('level')}</p><p className="mt-1 text-xl font-semibold tabular-nums" data-companion-value="level">{fmt(hud?.level)}</p></div>
+        <div className="rounded-lg border border-default-200 bg-canvas-soft p-2.5"><p className="text-xs text-muted">{t('gold')}</p><p className="mt-1 break-words text-xl font-semibold tabular-nums" data-companion-value="gold">{fmt(hud?.gold)}</p></div>
+        <div className="rounded-lg border border-default-200 bg-canvas-soft p-2.5"><p className="text-xs text-muted">{t('xp')}</p><p className="mt-1 text-sm font-semibold tabular-nums" data-companion-value="xp">{hud?.xp?fmt(hud.xp.current)+' / '+fmt(hud.xp.required):'—'}</p><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-default-200" role={hud?.xp?'progressbar':undefined} aria-label={hud?.xp?t('xp'):undefined} aria-valuenow={hud?.xp?Math.round(pct):undefined}><div className="h-full bg-blue-500" style={{width:pct+'%'}}/></div></div>
+      </div>
+      <div className={huntVisible?(overview?'mt-3':''):'hidden'}>
+        <HuntDashboard hunt={hud?.hunt??null} locale={locale} metrics={extension.dashboard?.metrics??[]} demo={showingDemo} expired={expired} compact={overview}/>
+      </div>
+      {sections.includes('inventory')?<div className={overview?'mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-2':'hidden'}>
+        <button type="button" onClick={()=>setSection('inventory')} className="flex items-center gap-3 rounded-lg border border-default-200 p-2.5 text-left hover:bg-default-100"><Backpack className="size-5 shrink-0 text-muted"/><div className="min-w-0 flex-1"><p className="text-xs font-medium">{layout('inventory')}</p><p className="text-lg font-semibold tabular-nums">{fmt(itemTypes)}</p><p className="text-xs text-muted">{layout('items')}</p></div><ChevronRight className="size-4 shrink-0 text-muted"/></button>
+        <button type="button" onClick={()=>setSection('market')} className="flex items-center gap-3 rounded-lg border border-default-200 p-2.5 text-left hover:bg-default-100"><Store className="size-5 shrink-0 text-muted"/><div className="min-w-0 flex-1"><p className="text-xs font-medium">{layout('market')}</p><p className="text-xs text-muted">{extension.dashboard?.version===4?layout('marketPending'):layout('details')}</p></div><ChevronRight className="size-4 shrink-0 text-muted"/></button>
+      </div>:null}
+      {extension.dashboard&&extension.dashboard.version>=2?<div className={section==='inventory'||section==='market'?'h-full min-h-0':'hidden'}><InventoryMarket section={section==='market'?'market':'inventory'} automatic={extension.dashboard.version===4} hud={hud} capture={result?.authorized&&captured&&huntSampleFresh(captured.at,performance.now())?captured.hud:null} locale={locale} demo={showingDemo}/></div>:null}
     </div>
-    <div className="rounded-md border border-default-200 p-3">
-      <p className="text-xs text-muted">{t('account')}</p>
-      <p className="break-words font-semibold">{snapshot.accounts[accountId]?.name}</p>
-      <p className="mt-1 text-xs text-muted">{t('scope')}</p>
-    </div>
-    <p role="status" className="text-sm text-muted">{busy?t('loading'):showingDemo?huntText(locale,'demoNotice'):expired?huntText(locale,'expired'):!result?t('unavailable'):result.status==='ready'&&!hud?t('waiting'):t(result.status)}</p>
-    <div className="grid grid-cols-2 gap-2">
-      <div className="rounded-md border border-default-200 p-3"><p className="text-xs text-muted">{t('level')}</p><p className="text-xl font-semibold tabular-nums" data-companion-value="level">{fmt(hud?.level)}</p></div>
-      <div className="rounded-md border border-default-200 p-3"><p className="text-xs text-muted">{t('gold')}</p><p className="text-xl font-semibold tabular-nums" data-companion-value="gold">{fmt(hud?.gold)}</p></div>
-    </div>
-    <div className="rounded-md border border-default-200 p-3">
-      <p className="text-xs text-muted">{t('xp')}</p>
-      <p className="mt-1 text-sm font-semibold tabular-nums" data-companion-value="xp">{hud?.xp?fmt(hud.xp.current)+' / '+fmt(hud.xp.required):'—'}</p>
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-default-200" role={hud?.xp?'progressbar':undefined} aria-label={hud?.xp?t('xp'):undefined} aria-valuenow={hud?.xp?Math.round(pct):undefined}><div className="h-full bg-blue-500" style={{width:pct+'%'}}/></div>
-    </div>
-    {canDemo?<Button data-companion-action="demo" variant="secondary" onPress={()=>setDemo(value=>!value)}>{huntText(locale,showingDemo?'hideDemo':'demo')}</Button>:null}
-    <HuntDashboard hunt={hud?.hunt??null} locale={locale} metrics={extension.dashboard?.metrics??[]} demo={showingDemo} expired={expired}/>
-    {extension.dashboard&&extension.dashboard.version>=2?<InventoryMarket automatic={extension.dashboard.version===4} hud={hud} capture={result?.authorized&&captured&&huntSampleFresh(captured.at,performance.now())?captured.hud:null} locale={locale} demo={showingDemo}/>:null}
-    {result?.live&&result.authorized?<div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted">{!paused?liveText(locale,'auto')+' · '+interval/1000+'s':liveText(locale,'resume')}</span><select aria-label={liveText(locale,'frequency')} data-companion-action="interval" value={interval} disabled={busy} className="rounded border border-default-200 bg-canvas px-2 py-1 text-sm" onChange={e=>void run('interval',Number(e.target.value)===1000?1000:5000)}>{(extension.dashboard?.intervals??[1000,5000]).map(ms=><option key={ms} value={ms}>{ms===1000?liveText(locale,'fast'):liveText(locale,'economy')}</option>)}</select><Button size="sm" variant="secondary" data-companion-action="pause" onPress={()=>setPaused(value=>!value)}>{liveText(locale,paused?'resume':'pause')}</Button></div>:null}
-    {result?.live&&!result.authorized&&result.status==='unavailable'?<Button variant="secondary" data-companion-action="retry" isDisabled={busy} onPress={()=>void run('open')}>{liveText(locale,'retry')}</Button>:null}
-    {result?.status!=='preview'&&result?.authorized?<><Button data-companion-action="read" isDisabled={busy} onPress={()=>void run('read')}><RefreshCw className="size-4"/>{t('refresh')}</Button><Button variant="secondary" data-companion-action="disable" isDisabled={busy} onPress={()=>void run('disable')}>{t('disable')}</Button></>:result?.status==='locked'?<Button data-companion-action="enable" isDisabled={busy} onPress={()=>void run('enable')}>{t('enable')}</Button>:null}
+    <footer className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-default-200 px-3 py-2">
+      <p role="status" className="min-w-0 flex-1 text-xs text-muted">{busy&&!hud?t('loading'):showingDemo?huntText(locale,'demoNotice'):expired?huntText(locale,'expired'):!result?t('unavailable'):result.status==='ready'&&!hud?t('waiting'):t(result.status)}</p>
+      {canDemo?<Button size="sm" data-companion-action="demo" variant="secondary" onPress={()=>setDemo(value=>!value)}>{huntText(locale,showingDemo?'hideDemo':'demo')}</Button>:null}
+      {result?.live&&result.authorized?<><select aria-label={liveText(locale,'frequency')} data-companion-action="interval" value={interval} disabled={busy} className="max-w-full rounded border border-default-200 bg-canvas px-2 py-1 text-xs" onChange={e=>void run('interval',Number(e.target.value)===1000?1000:5000)}>{(extension.dashboard?.intervals??[1000,5000]).map(ms=><option key={ms} value={ms}>{ms===1000?liveText(locale,'fast'):liveText(locale,'economy')}</option>)}</select><Button size="sm" variant="secondary" data-companion-action="pause" onPress={()=>setPaused(value=>!value)}>{liveText(locale,paused?'resume':'pause')}</Button></>:null}
+      {result?.live&&!result.authorized&&result.status==='unavailable'?<Button size="sm" variant="secondary" data-companion-action="retry" isDisabled={busy} onPress={()=>void run('open')}>{liveText(locale,'retry')}</Button>:null}
+      {result?.status!=='preview'&&result?.authorized?<><Button size="sm" data-companion-action="read" isDisabled={busy} onPress={()=>void run('read')}><RefreshCw className="size-3.5"/>{t('refresh')}</Button><Button size="sm" variant="secondary" data-companion-action="disable" isDisabled={busy} onPress={()=>void run('disable')}>{t('disable')}</Button></>:result?.status==='locked'?<Button size="sm" data-companion-action="enable" isDisabled={busy} onPress={()=>void run('enable')}>{t('enable')}</Button>:null}
+    </footer>
   </aside>
 }

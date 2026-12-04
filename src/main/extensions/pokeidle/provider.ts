@@ -112,21 +112,45 @@ const READ_CAPTURE=String.raw`(() => {
     const value=n?.textContent;
     return typeof value==='string'&&value.length<=max?value:null;
   };
-  // Copy only already-decoded public item images into a tiny local PNG.
-  // No new request, image URL, CSS or arbitrary page screenshot leaves the game.
+  // Cache only public raster assets in this isolated world, never account data.
+  // Decode the existing game image even if its card is removed during the sweep.
+  // No new Image(), fetch, raw URL or arbitrary screenshot crosses the boundary.
+  const spriteCache=globalThis.__idleprojectPublicSpriteCache??=new Map();
+  const asset=src=>{
+    try{
+      const u=new URL(src,location.href);
+      return u.origin===location.origin&&(u.pathname.startsWith('/assets/')||u.pathname.startsWith('/img/'))&&!u.search&&!u.hash&&/\.(png|webp|gif|jpe?g)$/i.test(u.pathname)&&!/\/menu-bolsa\.png$/i.test(u.pathname)?u.href:null;
+    }catch{return null;}
+  };
+  const encode=(img,key)=>{
+    if(asset(img.currentSrc)!==key||!img.complete||!img.naturalWidth||!img.naturalHeight||img.naturalWidth>4096||img.naturalHeight>4096)return null;
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=24;
+    const ctx=canvas.getContext('2d');if(!ctx)return null;
+    ctx.imageSmoothingEnabled=false;
+    const ratio=Math.min(24/img.naturalWidth,24/img.naturalHeight),w=img.naturalWidth*ratio,h=img.naturalHeight*ratio;
+    ctx.drawImage(img,(24-w)/2,(24-h)/2,w,h);
+    const data=canvas.toDataURL('image/png');return data.length<=6500?data:null;
+  };
   const sprite=root=>{
     if(!root)return null;
     try{
       const img=one(root,'img');
-      if(!img||!img.complete||!img.naturalWidth||!img.naturalHeight||img.naturalWidth>4096||img.naturalHeight>4096)return null;
-      const url=new URL(img.currentSrc,location.href);
-      if(url.origin!==location.origin||!(url.pathname.startsWith('/assets/')||url.pathname.startsWith('/img/'))||url.search||url.hash||!/\.(png|webp|gif|jpe?g)$/i.test(url.pathname))return null;
-      const canvas=document.createElement('canvas');canvas.width=canvas.height=24;
-      const ctx=canvas.getContext('2d');if(!ctx)return null;
-      ctx.imageSmoothingEnabled=false;
-      const ratio=Math.min(24/img.naturalWidth,24/img.naturalHeight),w=img.naturalWidth*ratio,h=img.naturalHeight*ratio;
-      ctx.drawImage(img,(24-w)/2,(24-h)/2,w,h);
-      const data=canvas.toDataURL('image/png');return data.length<=6500?data:null;
+      if(!(img instanceof HTMLImageElement))return null;
+      const key=asset(img.currentSrc||img.src);
+      if(!key||img.complete&&!img.naturalWidth)return null;
+      const existing=spriteCache.get(key);
+      if(typeof existing==='string')return existing;
+      const png=encode(img,key);
+      if(png){if(spriteCache.size<256||spriteCache.has(key))spriteCache.set(key,png);return png;}
+      if(!spriteCache.has(key)&&spriteCache.size<256){
+        const pending={};spriteCache.set(key,pending);
+        img.decode().then(()=>{
+          if(spriteCache.get(key)!==pending)return;
+          try{const data=encode(img,key);if(data)spriteCache.set(key,data);else spriteCache.delete(key);}
+          catch{spriteCache.delete(key);}
+        },()=>{if(spriteCache.get(key)===pending)spriteCache.delete(key);});
+      }
+      return null;
     }catch{return null;}
   };
   const grid=one(one(document,'#bolsa-corpo'),'.bolsa-grade:not(.bolsa-lixeira-on)');
