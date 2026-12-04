@@ -1,0 +1,55 @@
+name: Performance baseline
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/performance.yml'
+      - 'scripts/verify-performance.mjs'
+      - 'src/main/performanceVerify.ts'
+      - 'src/main/metrics.ts'
+      - 'src/shared/metricsAggregate.ts'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: performance-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  baseline:
+    name: Synthetic performance / Windows
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.34.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Record runner context
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          $cpu = Get-CimInstance Win32_Processor
+          "Synthetic runner: $($cpu.Name); $($cpu.NumberOfLogicalProcessors) logical CPUs; $([math]::Round($os.TotalVisibleMemorySize/1024)) MiB total RAM; $([math]::Round($os.FreePhysicalMemory/1024)) MiB available before benchmark." | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+      - name: Measure isolated 1, 2, 4 and 8 sessions
+        run: pnpm verify:performance performance-baseline.json
+      - name: Verify and summarize benchmark
+        shell: pwsh
+        run: |
+          $rows = Get-Content performance-baseline.json -Raw | ConvertFrom-Json
+          if ($rows.Count -ne 4 -or (($rows | ForEach-Object { $_.count }) -join ',') -ne '1,2,4,8') { throw 'Unexpected benchmark session counts' }
+          $summary = @('','### Synthetic loopback sessions','CPU reported by Electron; summed working set can count shared pages more than once. GPU process CPU/RAM are not hardware GPU utilization/VRAM. Hosted runner is not comparable to the owner PC.','', '| Sessions | CPU (%) | Working set (MiB) | GPU process CPU (%) | GPU process RAM (MiB) | Min timer ticks | Hidden ticks |','|---:|---:|---:|---:|---:|---:|---:|')
+          foreach ($r in $rows) {
+            foreach ($field in @('cpu','workingSetMiB','minTicks','hiddenTicks')) {
+              if ($null -eq $r.$field -or $r.$field -lt 0 -or -not [double]::IsFinite([double]$r.$field)) { throw "Invalid measurement: $field" }
+            }
+            if ($r.minTicks -lt 20 -or $r.hiddenTicks -lt 5) { throw 'Fixture timer continuity failed' }
+            $summary += "| $($r.count) | $([math]::Round($r.cpu,3)) | $([math]::Round($r.workingSetMiB,1)) | $([math]::Round($r.gpuProcessCpu,3)) | $([math]::Round($r.gpuProcessWorkingSetMiB,1)) | $($r.minTicks) | $($r.hiddenTicks) |"
+          }
+          $summary | Add-Content -Path $env:GITHUB_STEP_SUMMARY
