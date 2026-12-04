@@ -1,0 +1,54 @@
+---
+title: Criar uma extensão
+description: Empacote, verifique e instale um painel estático local com o SDK de extensões do IdleProject.
+---
+
+import { project } from '../../../../config.mjs';
+
+## Minha primeira extensão
+
+As extensões do IdleProject são pacotes do app para desktop, separados das extensões de navegador. O primeiro exemplo é um painel declarativo de texto com a permissão `panel.render`. Ele só exibe o texto fornecido no pacote.
+
+### Pré-requisitos
+
+- Node.js 24 e Corepack.
+- Um checkout local do <a href={project.links.github}>IdleProject</a>. Rode os comandos a partir da raiz do repositório.
+- O IdleProject em execução. Use a versão exibida no app ou a versão do build local em execução. O exemplo é compatível com versões a partir de `0.4.6` e anteriores a `1.0.0`.
+- Uma conta de demonstração separada no app, com uma página HTTPS que dispense login. Você pode adicionar `https://example.com/` como URL do jogo.
+
+### Compilar o SDK e conhecer o exemplo
+
+```sh
+corepack pnpm@10.34.0 install --frozen-lockfile
+corepack pnpm@10.34.0 extension:sdk:build
+```
+
+O <a href={`${project.links.github}/tree/main/examples/extensions/hello-panel`}>exemplo hello-panel</a> tem dois arquivos.
+
+| Arquivo | Função |
+| --- | --- |
+| `extension.json` | Declara o ID, a versão, as versões compatíveis do app, o nome e a descrição em inglês, o escopo, as permissões e o recurso `panel.json`. |
+| `panel.json` | Define `title` e `text` em texto simples, exibidos na central de extensões. |
+
+Comece pelo exemplo do repositório. Para criar uma extensão separada, copie os dois arquivos para uma nova pasta, escolha um ID exclusivo em minúsculas no formato `publisher.name` e edite o texto. Aponte o comando de empacotamento para essa pasta.
+
+### Empacotar e verificar
+
+Substitua as duas ocorrências de `HOST_VERSION` pela versão exata do app em execução, sem o prefixo `v`.
+
+```sh
+node dist/extension-sdk/cli.mjs pack examples/extensions/hello-panel dist/hello-panel.idleext HOST_VERSION
+node dist/extension-sdk/cli.mjs verify dist/hello-panel.idleext HOST_VERSION
+```
+
+Os dois comandos devem mostrar `example.hello-panel`, a permissão `panel.render` e o mesmo hash SHA-256. O SDK identifica o arquivo como pacote local de publicador não verificado. Para repetir `pack`, escolha outro nome de saída. O SDK preserva pacotes existentes.
+
+### Carregar o painel no IdleProject
+
+1. Com a conta de demonstração em execução, abra **Configurações** e depois **Extensões**.
+2. Selecione **Instalar ou atualizar**, escolha `dist/hello-panel.idleext` e confira o pacote e a permissão no diálogo de confirmação.
+3. Selecione a conta de demonstração na central de extensões e escolha **Ativar painel**. Confirme a autorização para essa conta.
+4. Confira se **Hello IdleProject** e o texto estático do exemplo aparecem na central de extensões.
+5. Escolha **Desativar** para ocultar o painel. Selecione **Desinstalar** e confirme para remover o pacote local.
+
+O <a href={`${project.links.github}/blob/main/docs/extensions/SDK.md`}>guia do SDK</a> detalha o manifesto, a compatibilidade, as atualizações e as permissões.

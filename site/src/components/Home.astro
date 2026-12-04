@@ -1,0 +1,216 @@
+---
+import { Image } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
+import {
+  ArrowDownToLine, ArrowRight, ArrowUpRight, Blocks, Columns2, GitPullRequest,
+  Globe2, Menu, Moon, ShieldCheck, Sun,
+} from '@lucide/astro';
+import Button from './starwind/button/Button.astro';
+import Card from './starwind/card/Card.astro';
+import workspace from '../assets/workspace.webp';
+import { locales, localPath, project } from '../config.mjs';
+import '../styles/home.css';
+
+interface Props {
+  locale: keyof typeof locales;
+}
+
+const { locale } = Astro.props;
+const pt = locale === 'pt-br';
+const language = locales[locale];
+const alternateKey = pt ? 'root' : 'pt-br';
+const alternate = locales[alternateKey];
+const logos = import.meta.glob<ImageMetadata>('/src/assets/idleproject.png', { eager: true, import: 'default' });
+const logo = logos[`/${project.logo}`];
+const docs = localPath(locale, 'docs');
+const extensionGuide = localPath(locale, 'docs/extensions');
+const contributionGuide = localPath(locale, 'docs/contributing');
+const copy = pt ? {
+  title: 'Seus jogos idle em um só lugar.',
+  description: 'Organize seus jogos idle e jogue com várias contas em sessões isoladas no mesmo app para desktop.',
+  download: 'Baixar',
+  extension: 'Criar uma extensão',
+  docs: 'Documentação',
+  changelog: 'Histórico de versões',
+  navigation: 'Navegação principal',
+  theme: 'Alternar tema escuro',
+  skip: 'Pular para o conteúdo',
+  menu: 'Menu',
+  platforms: 'Windows, macOS e Linux',
+  screenshot: 'Janela do IdleProject com as sessões Atlas e Vega abertas lado a lado.',
+  caption: 'IdleProject com duas sessões de demonstração.',
+  features: 'Seu espaço de jogo',
+  isolation: ['Contas isoladas', 'Cada conta mantém seus próprios cookies e dados do jogo.'],
+  layouts: ['Sessões lado a lado', 'Alterne entre abas ou veja várias contas na mesma janela.'],
+  extensions: ['Extensões do app', 'Crie um painel de texto para o IdleProject com o SDK.'],
+  guide: 'Começar',
+  contribute: 'Contribuir',
+  resources: 'Recursos',
+  footer: 'Links do projeto',
+} : {
+  title: 'Your idle games in one place.',
+  description: 'Organize your idle games and run multiple accounts in isolated sessions in one desktop app.',
+  download: 'Download',
+  extension: 'Build an extension',
+  docs: 'Documentation',
+  changelog: 'Release notes',
+  navigation: 'Main navigation',
+  theme: 'Toggle dark theme',
+  skip: 'Skip to content',
+  menu: 'Menu',
+  platforms: 'Windows, macOS, and Linux',
+  screenshot: 'IdleProject window with the Atlas and Vega sessions open side by side.',
+  caption: 'IdleProject running two demo sessions.',
+  features: 'Your game workspace',
+  isolation: ['Isolated accounts', 'Each account keeps its own cookies and game site data.'],
+  layouts: ['Side-by-side sessions', 'Switch between game tabs or see multiple accounts in one window.'],
+  extensions: ['App extensions', 'Build a text panel for IdleProject with the extension SDK.'],
+  guide: 'Get started',
+  contribute: 'Contribute',
+  resources: 'Resources',
+  footer: 'Project links',
+};
+
+const features = [
+  { icon: ShieldCheck, text: copy.isolation },
+  { icon: Columns2, text: copy.layouts },
+  { icon: Blocks, text: copy.extensions },
+];
+const navigation = [
+  { href: docs, label: copy.docs },
+  { href: project.links.changelog, label: copy.changelog },
+  { href: project.links.github, label: 'GitHub' },
+];
+---
+
+<!doctype html>
+<html lang={language.lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="description" content={copy.description} />
+    <meta name="color-scheme" content="light dark" />
+    <title>{project.name} | {copy.title}</title>
+    <link rel="icon" type="image/png" href={`${project.base}${project.favicon}`} />
+    <link rel="canonical" href={new URL(localPath(locale), project.site)} />
+    {Object.entries(locales).map(([key, entry]) => (
+      <link rel="alternate" hreflang={entry.lang} href={new URL(localPath(key), project.site)} />
+    ))}
+    <link rel="alternate" hreflang="x-default" href={new URL(localPath(), project.site)} />
+    <script is:inline>
+      (() => {
+        let theme;
+        try { theme = localStorage.getItem('starlight-theme'); } catch {}
+        document.documentElement.dataset.theme = theme ??
+          (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      })();
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">{copy.skip}</a>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href={localPath(locale)}>
+          <Image src={logo} width={34} height={34} alt="" />
+          {project.name}
+        </a>
+        <nav class="desktop-nav" aria-label={copy.navigation}>
+          {navigation.map(({ href, label }) => <a href={href}>{label}</a>)}
+        </nav>
+        <div class="header-actions">
+          <a class="language-link" href={localPath(alternateKey)} hreflang={alternate.lang} lang={alternate.lang}
+            aria-label={alternate.label} title={alternate.label}>
+            <Globe2 size={17} aria-hidden="true" />
+            <span>{pt ? 'EN' : 'PT-BR'}</span>
+          </a>
+          <button class="theme-button" type="button" aria-label={copy.theme} title={copy.theme} data-theme-toggle>
+            <Sun size={18} class="is-dark" aria-hidden="true" />
+            <Moon size={18} class="is-light" aria-hidden="true" />
+          </button>
+          <details class="mobile-menu">
+            <summary title={copy.menu}><Menu size={20} aria-hidden="true" /><span class="sr-only">{copy.menu}</span></summary>
+            <nav aria-label={copy.navigation}>
+              {navigation.map(({ href, label }) => <a href={href}>{label}</a>)}
+            </nav>
+          </details>
+        </div>
+      </div>
+    </header>
+    <main id="main">
+      <section class="container hero" aria-labelledby="intro">
+        <div class="hero-intro">
+          <h1 id="intro">{copy.title}</h1>
+          <div class="hero-details">
+            <p>{copy.description}</p>
+            <div class="hero-actions">
+              <Button href={project.links.download} variant="primary" class="download-button rounded-full font-semibold">
+                <ArrowDownToLine aria-hidden="true" />
+                {copy.download}
+              </Button>
+              <Button href={extensionGuide} variant="outline" class="rounded-full font-semibold shadow-none">
+                {copy.extension}
+                <ArrowRight aria-hidden="true" />
+              </Button>
+            </div>
+            <p class="platforms">{copy.platforms}</p>
+          </div>
+        </div>
+        <figure>
+          <div class="workspace-frame">
+            <img src={workspace.src} width={workspace.width} height={workspace.height}
+              alt={copy.screenshot} fetchpriority="high" decoding="async" />
+          </div>
+          <figcaption>{copy.caption}</figcaption>
+        </figure>
+      </section>
+      <section class="container feature-section" aria-labelledby="features">
+        <h2 id="features">{copy.features}</h2>
+        <div class="feature-grid">
+          {features.map(({ icon: Icon, text: [title, description] }) => (
+            <Card class="feature-card">
+              <span class="feature-icon"><Icon size={21} aria-hidden="true" /></span>
+              <div>
+                <h3>{title}</h3>
+                <p>{description}</p>
+              </div>
+            </Card>
+          ))}
+        </div>
+      </section>
+      <nav class="container resources" aria-label={copy.resources}>
+        <a href={docs}><ArrowRight size={20} aria-hidden="true" />{copy.guide}<ArrowUpRight size={18} aria-hidden="true" /></a>
+        <a href={contributionGuide}><GitPullRequest size={20} aria-hidden="true" />{copy.contribute}<ArrowUpRight size={18} aria-hidden="true" /></a>
+      </nav>
+    </main>
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <a class="brand" href={localPath(locale)}>{project.name}</a>
+        <nav aria-label={copy.footer}>
+          {navigation.map(({ href, label }) => <a href={href}>{label}</a>)}
+        </nav>
+      </div>
+    </footer>
+    <script>
+      const toggle = document.querySelector<HTMLButtonElement>('[data-theme-toggle]');
+      const root = document.documentElement;
+      if (toggle) {
+        const sync = () => toggle.setAttribute('aria-pressed', String(root.dataset.theme === 'dark'));
+        sync();
+        toggle.addEventListener('click', () => {
+          const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+          root.dataset.theme = theme;
+          try { localStorage.setItem('starlight-theme', theme); } catch {}
+          sync();
+        });
+      }
+
+      const menu = document.querySelector<HTMLDetailsElement>('.mobile-menu');
+      menu?.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && menu.open) {
+          menu.open = false;
+          menu.querySelector('summary')?.focus();
+        }
+      });
+    </script>
+  </body>
+</html>

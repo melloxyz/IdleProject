@@ -1,0 +1,9 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { localPath } from '../config.mjs';
+---
+
+<StarlightPage frontmatter={{ title: 'Page not found', template: 'splash', pagefind: false }}>
+  <p>The page may have moved. <a href={localPath()}>Go to the home page</a>.</p>
+  <p lang="pt-BR">A página pode ter mudado de endereço. <a href={localPath('pt-br')}>Ir para a página inicial</a>.</p>
+</StarlightPage>

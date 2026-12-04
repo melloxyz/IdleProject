@@ -1,0 +1,33 @@
+@import "@fontsource-variable/inter/wght.css";
+
+:root {
+  color-scheme: light;
+  --site-font: "Inter Variable", Inter, system-ui, sans-serif;
+  --ink: #141414;
+  --muted-ink: #595959;
+  --canvas: #ffffff;
+  --surface: #f3f3f3;
+  --field: #eaeaea;
+  --line: #dadada;
+  --control-line: #8c8c8c;
+  --signal: #0066ff;
+  --link: #0054d4;
+  --focus: #0054d4;
+  --signal-wash: #e8f0ff;
+  --radius-card: 24px;
+  --radius-media: 16px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #f3f3f3;
+  --muted-ink: #b3b3b3;
+  --canvas: #141414;
+  --surface: #202020;
+  --field: #292929;
+  --line: #393939;
+  --control-line: #787878;
+  --link: #9abfff;
+  --focus: #9abfff;
+  --signal-wash: #172d50;
+}

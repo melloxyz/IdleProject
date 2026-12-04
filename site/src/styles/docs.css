@@ -1,0 +1,45 @@
+@import "./tokens.css";
+
+:root[data-theme] {
+  --sl-font: var(--site-font);
+  --sl-nav-height: 4.25rem;
+  --sl-color-text: var(--ink);
+  --sl-color-text-accent: var(--link);
+  --sl-color-bg: var(--canvas);
+  --sl-color-bg-nav: var(--canvas);
+  --sl-color-bg-sidebar: var(--surface);
+  --sl-color-bg-inline-code: var(--surface);
+  --sl-color-hairline-light: var(--line);
+  --sl-color-hairline: var(--line);
+  --sl-color-gray-2: var(--muted-ink);
+  --sl-color-gray-3: var(--muted-ink);
+  --sl-color-accent-low: var(--signal-wash);
+  --sl-color-accent: var(--link);
+  --sl-color-accent-high: var(--link);
+  --sl-color-bg-accent: var(--link);
+  --sl-color-text-invert: var(--canvas);
+}
+
+:where(a, button, select, input):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+a.site-title {
+  gap: .625rem;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  font-weight: 680;
+  letter-spacing: -.035em;
+}
+
+.site-title img { width: 2.125rem; height: 2.125rem; }
+
+.sl-markdown-content :is(h2, h3, h4), h1#_top {
+  font-weight: 650;
+  letter-spacing: -.035em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

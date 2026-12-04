@@ -1,0 +1,54 @@
+---
+title: Build an extension
+description: Package, verify, and install a local static panel with the IdleProject Extension SDK.
+---
+
+import { project } from '../../../config.mjs';
+
+## My first extension
+
+IdleProject extensions are packages for the desktop app. They are separate from browser extensions. The first example is a declarative text panel with the `panel.render` permission. It only displays the text supplied in the package.
+
+### Prerequisites
+
+- Node.js 24 and Corepack.
+- A local checkout of <a href={project.links.github}>IdleProject</a>. Run the commands from the repository root.
+- A running IdleProject app. Use the host version shown in the app or the version of the source build you are running. The example supports hosts from `0.4.6` up to, but excluding, `1.0.0`.
+- A separate demo account in the app running an HTTPS page that needs no login. You can add `https://example.com/` as a game URL.
+
+### Build the SDK and inspect the example
+
+```sh
+corepack pnpm@10.34.0 install --frozen-lockfile
+corepack pnpm@10.34.0 extension:sdk:build
+```
+
+The <a href={`${project.links.github}/tree/main/examples/extensions/hello-panel`}>hello-panel example</a> has two files.
+
+| File | Purpose |
+| --- | --- |
+| `extension.json` | Declares the ID, version, compatible host range, English name and description, scope, permissions, and the `panel.json` resource. |
+| `panel.json` | Defines the plain-text `title` and `text` shown in the extension center. |
+
+Start with the example as checked in. To create a separate extension, copy both files to a new directory, choose a unique lowercase `publisher.name` ID, and edit the panel text. Point the pack command at that directory.
+
+### Package and verify
+
+Replace both occurrences of `HOST_VERSION` with the exact version of your running app, without a leading `v`.
+
+```sh
+node dist/extension-sdk/cli.mjs pack examples/extensions/hello-panel dist/hello-panel.idleext HOST_VERSION
+node dist/extension-sdk/cli.mjs verify dist/hello-panel.idleext HOST_VERSION
+```
+
+Both commands should report `example.hello-panel`, the `panel.render` permission, and the same SHA-256 digest. The SDK marks the package as local with an unverified publisher. Pick a new output filename to run `pack` again, since existing packages are preserved.
+
+### Load the panel in IdleProject
+
+1. With the demo account running, open **Settings**, then **Extensions**.
+2. Choose **Install or update**, select `dist/hello-panel.idleext`, and review the package and its permission in the confirmation dialog.
+3. Select the demo account in the extension center and choose **Enable panel**. Confirm consent for that account.
+4. Check that **Hello IdleProject** and the example's static text appear in the extension center.
+5. Choose **Disable** to hide the panel. Select **Uninstall** and confirm to remove the local package.
+
+The <a href={`${project.links.github}/blob/main/docs/extensions/SDK.md`}>SDK guide</a> covers the manifest, compatibility, updates, and permissions in detail.

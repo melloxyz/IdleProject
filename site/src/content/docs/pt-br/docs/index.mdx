@@ -1,0 +1,31 @@
+---
+title: Começar
+description: Instale o IdleProject, adicione um jogo pela URL e inicie sua primeira conta isolada.
+---
+
+import { project } from '../../../../config.mjs';
+
+## Instalar o IdleProject
+
+Abra a <a href={project.links.download}>versão pública mais recente</a>, expanda **Assets** e escolha o pacote do seu sistema.
+
+| Sistema | Pacote |
+| --- | --- |
+| Windows (x64) | Execute o instalador Setup ou abra o executável Portable de uma pasta com permissão de escrita. |
+| macOS | Abra o DMG para Apple silicon (`arm64`) ou Intel (`x64`) e mova o IdleProject para Aplicativos. |
+| Linux (x64) | Dê permissão de execução ao AppImage e abra o arquivo. Sua distribuição pode exigir FUSE. |
+
+Os pacotes são distribuídos sem assinatura. Siga o <a href={`${project.links.github}/blob/main/docs/distribution.md`}>guia de download e atualização</a> para verificar o arquivo e os requisitos da plataforma.
+
+## Adicionar o primeiro jogo
+
+1. Abra o IdleProject e selecione **Nova aba** para abrir o hub de jogos. Escolha **Adicionar por URL**, informe um nome e a URL HTTPS do jogo e selecione **Criar**.
+2. Na aba do jogo, selecione **Adicionar conta**, dê um nome à conta e selecione **Criar**.
+3. Selecione **Iniciar**. Entre nessa sessão se o jogo pedir login.
+4. Adicione e inicie uma segunda conta na mesma aba. Selecione **Colunas** para ver as duas sessões lado a lado.
+
+## Como as sessões ficam separadas
+
+Uma aba reúne as contas de uma URL de jogo. Cada conta da aba tem sua própria sessão persistente, com cookies e dados do site separados. Use nomes distintos para reconhecer as contas.
+
+Parar uma conta fecha sua visualização. Ao iniciar a mesma conta novamente, o app reutiliza a sessão dela. Um login ainda válido pode continuar ativo. A expiração depende do jogo. Para testar a interface sem dados pessoais, use uma página HTTPS pública que dispense login.

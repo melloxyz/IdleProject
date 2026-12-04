@@ -1,0 +1,28 @@
+---
+title: Contribuir
+description: Prepare o app localmente, rode os testes e abra uma issue ou um pull request com escopo claro.
+---
+
+import { project } from '../../../../config.mjs';
+
+## Preparar o app para desenvolvimento
+
+Instale o Node.js 24 e deixe o Corepack disponível. Rode estes comandos a partir da raiz do repositório.
+
+```sh
+corepack pnpm@10.34.0 install --frozen-lockfile
+corepack pnpm@10.34.0 dev
+```
+
+## Rodar os testes
+
+```sh
+corepack pnpm@10.34.0 test
+```
+
+Consulte o <a href={`${project.links.github}/blob/main/README.pt-BR.md`}>README do repositório</a> para começar a desenvolver e o <a href={`${project.links.github}/blob/main/DESIGN.md`}>guia de design</a> para mudanças na interface. Se for trabalhar em extensões, leia o <a href={`${project.links.github}/blob/main/docs/extensions/CONTRACT.md`}>contrato de extensões</a> antes de mudar o comportamento.
+
+## Enviar uma correção ou reportar um problema
+
+- Pesquise nas <a href={`${project.links.github}/issues`}>issues</a> antes de reportar um problema. Inclua a versão do app, o sistema, o tipo de pacote e os passos para reproduzir. Remova dados pessoais dos logs e das capturas.
+- Abra <a href={`${project.links.github}/pulls`}>pull requests</a> para `main`. Use o <a href={`${project.links.github}/blob/main/.github/PULL_REQUEST_TEMPLATE.md`}>checklist de PR</a> e descreva o que você testou.
