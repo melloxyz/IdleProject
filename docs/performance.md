@@ -83,3 +83,16 @@ Both successful benchmark jobs emitted exact environment metadata and uploaded t
 ### Paired renderer profiling (PR #57, 2026-12-04)
 
 [Successful run 47444126561](https://github.com/melloxyz/IdleProject/actions/runs/47444126561), exact tested merge checkout `6f0c28a8d04aba2de364c7d608d30def41e91a6c`. Intel Xeon Platinum 8573C, 2 virtual cores / 4 logical processors, 16378.75 MiB RAM (13430.84 MiB available), Windows Server 2025 build 26100, Hyper-V Video, Electron 45.6.0, Node 24.22.3. Two disposable builds on the same runner: pre-optimization Sidebar/StatusBar from `67e7b7e` and current components; identical remaining source and dependencies. Four isolated loopback accounts; 40 unchanged-label and 40 alternating-label IPC samples per variant. In each phase, the baseline invoked account rows 160 times and the status bar 40 times; optimized parent invocations were zero. With unchanged labels the optimized metric components also had zero invocations; with changing labels they had 160 account and 40 aggregate label invocations. All samples received and timers advanced. These are actual component function invocations in a synthetic accelerated workload, not React commit counts, CPU/RAM savings or real-game measurements. Raw counts and runner metadata are in the run artifact and structured summary in the JSON history.
+
+
+### Sustained Companion workload (PR #58, 2026-12-04)
+
+[Successful run 47445273986](https://github.com/melloxyz/IdleProject/actions/runs/47445273986), tested merge checkout `db33989e55461134f64543095cc4cf39e26eed69`. Intel Xeon Platinum 8573C, 2 virtual cores / 4 logical processors, 16378.75 MiB RAM (13394.34 MiB available), Windows Server 2025 build 26100, Hyper-V Video, Electron 45.6.0, Node 24.22.3. Four intercepted synthetic game sessions, one selected Companion using actual consent, read and cache paths; 125 one-second samples per sequential phase.
+
+| Phase | CPU median | Working set peak (MiB) | Reads | Inventory opens | RMT opens | Read p95 (ms) | IPC p95 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Closed | 0.253% | 771.44 | 0 | 0 | 0 | N/A | 2.556 |
+| 5s | 0.270% | 466.19 | 25 | 8 | 3 | 253.545 | 2.582 |
+| 1s | 0.657% | 250.39 | 122 | 8 | 2 | 3.080 | 2.770 |
+
+All phases recorded at least 1257 timer ticks per account; session identity, independent scan cadence, modal restoration and closed-panel revocation passed. Read latency includes different proportions of inventory/RMT reads, so the p95 values are not directly comparable. Fixed phase order and warmed processes confound memory comparisons; falling working set does not establish savings caused by the Companion or absence of leaks. Metrics are whole-app summed process working sets, not unique private memory; verification instrumentation contributes overhead. No real game network traffic or economic actions. Raw evidence and hardware metadata are retained in the run artifact; the JSON history contains the measured summaries.
