@@ -52,6 +52,7 @@ export const AUTOMATIC_MARKET_SOURCE=String.raw`async(readHistory,readCatalog)=>
   sheet=unique(document,'.cm-folha');
   host=sheet&&unique(sheet,'#cm-hist-corpo.cm-hist-global');
   if(!ownsSheet())return null;
+  const deadline=performance.now()+900;
   const ready=()=>!interrupted&&ownsSheet()&&!!unique(host,'.cm-hist-lista.global');
   const done=()=>ready()&&(!readCatalog||catalogReady());
   if(!done())await new Promise(resolve=>{
@@ -63,7 +64,17 @@ export const AUTOMATIC_MARKET_SOURCE=String.raw`async(readHistory,readCatalog)=>
   });
   if(interrupted||!ownsSheet())return null;
   if(ready())result=readHistory()?.market??null;
-  if(catalogReady())catalog=readCatalog(catalogHost);
+  if(catalogReady()){
+   catalog=readCatalog(catalogHost);
+   // The native grouped species canvas is painted asynchronously after rows arrive.
+   // Re-read only this same public surface within the original observation budget.
+   while(catalog?.rows.some(row=>row.kind==='species'&&!row.sprite)&&performance.now()+50<deadline){
+    await new Promise(resolve=>setTimeout(resolve,50));
+    if(interrupted||!ownsSheet())return null;
+    if(!catalogReady()){catalog=null;break;}
+    catalog=readCatalog(catalogHost);
+   }
+  }
  }finally{
   document.removeEventListener('pointerdown',interrupt,true);document.removeEventListener('keydown',interrupt,true);
   if(!interrupted&&ownsSheet())button(sheet,'.cm-fechar')?.click();

@@ -11,6 +11,8 @@ import { hubText, type HubKey } from '@shared/catalog/hubView'
 import { LOCALES } from '@shared/types'
 import type { WorkspaceSnapshot } from '@shared/types'
 import { liveViews } from './views'
+import { READ_MARKET_CATALOG } from './extensions/pokeidle/provider'
+import { projectCatalog } from './extensions/pokeidle/inventoryMarket'
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 function assert(value: unknown, label: string): asserts value {
@@ -518,6 +520,32 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await pcClick('return')
       assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'RMT lease released')
       console.log('Verified automatic RMT v6: delayed first page and fresh catalog, exact gold minimum, stale/gem exclusion, separate tabs, scope consent, no trade, restored modal and independent cadence')
+      // Exercise the actual V6 reader on synthetic grouped species cards. The
+      // canvases are initially empty and receive distinct frames asynchronously.
+      await secondContents.executeJavaScript(`(() => {
+        const opener=document.querySelector('.menu-topo button[data-modal="community"]'),old=opener.onclick;
+        opener.onclick=()=>{
+          old();
+          const root=document.querySelector('#cm-lista');
+          root.classList.remove('cm-lista-itens');
+          const card=(name,gold)=>'<div class="cm-card-especie"><div class="cm-arte"><canvas width="32" height="32"></canvas></div><span class="cm-nome-txt">'+name+'</span><div class="cm-rodape"><div class="cm-fav-item-preco"><span class="cm-preco"><span class="mk-moeda"><img alt="ouro" width="14" height="14">'+gold+'</span></span></div></div></div>';
+          root.innerHTML=card('Fixture ancient',101)+card('Fixture brave',202)+card('Fixture pending',303);
+          // The native adapter requires newly rendered rows after opening.
+          setTimeout(()=>{
+            root.innerHTML=card('Fixture ancient',101)+card('Fixture brave',202)+card('Fixture pending',303);
+            setTimeout(()=>{
+              const canvases=root.querySelectorAll('canvas');
+              for(let i=0;i<2;i++){const ctx=canvases[i].getContext('2d');ctx.fillStyle=i?'blue':'red';ctx.fillRect(4,4,24,24);}
+            },250);
+          },100);
+        };
+      })()`)
+      const speciesResult=await secondContents.executeJavaScriptInIsolatedWorld(1001,[{code:READ_MARKET_CATALOG}],false)
+      const species=projectCatalog(speciesResult?.catalog).rows
+      assert(species.length===3&&species[0].kind==='species'&&species[0].gold===101&&species[1].gold===202&&!!species[0].sprite&&!!species[1].sprite&&species[0].sprite!==species[1].sprite&&!species[2].sprite,'grouped RMT species: delayed distinct native canvas PNGs; blank remains unavailable')
+      assert(await secondContents.executeJavaScript('document.querySelector("#modal").hidden&&!document.querySelector(".cm-folha")&&document.body.dataset.economicClicks==="0"'),'grouped species read restores modal without trade')
+      console.log('Verified grouped species canvas capture, delayed frames, distinct sprites, blank fallback and modal restoration')
+
       const installed=await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries.find(e=>e.manifest.id==="idleproject.pokeidle"))') as {digest:string}
       assert(await run('window.idleproject.extensionCommand('+JSON.stringify({kind:'remove',id:'idleproject.pokeidle',digest:installed.digest})+').then(s=>s.entries.length===0)'),'dynamic package uninstall')
       await until(()=>run('!document.querySelector("button[aria-label=\\"PokeIdle Companion\\"]")'),'uninstall hides Companion')

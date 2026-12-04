@@ -3,6 +3,7 @@ import { ProjectedCapabilityBroker, type Authority, type LiveAccount } from '../
 import { POKEIDLE_ORIGIN, POKEIDLE_EXTENSION, HudReadGate, projectHud } from './hud'
 import { projectCompanionSnapshot } from './hunt'
 import { AUTOMATIC_MARKET_SOURCE } from './automaticMarket'
+import { READ_SPECIES_SPRITE } from './speciesSprite'
 import { AUTOMATIC_INVENTORY_SOURCE } from './automaticInventory'
 import { projectInventory,projectMarket,projectCatalog } from './inventoryMarket'
 import type { CompanionHud } from '../../../shared/extensions/companion'
@@ -238,6 +239,7 @@ const READ_CATALOG=String.raw`(root)=>{
  if(!table)return null;
  const entries=table.querySelectorAll(itemMode?'.cmi-linha:not(.sem)':'.cm-card-especie:not(.cm-fechado)');
  const sprite=(${READ_SPRITE});
+ const speciesSprite=(${READ_SPECIES_SPRITE});
  const categories=box.querySelectorAll('.cm-filtro.on[data-cat]');
  const category=itemMode&&categories.length===1?categories[0].getAttribute('data-cat'):null;
  const rows=[];
@@ -249,11 +251,11 @@ const READ_CATALOG=String.raw`(root)=>{
   if(!label||prices.length!==1||!one(prices[0],'img[alt="ouro"]'))continue;
   const price=prices[0],exact=price.closest('.cm-preco')?.getAttribute('title')??price.textContent;
   if(typeof exact!=='string'||exact.length>32||typeof label.textContent!=='string'||label.textContent.length>120)continue;
-  rows.push({name:label.textContent,gold:exact,kind:itemMode?'item':'species',category,itemId:itemMode?row.getAttribute('data-item'):null,sprite:sprite(one(row,itemMode?'.cmi-ico':'.cm-arte'))});
+  rows.push({name:label.textContent,gold:exact,kind:itemMode?'item':'species',category,itemId:itemMode?row.getAttribute('data-item'):null,sprite:itemMode?sprite(one(row,'.cmi-ico')):speciesSprite(one(row,'.cm-arte'))});
  }
  return {rows,empty:false,truncated:entries.length>100};
 }`
-const READ_MARKET_CATALOG=String.raw`(async()=>{
+export const READ_MARKET_CATALOG=String.raw`(async()=>{
  const base=${READ_COMPANION};
  if(!base||base.hunt?.state!=='cacando'&&base.hunt?.state!=='parado'&&base.hunt?.state!=='fora')return base;
  const result=await (${AUTOMATIC_MARKET_SOURCE})(()=>(${READ_CAPTURE}),${READ_CATALOG});

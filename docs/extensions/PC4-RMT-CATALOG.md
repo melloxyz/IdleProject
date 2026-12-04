@@ -16,3 +16,7 @@ Build:
     corepack pnpm@10.34.0 extension:sdk:build
     node dist/extension-sdk/cli.mjs pack extensions/pokeidle-companion dist/pokeidle-companion-0.2.4.idleext 0.4.14
     node dist/extension-sdk/cli.mjs verify dist/pokeidle-companion-0.2.4.idleext 0.4.14
+
+## Grouped species artwork correction
+
+Owner reported generic icons on grouped Pokemon cards. Historical public client markup confirms the native art slot contains an asynchronously painted canvas (or generated PNG portrait on fallback), not necessarily a raster img with an asset URL. The fixed reader now accepts only the single direct canvas or known generated PNG portrait within the grouped public species art slot, copies the painted frame to a bounded 24x24 PNG, and rejects transparent, ambiguous, oversized or unreadable frames. If a species frame is missing, re-read the current fresh catalog within the existing nominal 900ms observation window; no additional game query, page navigation, state access or persistent cache. No name-based species matching. CSS atlas-only fallback and assets that paint after the deadline may remain unavailable. Existing item capture, filters, history, permissions and 60s cadence are unchanged. Synthetic Electron validation uses two distinct delayed painted canvases and a blank third canvas; verifies valid gold amounts and distinct PNGs, blank fallback, restored modal and no trade. Unit tests, lint, both typechecks, build, private guard and source Electron regression passed (603 tests). Real game validation remains required.
