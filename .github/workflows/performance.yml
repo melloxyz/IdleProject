@@ -4,9 +4,14 @@ on:
     paths:
       - '.github/workflows/performance.yml'
       - 'scripts/verify-performance.mjs'
-      - 'src/main/performanceVerify.ts'
-      - 'src/main/metrics.ts'
-      - 'src/shared/metricsAggregate.ts'
+      - 'scripts/performance-baseline-gate*.mjs'
+      - 'src/main/**'
+      - 'src/preload/**'
+      - 'src/renderer/**'
+      - 'src/shared/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'electron.vite.config.ts'
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,19 +42,18 @@ jobs:
           $os = Get-CimInstance Win32_OperatingSystem
           $cpu = Get-CimInstance Win32_Processor
           "Synthetic runner: $($cpu.Name); $($cpu.NumberOfLogicalProcessors) logical CPUs; $([math]::Round($os.TotalVisibleMemorySize/1024)) MiB total RAM; $([math]::Round($os.FreePhysicalMemory/1024)) MiB available before benchmark." | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+      - name: Test the benchmark regression gate
+        run: node --test scripts/performance-baseline-gate.test.mjs
       - name: Measure isolated 1, 2, 4 and 8 sessions
         run: pnpm verify:performance performance-baseline.json
+      - name: Enforce core regression budgets
+        run: node scripts/performance-baseline-gate.mjs performance-baseline.json
       - name: Verify and summarize benchmark
         shell: pwsh
         run: |
           $rows = Get-Content performance-baseline.json -Raw | ConvertFrom-Json
-          if ($rows.Count -ne 4 -or (($rows | ForEach-Object { $_.count }) -join ',') -ne '1,2,4,8') { throw 'Unexpected benchmark session counts' }
-          $summary = @('','### Synthetic loopback sessions','CPU reported by Electron; summed working set can count shared pages more than once. GPU process CPU/RAM are not hardware GPU utilization/VRAM. Hosted runner is not comparable to the owner PC.','', '| Sessions | CPU (%) | Working set (MiB) | GPU process CPU (%) | GPU process RAM (MiB) | Min timer ticks | Hidden ticks |','|---:|---:|---:|---:|---:|---:|---:|')
+          $summary = @('','### Synthetic loopback sessions','CPU reported by Electron; summed working set can count shared pages more than once. GPU process CPU/RAM are not hardware GPU utilization/VRAM. Hosted runner is not comparable to the owner PC.','', '| Sessions | CPU (%) | Working set (MiB) | GPU process CPU (%) | GPU process RAM (MiB) | Min timer ticks | Hidden ticks | Native calls (visible / bounds / attach / mute / zoom) |','|---:|---:|---:|---:|---:|---:|---:|---:|')
           foreach ($r in $rows) {
-            foreach ($field in @('cpu','workingSetMiB','minTicks','hiddenTicks')) {
-              if ($null -eq $r.$field -or $r.$field -lt 0 -or -not [double]::IsFinite([double]$r.$field)) { throw "Invalid measurement: $field" }
-            }
-            if ($r.minTicks -lt 20 -or $r.hiddenTicks -lt 5) { throw 'Fixture timer continuity failed' }
-            $summary += "| $($r.count) | $([math]::Round($r.cpu,3)) | $([math]::Round($r.workingSetMiB,1)) | $([math]::Round($r.gpuProcessCpu,3)) | $([math]::Round($r.gpuProcessWorkingSetMiB,1)) | $($r.minTicks) | $($r.hiddenTicks) |"
+            $summary += "| $($r.count) | $([math]::Round($r.cpu,3)) | $([math]::Round($r.workingSetMiB,1)) | $([math]::Round($r.gpuProcessCpu,3)) | $([math]::Round($r.gpuProcessWorkingSetMiB,1)) | $($r.minTicks) | $($r.hiddenTicks) | $($r.nativeCalls.visible) / $($r.nativeCalls.bounds) / $($r.nativeCalls.attach) / $($r.nativeCalls.mute) / $($r.nativeCalls.zoom) |"
           }
           $summary | Add-Content -Path $env:GITHUB_STEP_SUMMARY
