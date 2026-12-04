@@ -27,6 +27,7 @@ import { verifyIsolation } from './isolationVerify'
 import { verifyExtensionRegistry } from './extensions/registryVerify'
 import { verifyExtensionIsolation } from './extensions/isolationVerify'
 import { verifyCapabilityBroker } from './extensions/brokerVerify'
+import { verifyPokeIdleHud } from './extensions/pokeidle/hudVerify'
 import { ExtensionCenter } from './extensions/center'
 import { REGISTRY_FILE } from './extensions/registry'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
@@ -708,6 +709,7 @@ async function startPrimary(): Promise<void> {
         await verifyExtensionRegistry(app.getVersion())
         await verifyExtensionIsolation(mainWindow)
         await verifyCapabilityBroker(app.getVersion())
+        await verifyPokeIdleHud(app.getVersion())
       }
       const code = await verifyIsolation()
       if (code === 0) {

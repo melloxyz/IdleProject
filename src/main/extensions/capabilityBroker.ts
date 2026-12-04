@@ -34,9 +34,9 @@ function project(value: unknown): GameRead {
 
 // Main-only, ephemeral, object-identity leases. Never serialize a lease or expose
 // this class, its provider or resolver to a renderer. Registry consent is not a grant.
-export class CapabilityBroker {
+export class ProjectedCapabilityBroker<T> {
   private readonly grants = new Map<Lease, Grant>()
-  constructor(private readonly authority: ResolveAuthority, private readonly live: ResolveLive, private readonly provider: ReadProvider) {}
+  constructor(private readonly authority: ResolveAuthority, private readonly live: ResolveLive, private readonly provider: ReadProvider, private readonly projection: (value: unknown) => T) {}
 
   open(extension: string, accountId: string, digest: string): Lease {
     if (!exact(extensionId, extension) || !exact(uuid, accountId) || !exact(sha, digest)) return denied()
@@ -62,7 +62,7 @@ export class CapabilityBroker {
       a.revision === g.revision && a.origin === g.target.origin && l.origin === g.target.origin &&
       l.generation === g.target.generation && a.permissions.includes('game.state.read')
   }
-  async read(lease: Lease): Promise<GameRead> {
+  async read(lease: Lease): Promise<T> {
     const g = this.grants.get(lease)
     if (!g || g.pending) return denied()
     if (!this.valid(g)) { this.close(lease); return denied() }
@@ -78,7 +78,7 @@ export class CapabilityBroker {
       })
       const value = await Promise.race([this.provider(g.target, controller.signal), interrupted])
       if (controller.signal.aborted || !this.valid(g)) { this.close(lease); return denied() }
-      return project(value)
+      return this.projection(value)
     } catch {
       if (controller.signal.aborted) this.close(lease)
       // Do not propagate provider error text or payloads.
@@ -100,5 +100,12 @@ export class CapabilityBroker {
   }
   revokeAll(): void {
     for (const lease of this.grants.keys()) this.close(lease)
+  }
+}
+
+// Preserve the original synthetic proof without widening its result contract.
+export class CapabilityBroker extends ProjectedCapabilityBroker<GameRead> {
+  constructor(authority: ResolveAuthority, live: ResolveLive, provider: ReadProvider) {
+    super(authority, live, provider, project)
   }
 }

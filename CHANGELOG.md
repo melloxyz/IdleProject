@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-04
+
+### Added
+- Add a verification-only PokeIdle HUD read adapter with bounded numeric projection, account-scoped authorization and synthetic Electron tests.
+
 ## [0.4.7] - 2026-12-03
 
 ### Added
