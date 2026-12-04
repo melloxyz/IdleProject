@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-12-04
+
+### Added
+- Add the PokeIdle Hunt Analyzer preview with game-reported session totals and hourly rates, bounded read-only synthetic verification, stale sample handling and labeled example data.
+
 ## [0.4.10] - 2026-12-04
 
 ### Changed
