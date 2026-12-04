@@ -54,10 +54,14 @@ export function CompanionPanel({accountId,onClose}:{accountId:string;onClose:()=
   const auto=!!result?.live&&result.authorized&&!paused
   useEffect(()=>{
     if(!auto)return
-    const refresh=()=>{if(active.current&&document.visibilityState==='visible'&&performance.now()-lastAttempt.current>=4500)void run('read')}
+    // Main independently enforces window visibility. Resume on focus/visibility,
+    // and retain the schedule across temporary unavailable samples.
+    const refresh=()=>{if(active.current&&performance.now()-lastAttempt.current>=4500)void run('read')}
     const timer=setInterval(refresh,5000)
     const first=setTimeout(refresh,100)
-    return()=>{clearInterval(timer);clearTimeout(first)}
+    window.addEventListener('focus',refresh)
+    document.addEventListener('visibilitychange',refresh)
+    return()=>{clearInterval(timer);clearTimeout(first);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)}
   },[auto])
   const canDemo=!!result&&!result.authorized&&(result.status==='preview'||result.status==='locked'||result.status==='unavailable')
   const showingDemo=demo&&canDemo

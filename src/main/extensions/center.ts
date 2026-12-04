@@ -7,7 +7,8 @@ import { validateExtensionCommand, type CenterResult } from '../../shared/extens
 import { ExtensionRegistry } from './registry'
 import { AccountGenerations } from './accountGenerations'
 import { CompanionPreview } from './pokeidle/companionPreview'
-import { LiveCompanion } from './pokeidle/liveCompanion'
+import { LiveCompanion,DIGEST } from './pokeidle/liveCompanion'
+import { CompanionConsentStore } from './pokeidle/consentStore'
 import type { WebContents } from 'electron'
 
 function accountOrigin(snapshot:WorkspaceSnapshot,id:string):string|undefined {
@@ -48,10 +49,11 @@ export class ExtensionCenter {
   invalidateLivePanel():void{this.liveCompanion.invalidateAll()}
   cancelPending():void {this.epoch++;this.companion?.invalidateAll();this.liveCompanion.invalidateAll()}
   invalidateAll():void {this.cancelPending();this.generations.invalidateAll()}
-  private constructor(private registry:ExtensionRegistry|null,private readonly snapshot:()=>WorkspaceSnapshot) {this.liveCompanion=new LiveCompanion(snapshot)}
+  private constructor(private registry:ExtensionRegistry|null,private readonly snapshot:()=>WorkspaceSnapshot,saved:CompanionConsentStore|null) {this.liveCompanion=new LiveCompanion(snapshot,saved)}
   static async open(root:string,version:string,snapshot:()=>WorkspaceSnapshot) {
-    try { return new ExtensionCenter(await ExtensionRegistry.open(root,version,id=>accountOrigin(snapshot(),id)),snapshot) }
-    catch { return new ExtensionCenter(null,snapshot) }
+    const saved=await CompanionConsentStore.open(root,DIGEST).catch(()=>null)
+    try { return new ExtensionCenter(await ExtensionRegistry.open(root,version,id=>accountOrigin(snapshot(),id)),snapshot,saved) }
+    catch { return new ExtensionCenter(null,snapshot,saved) }
   }
   result(status:CenterResult['status']='ok'):CenterResult {
     const registry=this.registry
@@ -121,7 +123,7 @@ export class ExtensionCenter {
   async revokeAccount(id:string):Promise<void>{
     this.epoch++
     this.companion?.invalidateAccount(id)
-    this.liveCompanion.invalidateAccount(id)
+    await this.liveCompanion.revokeSaved(id)
     this.generations.invalidate(id)
     const registry=this.registry
     if(!registry) throw new Error('Extension registry unavailable')
@@ -130,6 +132,7 @@ export class ExtensionCenter {
   }
   async revokeAll():Promise<void>{
     this.invalidateAll()
+    await this.liveCompanion.revokeAllSaved()
     const registry=this.registry
     if(!registry) throw new Error('Extension registry unavailable')
     if(!this.busy&&!registry.list().some(e=>e.consents.length)) return

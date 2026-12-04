@@ -33,6 +33,7 @@ import { EconomyDefaults } from './extensions/pokeidle/economyDefaults'
 import type { WebContents } from 'electron'
 import { ExtensionCenter } from './extensions/center'
 import { REGISTRY_FILE } from './extensions/registry'
+import { CONSENT_FILE } from './extensions/pokeidle/consentStore'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
 import { guardCatalogRestart, verifyCatalogRestart, type CatalogRestartPhase } from './catalogRestartVerify'
 import { verifyCoreSecurity } from './securityVerify'
@@ -450,7 +451,7 @@ async function protectWorkspaceFiles(file: string): Promise<void> {
   const compare = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value
   if (compare(profile) !== compare(parent)) return
   const name = basename(file).toLowerCase()
-  if ([STORE_FILE, BACKUP_FILE, REGISTRY_FILE, 'workspace.enc', 'workspace.json'].includes(name) ||
+  if ([STORE_FILE, BACKUP_FILE, REGISTRY_FILE, CONSENT_FILE, 'workspace.enc', 'workspace.json'].includes(name) ||
       name.startsWith('workspace.pre-import-') || name.startsWith('workspace.corrupt-')) {
     throw new Error('Reserved internal workspace path')
   }
