@@ -8,7 +8,7 @@ export function nativeCompanionPanels(panels:PanelGeometry[],fullIds:readonly st
 }
 export const COMPANION_ORIGIN='https://pokeidle.io'
 export type CompanionCommand={kind:'open'|'close'|'status'|'read'|'enable'|'disable'|'capture';accountId:string}|{kind:'interval';accountId:string;interval:RefreshMs}
-export type CompanionHud=Readonly<{status:'ready'|'partial'|'unavailable';level:number|null;gold:number|null;xp:Readonly<{current:number;required:number}>|null;hunt:HuntSnapshot;inventory?:InventorySnapshot;market?:MarketSnapshot}>
+export type CompanionHud=Readonly<{status:'ready'|'partial'|'unavailable';level:number|null;gold:number|null;xp:Readonly<{current:number;required:number}>|null;hunt:HuntSnapshot;inventory?:InventorySnapshot;inventoryAgeSeconds?:number;market?:MarketSnapshot}>
 export type CompanionResult=Readonly<{status:'preview'|'locked'|'ready'|'partial'|'unavailable';authorized:boolean;hud:CompanionHud|null;live?:true;interval?:RefreshMs}>
 export function validateCompanionCommand(value:unknown):value is CompanionCommand{
   if(!value||typeof value!=='object'||Array.isArray(value)||!Object.hasOwn(value,'kind')||!Object.hasOwn(value,'accountId'))return false

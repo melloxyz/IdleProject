@@ -7,7 +7,7 @@ All notable project changes are recorded here. Versioning follows semantic versi
 ## [0.4.14] - 2026-12-04
 
 ### Added
-- Add Companion overview v3 with bounded read-only visible inventory quantities, loaded item sprites, gold offers and community history, and explicit pre-panel capture.
+- Add Companion dashboard v4 automatic ordinary backpack category collection with bounded read-only quantities and loaded sprites, independent inventory cadence and consent. Legacy v2/v3 visible market scopes remain available; automatic market integration is pending.
 
 ## [0.4.13] - 2026-12-04
 

@@ -2,6 +2,7 @@ import type { WebContents } from 'electron'
 import { ProjectedCapabilityBroker, type Authority, type LiveAccount } from '../capabilityBroker'
 import { POKEIDLE_ORIGIN, POKEIDLE_EXTENSION, HudReadGate, projectHud } from './hud'
 import { projectCompanionSnapshot } from './hunt'
+import { AUTOMATIC_INVENTORY_SOURCE } from './automaticInventory'
 import { projectInventory,projectMarket } from './inventoryMarket'
 import type { CompanionHud } from '../../../shared/extensions/companion'
 
@@ -178,6 +179,13 @@ const READ_CAPTURE=String.raw`(() => {
   return {...base,inventory,market};
 })()`
 
+const READ_AUTOMATIC=String.raw`(() => {
+ const base=${READ_COMPANION};
+ if(!base||base.hunt?.state!=='cacando'&&base.hunt?.state!=='parado'&&base.hunt?.state!=='fora')return base;
+ const inventory=(${AUTOMATIC_INVENTORY_SOURCE})(()=>(${READ_CAPTURE}));
+ return {...base,inventory,market:null};
+})()`
+
 function projectDashboard(raw:unknown):CompanionHud{
   if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&Object.keys(raw).length===4&&['hud','hunt','inventory','market'].every(k=>Object.hasOwn(raw,k))){
     const field=(key:string)=>Object.getOwnPropertyDescriptor(raw,key)?.value
@@ -217,6 +225,6 @@ function createBroker<T>(authority:AuthorityResolver,live:LiveResolver,resolve:V
 export function createPokeIdleHudBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver){
   return createBroker(authority,live,resolve,READ_HUD,projectHud)
 }
-export function createPokeIdleCompanionBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver,overview:()=>1|2|3=()=>1){
-  return createBroker(authority,live,resolve,()=>{const version=overview();return version===3?READ_CAPTURE:version===2?READ_OVERVIEW:READ_COMPANION},projectDashboard)
+export function createPokeIdleCompanionBroker(authority:AuthorityResolver,live:LiveResolver,resolve:ViewResolver,overview:()=>1|2|3|4=()=>1){
+  return createBroker(authority,live,resolve,()=>{const version=overview();return version===4?READ_AUTOMATIC:version===3?READ_CAPTURE:version===2?READ_OVERVIEW:READ_COMPANION},projectDashboard)
 }
