@@ -621,6 +621,86 @@
         ]
       },
       "scenario": "Four isolated loopback sessions, same runner, two disposable builds differing only in baseline/current Sidebar and StatusBar, two 40-sample accelerated phases per variant. Component function invocations, not React commits or CPU/RAM savings."
+    },
+    {
+      "id": "pc7-companion-sustained",
+      "date": "2026-12-04",
+      "source": "https://github.com/melloxyz/IdleProject/actions/runs/47445273986",
+      "prHead": "ba3e38491deee11a57921f7b6288acb0e92f2a03",
+      "environment": {
+        "schemaVersion": 1,
+        "capturedUtc": "2026-12-04T23:16:27.8864901Z",
+        "scenario": "companion-sustained",
+        "commit": "db33989e55461134f64543095cc4cf39e26eed69",
+        "dirty": false,
+        "appVersion": "0.4.18",
+        "electronVersion": "45.6.0",
+        "nodeVersion": "v24.22.3",
+        "os": "Microsoft Windows Server 2025 Datacenter",
+        "osVersion": "10.0.26100",
+        "osBuild": "26100",
+        "cpus": [
+          {
+            "model": "INTEL(R) XEON(R) PLATINUM 8573C",
+            "cores": 2,
+            "logicalProcessors": 4
+          }
+        ],
+        "totalRamMiB": 16378.75,
+        "availableRamMiB": 13394.34,
+        "gpus": [
+          {
+            "model": "Microsoft Hyper-V Video",
+            "driverVersion": "10.0.26100.1150"
+          }
+        ],
+        "runnerOs": "Windows",
+        "runnerArchitecture": "X64",
+        "runnerImage": "win25-vs2026",
+        "runnerImageVersion": "20261129.326.1",
+        "runId": "47445273986",
+        "runAttempt": "1",
+        "workload": "Four intercepted game-like sessions; 125 one-second samples each with panel closed, 5s polling and 1s polling"
+      },
+      "phases": [
+        {
+          "name": "closed",
+          "elapsedMs": 125794.8283,
+          "minTicks": 1257,
+          "readCount": 0,
+          "inventoryOpens": 0,
+          "marketOpens": 0,
+          "readP95Ms": null,
+          "cpuMedian": 0.25295040335599683,
+          "workingSetPeakMiB": 771.44140625,
+          "ipcP95Ms": 2.5561000000161584
+        },
+        {
+          "name": "default-5000",
+          "elapsedMs": 125673.53640000001,
+          "minTicks": 1257,
+          "readCount": 25,
+          "inventoryOpens": 8,
+          "marketOpens": 3,
+          "readP95Ms": 253.5451999999932,
+          "cpuMedian": 0.26980025285353676,
+          "workingSetPeakMiB": 466.19140625,
+          "ipcP95Ms": 2.5816000000049826
+        },
+        {
+          "name": "fast-1000",
+          "elapsedMs": 125725.805,
+          "minTicks": 1257,
+          "readCount": 122,
+          "inventoryOpens": 8,
+          "marketOpens": 2,
+          "readP95Ms": 3.0803999999770895,
+          "cpuMedian": 0.6566076436985463,
+          "workingSetPeakMiB": 250.38671875,
+          "ipcP95Ms": 2.769800000009127
+        }
+      ],
+      "scenario": "Four intercepted synthetic game sessions, one selected Companion, 125 one-second samples per sequential phase: closed, 5s polling, 1s polling. Actual broker reads and modal opens, global CPU/summed working set, IPC latency, session isolation and timers. Fixed phase order and test instrumentation; not causal resource savings, real-game load or a long-term memory leak test."
     }
   ]
 }

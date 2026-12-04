@@ -37,13 +37,12 @@ function fixture() {
   const panel = new PanelConsent()
   const views = new Map([[a, view('42')], [b, view('84')]])
   const authorities = new Map<string, Authority>()
-  let broker: ProjectedCapabilityBroker<CompanionHud>
   const generations = new AccountGenerations(id => broker.revokeAccount(id))
   const binding = (id: string) => {
     const v = views.get(id), generation = generations.resolve(id)
     return v && generation ? { contents: v.contents, generation: generation.generation } : null
   }
-  broker = createPokeIdleCompanionBroker((extension, id) => {
+  const broker: ProjectedCapabilityBroker<CompanionHud> = createPokeIdleCompanionBroker((extension, id) => {
     const source = binding(id)
     return extension === POKEIDLE_EXTENSION && source && panel.authority(id, source.contents, source.generation) !== null
       ? authorities.get(id) ?? null : null

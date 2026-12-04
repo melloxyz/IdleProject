@@ -83,3 +83,16 @@ Os dois benchmarks passaram, registraram o ambiente exato e publicaram seus arte
 ### Profiling pareado do renderer (PR #57, 04/12/2026)
 
 [Execução aprovada 47444126561](https://github.com/melloxyz/IdleProject/actions/runs/47444126561), checkout de merge exato `6f0c28a8d04aba2de364c7d608d30def41e91a6c`. Intel Xeon Platinum 8573C, 2 núcleos virtuais / 4 processadores lógicos, RAM 16378,75 MiB (13430,84 MiB disponível), Windows Server 2025 build 26100, Hyper-V Video, Electron 45.6.0, Node 24.22.3. Duas compilações descartáveis no mesmo runner: Sidebar/StatusBar anteriores à otimização do commit `67e7b7e` e componentes atuais; demais fontes e dependências idênticas. Quatro contas loopback isoladas; 40 amostras IPC com valores exibidos iguais e 40 alternados por variante. Em cada fase, o baseline executou 160 invocações das linhas de conta e 40 da barra de status; após a otimização, zero invocações dos componentes pais. Com valores iguais, também houve zero invocações dos indicadores otimizados; com valores alternados, 160 invocações dos indicadores individuais e 40 dos agregados. Todas as amostras recebidas e timers ativos. São invocações reais das funções dos componentes em cenário sintético acelerado, não contagem de commits React, economia de CPU/RAM ou medições de jogos reais. Dados brutos e metadados no artefato da execução; resumo estruturado no histórico JSON.
+
+
+### Carga prolongada do Companion (PR #58, 04/12/2026)
+
+[Execução aprovada 47445273986](https://github.com/melloxyz/IdleProject/actions/runs/47445273986), checkout de merge `db33989e55461134f64543095cc4cf39e26eed69`. Intel Xeon Platinum 8573C, 2 núcleos virtuais / 4 processadores lógicos, RAM 16378,75 MiB (13394,34 MiB disponível), Windows Server 2025 build 26100, Hyper-V Video, Electron 45.6.0, Node 24.22.3. Quatro sessões sintéticas interceptadas, um Companion selecionado com os caminhos reais de consentimento, leitura e cache; 125 amostras de um segundo por fase sequencial.
+
+| Fase | CPU mediana | Pico working set (MiB) | Leituras | Inventário | RMT | Leitura p95 (ms) | IPC p95 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Fechado | 0,253% | 771,44 | 0 | 0 | 0 | N/A | 2,556 |
+| 5s | 0,270% | 466,19 | 25 | 8 | 3 | 253,545 | 2,582 |
+| 1s | 0,657% | 250,39 | 122 | 8 | 2 | 3,080 | 2,770 |
+
+Todas as fases registraram no mínimo 1257 ticks por conta; identidade das sessões, cadência independente das consultas, restauração do modal e revogação após fechar o painel foram aprovadas. A latência de leitura inclui proporções diferentes de consultas de inventário/RMT, portanto os valores p95 não são diretamente comparáveis. A ordem fixa e o aquecimento dos processos interferem na memória; a queda do working set não demonstra economia causada pelo Companion nem ausência de vazamentos. A métrica soma os working sets dos processos, não memória privada exclusiva; a instrumentação acrescenta sobrecarga. Sem tráfego real do jogo ou ações econômicas. Dados brutos e metadados no artefato da execução, resumos medidos no histórico JSON.
