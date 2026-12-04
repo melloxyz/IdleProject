@@ -58,6 +58,7 @@ import { getUpdateStatus, handleUpdateCommand, startUpdater } from './updater'
 import {
   applyStage,
   clearAccountSession,
+  wipeRemovedAccountSession,
   destroyAllViews,
   flushAll,
   hideEmbeddedViews,
@@ -146,6 +147,7 @@ let extensionCenter: ExtensionCenter | undefined
 let saveTimer: NodeJS.Timeout | null = null
 let workspaceReady = false
 let importing = false
+const pendingRemovals=new Set<Promise<void>>()
 let quitAfterImport = false
 let quitPending = false
 let quitFlushed = false
@@ -287,11 +289,9 @@ function applyDispatchEffects(action: WorkspaceAction, before: WorkspaceSnapshot
     app.setLoginItemSettings({ openAtLogin: action.value })
   }
   if (before.accounts !== snapshot.accounts && action.type !== 'account/touch') for (const id of Object.keys(before.accounts)) {
-    if (!Object.hasOwn(snapshot.accounts,id) || before.accounts[id].homeUrl !== snapshot.accounts[id].homeUrl) void extensionCenter?.revokeAccount(id).catch(()=>{recordDiagnostic('session-clear-failed');sendIssue('session-clear-failed')})
+    if (Object.hasOwn(snapshot.accounts,id) && before.accounts[id].homeUrl !== snapshot.accounts[id].homeUrl) void extensionCenter?.revokeAccount(id).catch(()=>{recordDiagnostic('session-clear-failed');sendIssue('session-clear-failed')})
   }
-  for (const id of accountIdsToWipe(before, action)) {
-    void clearAccountSession(id).catch(() => { recordDiagnostic('session-clear-failed'); sendIssue('session-clear-failed') })
-  }
+  // Destructive renderer actions await cleanup after native view disposal in dispatch.
 }
 
 function afterSnapshotWrite(initialUrls?: ReadonlyMap<string,string>, launchTarget?: string): void {
@@ -532,9 +532,27 @@ function registerIpc(): void {
     if (issue === 'renderer-boundary') hideEmbeddedViews()
     else sendIssue('renderer-operation')
   }, 1)
-  trustedHandle('idleproject:dispatch', (action) => {
+  trustedHandle('idleproject:dispatch', async (action) => {
     if (!validateAction(action, snapshot)) rejectPayload()
-    return commit(action)
+    if(action.type!=='tab/delete'&&action.type!=='account/delete')return commit(action)
+    if(importing||quitPending||updatePreparing)throw new Error('Workspace is busy')
+    const ids=accountIdsToWipe(snapshot,action)
+    commit(action)
+    // Commit destroys the removed views before clearing their isolated partitions.
+    // Await both storage and consent cleanup rather than acknowledge prematurely.
+    const saved=persistCurrent().catch(error=>{reportSaveFailure();throw error})
+    const cleared=Promise.allSettled(ids.map(async id=>{
+      const results=await Promise.allSettled([extensionCenter?.revokeAccount(id),wipeRemovedAccountSession(id)])
+      if(results.some(r=>r.status==='rejected'))throw new Error('Session cleanup failed')
+    })).then(results=>{
+      if(results.some(r=>r.status==='rejected')){recordDiagnostic('session-clear-failed');sendIssue('session-clear-failed');throw new Error('Session cleanup failed')}
+    })
+    const removal=Promise.allSettled([saved,cleared]).then(results=>{
+      if(results.some(r=>r.status==='rejected'))throw new Error('Removal cleanup incomplete')
+    })
+    pendingRemovals.add(removal)
+    try{await removal;return snapshot}
+    finally{pendingRemovals.delete(removal)}
   }, 1)
   trustedHandle('idleproject:navigate', (command) => {
     if (!validateNavigation(command, snapshot)) rejectPayload()
@@ -621,7 +639,7 @@ function registerIpc(): void {
         detail: 'A backup of the current workspace will be saved. Imported accounts start closed. Existing browser session data is not deleted.',
         buttons: ['Cancel', 'Import'], defaultId: 0, cancelId: 0
       })
-      if (response.response !== 1 || importing || quitPending) return false
+      if (response.response !== 1 || importing || quitPending || pendingRemovals.size) return false
       importing = true
       try {
         await extensionCenter?.revokeAll()
@@ -786,7 +804,7 @@ async function startPrimary(): Promise<void> {
         }
       },
       persist: async () => {
-        if (quitPending || importing || !workspaceReady) throw new Error('Workspace busy')
+        if (quitPending || importing || !workspaceReady || pendingRemovals.size) throw new Error('Workspace busy')
         updatePreparing = true
         quitPending = true
         extensionCenter?.invalidateAll()
@@ -860,6 +878,7 @@ if (!gotTheLock) {
     void (async () => {
       for (;;) {
         try {
+          await Promise.allSettled([...pendingRemovals])
           await persistCurrent()
           await flushAll()
           if (verifying) {

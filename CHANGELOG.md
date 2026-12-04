@@ -4,6 +4,12 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.10] - 2026-12-04
+
+### Changed
+- Start new accounts with audio muted; show red muted and green enabled audio controls.
+- Confirm permanent game tab removal, stop its accounts and clear their isolated sessions rather than archive the tab.
+
 ## [0.4.9] - 2026-12-04
 
 ### Added

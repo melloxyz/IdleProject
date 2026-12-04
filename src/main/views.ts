@@ -417,6 +417,20 @@ export async function clearAccountSession(accountId: string): Promise<void> {
   }
 }
 
+export async function wipeRemovedAccountSession(accountId:string):Promise<void>{
+  if(live.has(accountId))throw new Error('Removed account still running')
+  const ses=session.fromPartition(partitionForAccount(accountId))
+  // Close OAuth/game popups sharing only this account's partition before wiping.
+  for(const win of BrowserWindow.getAllWindows()){
+    if(!win.isDestroyed()&&win.webContents.session===ses)win.destroy()
+  }
+  await ses.closeAllConnections()
+  const results=await Promise.allSettled([ses.clearStorageData(),ses.clearCache(),ses.clearAuthCache()])
+  ses.flushStorageData()
+  await ses.cookies.flushStore()
+  if(results.some(r=>r.status==='rejected'))throw new Error('Session cleanup failed')
+}
+
 export async function flushAll(): Promise<void> {
   const sessions = new Set(
     [...live.values()]

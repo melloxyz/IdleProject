@@ -134,7 +134,7 @@ export function Chrome() {
                 aria-label={t(locale, 'closeTab')}
                 onClick={(event) => {
                   event.stopPropagation()
-                  void dispatch({ type: 'tab/close', id: item.id })
+                  useAppStore.getState().setDialog({id:'tab-remove',tabId:item.id})
                 }}
               >
                 <X className="size-3" />
@@ -206,7 +206,7 @@ export function Chrome() {
           disabled={!account}
           onPress={() => account && void dispatch({ type: 'account/setMuted', id: account.id, muted: !account.muted })}
         >
-          {account?.muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+          {account?.muted ? <VolumeX className="size-4 text-red-500" data-audio-state="muted" /> : <Volume2 className={account?'size-4 text-emerald-500':'size-4'} data-audio-state={account?'enabled':undefined} />}
         </IconButton>
         <IconButton
           label={t(locale, 'reloadAll')}

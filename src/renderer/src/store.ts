@@ -15,6 +15,7 @@ export type DialogKind =
   | { id: 'none' }
   | { id: 'tab-create' }
   | { id: 'tab-rename'; tabId: string }
+  | { id: 'tab-remove'; tabId: string }
   | { id: 'account-create' }
   | { id: 'catalog-launch'; entry: CatalogEntry; revision: number; referral: boolean }
   | { id: 'catalog-open'; entry: CatalogEntry; revision: number }
