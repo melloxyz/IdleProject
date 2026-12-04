@@ -611,6 +611,22 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'v8 closed lease')
       console.log('Verified native controls v8: renewed consent, per-change confirmation/cancel, one native click, capture exclusivity, disable and missing VIP guard; server acknowledgement not claimed')
 
+      const simulatorDashboard=Buffer.from(JSON.stringify({version:9,provider:'pokeidle.simulator.v9',sections:['inventory','market','automation','simulator'],metrics:['trainer','pokemon','profit','kills','captures'],intervals:[1000,5000],defaultInterval:5000}))
+      const simulatorManifest={...controlManifest,version:'0.3.0',engine:'>=0.4.15 <1.0.0',files:[{path:'dashboard.json',size:simulatorDashboard.length,sha256:createHash('sha256').update(simulatorDashboard).digest('hex')}]}
+      await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(simulatorManifest)).toString('base64')},{path:'dashboard.json',base64:simulatorDashboard.toString('base64')}]}))
+      assert(await run('window.idleproject.extensionCommand({kind:"pick"}).then(s=>s.status==="ok")'),'offline simulator package update')
+      await openCompanion('Companion B')
+      await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'v9 updated package requires renewed live read consent')
+      const clicksBefore=await secondContents.executeJavaScript('document.body.dataset.captureClicks')
+      await run('document.querySelector("[data-companion-section=simulator]").click()')
+      await until(()=>run('!!document.querySelector("[data-sim-run]")'),'offline simulator visible')
+      assert(!(await liveCommand('status') as {authorized:boolean}).authorized,'simulator does not grant live access')
+      await run('document.querySelector("[data-sim-run]").click()')
+      await until(()=>run('document.querySelectorAll("[data-sim-reason=simulated]").length===2&&!!document.querySelector("[data-sim-reason=duplicate]")&&!!document.querySelector("[data-sim-reason=stale]")&&!!document.querySelector("[data-sim-reason=stopped]")'),'synthetic ledger and blocked decisions')
+      assert(await secondContents.executeJavaScript('document.body.dataset.captureClicks')===clicksBefore,'simulator never activates game controls')
+      await pcClick('return')
+      console.log('Verified PC5 v9 offline simulator: SDK install, runs before live grant, fictional audit, duplicate/stale/stop, no native clicks')
+
       const installed=await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries.find(e=>e.manifest.id==="idleproject.pokeidle"))') as {digest:string}
       assert(await run('window.idleproject.extensionCommand('+JSON.stringify({kind:'remove',id:'idleproject.pokeidle',digest:installed.digest})+').then(s=>s.entries.length===0)'),'dynamic package uninstall')
       await until(()=>run('!document.querySelector("button[aria-label=\\"PokeIdle Companion\\"]")'),'uninstall hides Companion')

@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.15] - 2026-12-04
+
+### Added
+- Add a synthetic offline rule simulator with integer gold accounting, bounded rule evaluation, cooldown and audit results; no live market data or transaction execution.
+
 ## [0.4.14] - 2026-12-04
 
 ### Added
