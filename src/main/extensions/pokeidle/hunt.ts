@@ -49,5 +49,6 @@ export function projectHunt(raw:unknown):HuntSnapshot{
 }
 export function projectCompanionSnapshot(raw:unknown):Readonly<HudSnapshot&{hunt:HuntSnapshot}>{
   if(!exact(raw,['hud','hunt']))throw new Error('invalid-companion-projection')
-  return Object.freeze({...projectHud(field(raw,'hud')),hunt:projectHunt(field(raw,'hunt'))})
+  const hud=projectHud(field(raw,'hud')),hunt=projectHunt(field(raw,'hunt'))
+  return Object.freeze(hunt.status==='stale'?{status:'unavailable',level:null,gold:null,xp:null,hunt}:{...hud,hunt})
 }

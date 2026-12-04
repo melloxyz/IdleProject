@@ -8,6 +8,7 @@ import { HuntDashboard } from './HuntDashboard'
 import { demoHud } from './companionDemo'
 import { HUNT_SAMPLE_TTL_MS,huntSampleFresh } from '@shared/extensions/hunt'
 import { huntText } from '@shared/extensions/huntText'
+import { liveText } from '@shared/extensions/liveText'
 
 export function CompanionPanel({accountId,onClose}:{accountId:string;onClose:()=>void}){
   const snapshot=useAppStore(s=>s.snapshot),locale=snapshot.locale
@@ -16,27 +17,30 @@ export function CompanionPanel({accountId,onClose}:{accountId:string;onClose:()=
   const [busy,setBusy]=useState(false)
   const [demo,setDemo]=useState(false)
   const [expired,setExpired]=useState(false)
+  const [paused,setPaused]=useState(false)
+  const lastAttempt=useRef(-Infinity)
   const sampleAt=useRef<number|null>(null)
-  const active=useRef(false),pending=useRef(false),revision=useRef(0),dirty=useRef(false)
+  const active=useRef(false),pending=useRef(false),revision=useRef(0),dirty=useRef<'open'|'status'|null>(null)
   const closeRef=useRef<HTMLButtonElement>(null)
   async function run(kind:CompanionCommand['kind']){
-    if(pending.current)return
+    if(pending.current){if(kind==='open')dirty.current='open';return}
     pending.current=true;setBusy(true)
     const ticket=revision.current
-    if(kind!=='status'){setResult(null);sampleAt.current=null;setExpired(false)}
+    if(kind==='read')lastAttempt.current=performance.now()
+    else if(kind==='enable'||kind==='disable'||kind==='open'){setDemo(false);setResult(null);sampleAt.current=null;setExpired(false)}
     try{const next=await window.idleproject.companionCommand({kind,accountId});if(active.current&&revision.current===ticket){sampleAt.current=next.hud?performance.now():null;setExpired(false);setResult(next)}}
     catch{if(active.current&&revision.current===ticket)setResult({status:'unavailable',authorized:false,hud:null})}
-    finally{pending.current=false;if(active.current){setBusy(false);if(dirty.current){dirty.current=false;void run('status')}}}
+    finally{pending.current=false;if(active.current){setBusy(false);if(dirty.current){const next=dirty.current;dirty.current=null;void run(next)}}}
   }
   useEffect(()=>{
     active.current=true
-    void run('status')
+    void run('open')
     closeRef.current?.focus()
     const off=window.idleproject.onExtensionChanged(()=>{
       revision.current++;setResult(null);sampleAt.current=null;setExpired(false);setDemo(false)
-      if(pending.current)dirty.current=true;else void run('status')
+      if(pending.current){dirty.current??='status'}else void run('status')
     })
-    return()=>{active.current=false;revision.current++;off()}
+    return()=>{active.current=false;revision.current++;off();void window.idleproject.companionCommand({kind:'close',accountId}).catch(()=>undefined)}
   },[])
   useEffect(()=>{
     if(!result?.hud||sampleAt.current===null)return
@@ -47,7 +51,16 @@ export function CompanionPanel({accountId,onClose}:{accountId:string;onClose:()=
     window.addEventListener('focus',expire)
     return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',expire);window.removeEventListener('focus',expire)}
   },[result])
-  const showingDemo=demo&&result?.status==='preview'
+  const auto=!!result?.live&&result.authorized&&!paused
+  useEffect(()=>{
+    if(!auto)return
+    const refresh=()=>{if(active.current&&document.visibilityState==='visible'&&performance.now()-lastAttempt.current>=4500)void run('read')}
+    const timer=setInterval(refresh,5000)
+    const first=setTimeout(refresh,100)
+    return()=>{clearInterval(timer);clearTimeout(first)}
+  },[auto])
+  const canDemo=!!result&&!result.authorized&&(result.status==='preview'||result.status==='locked'||result.status==='unavailable')
+  const showingDemo=demo&&canDemo
   const hud=showingDemo?demoHud:expired?null:result?.hud
   const fmt=(value:number|null|undefined)=>value==null?'—':new Intl.NumberFormat(chromeAriaLocale(locale)).format(value)
   const pct=hud?.xp?Math.min(100,hud.xp.current/hud.xp.required*100):0
@@ -71,8 +84,10 @@ export function CompanionPanel({accountId,onClose}:{accountId:string;onClose:()=
       <p className="mt-1 text-sm font-semibold tabular-nums" data-companion-value="xp">{hud?.xp?fmt(hud.xp.current)+' / '+fmt(hud.xp.required):'—'}</p>
       <div className="mt-2 h-2 overflow-hidden rounded-full bg-default-200" role={hud?.xp?'progressbar':undefined} aria-label={hud?.xp?t('xp'):undefined} aria-valuenow={hud?.xp?Math.round(pct):undefined}><div className="h-full bg-blue-500" style={{width:pct+'%'}}/></div>
     </div>
-    {result?.status==='preview'?<Button data-companion-action="demo" variant="secondary" onPress={()=>setDemo(value=>!value)}>{huntText(locale,showingDemo?'hideDemo':'demo')}</Button>:null}
+    {canDemo?<Button data-companion-action="demo" variant="secondary" onPress={()=>setDemo(value=>!value)}>{huntText(locale,showingDemo?'hideDemo':'demo')}</Button>:null}
     <HuntDashboard hunt={hud?.hunt??null} locale={locale} demo={showingDemo} expired={expired}/>
+    {result?.live&&result.authorized?<div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted">{!paused?liveText(locale,'auto'):liveText(locale,'resume')}</span><Button size="sm" variant="secondary" data-companion-action="pause" onPress={()=>setPaused(value=>!value)}>{liveText(locale,paused?'resume':'pause')}</Button></div>:null}
+    {result?.live&&!result.authorized&&result.status==='unavailable'?<Button variant="secondary" data-companion-action="retry" isDisabled={busy} onPress={()=>void run('open')}>{liveText(locale,'retry')}</Button>:null}
     {result?.status!=='preview'&&result?.authorized?<><Button data-companion-action="read" isDisabled={busy} onPress={()=>void run('read')}><RefreshCw className="size-4"/>{t('refresh')}</Button><Button variant="secondary" data-companion-action="disable" isDisabled={busy} onPress={()=>void run('disable')}>{t('disable')}</Button></>:result?.status==='locked'?<Button data-companion-action="enable" isDisabled={busy} onPress={()=>void run('enable')}>{t('enable')}</Button>:null}
   </aside>
 }

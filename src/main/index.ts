@@ -285,6 +285,7 @@ function broadcast(): void {
 }
 
 function applyDispatchEffects(action: WorkspaceAction, before: WorkspaceSnapshot): void {
+  if(before.activeTabId!==snapshot.activeTabId)extensionCenter?.invalidateLivePanel()
   if (action.type === 'prefs/launchAtStartup') {
     app.setLoginItemSettings({ openAtLogin: action.value })
   }
@@ -516,8 +517,9 @@ function registerIpc(): void {
   trustedHandle('idleproject:companionCommand', command => {
     if(!validateCompanionCommand(command))return rejectPayload()
     const window=mainWindow
-    if(!verifying||!window||window.isDestroyed()||!extensionCenter?.verificationCompanionController)return {status:'preview',authorized:false,hud:null}
-    return extensionCenter.verificationCompanionController.command(command,window,()=>mainWindow===window&&!importing&&!quitPending&&!updatePreparing)
+    const controller=extensionCenter?.companionController(verifying)
+    if(!window||window.isDestroyed()||!controller)return {status:'preview',authorized:false,hud:null}
+    return controller.command(command,window,()=>mainWindow===window&&extensionCenter?.companionController(verifying)===controller&&!importing&&!quitPending&&!updatePreparing)
   },1)
   trustedHandle('idleproject:extensionCommand', command => {
     const window = mainWindow
@@ -738,7 +740,7 @@ async function startPrimary(): Promise<void> {
           beginQuit()
           return
         }
-        await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents))
+        await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents),()=>extensionCenter?.verificationEnableLive())
         await verifyCoreSecurity(mainWindow, preloadPath)
         await verifyExtensionRegistry(app.getVersion())
         await verifyExtensionIsolation(mainWindow)

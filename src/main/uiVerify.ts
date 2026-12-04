@@ -16,7 +16,7 @@ const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms
 function assert(value: unknown, label: string): asserts value {
   if (!value) throw new Error('E2E: ' + label)
 }
-export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string,contents:WebContents)=>void): Promise<void> {
+export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string,contents:WebContents)=>void, enableLiveCompanion:()=>void): Promise<void> {
   const wc = win.webContents
   const run = (js: string) => wc.executeJavaScript(js, true)
   const state = () => run('window.idleproject.getState()') as Promise<WorkspaceSnapshot>
@@ -354,6 +354,44 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await until(()=>panelAccount(pcA.id),'Companion reopened')
       await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:pcA.id,status:'closed'})+')')
       await until(()=>run('!document.querySelector("[data-testid=companion-panel]")'),'Companion close on stop')
+      // Switch the guarded verification router to the production built-in controller.
+      // Both views remain intercepted synthetic sessions, no real game traffic.
+      enableLiveCompanion()
+      if(!win.isVisible())win.showInactive()
+      const liveCommand=(kind:string,id=pcB.id)=>run('window.idleproject.companionCommand('+JSON.stringify({kind,accountId:id})+')')
+      assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'live read without open panel')
+      await openCompanion('Companion B')
+      await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'live consent required')
+      await pcClick('demo')
+      await until(()=>run('document.querySelector("[data-testid=hunt-analyzer]")?.dataset.demo==="true"'),'live sample explicitly labeled')
+      dialog.showMessageBox=async()=>({response:0,checkboxChecked:false})
+      await pcClick('enable')
+      await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'live cancellation')
+      assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'cancelled live consent allowed read')
+      dialog.showMessageBox=async()=>({response:1,checkboxChecked:false})
+      await pcClick('enable')
+      await until(async()=>await huntValue('profit')==='-123'&&await run('!!document.querySelector("[data-companion-action=pause]")'),'first automatic live sample')
+      assert(!(await liveCommand('read',pcA.id) as {authorized:boolean}).authorized,'live read other account')
+      await secondContents.executeJavaScript('document.querySelector(\'[data-kpi="lucro"] .eco-kpi-v\').textContent="987"')
+      await until(async()=>await huntValue('profit')==='987','automatic refresh observes fixture change')
+      await pcClick('pause')
+      await secondContents.executeJavaScript('document.querySelector(\'[data-kpi="lucro"] .eco-kpi-v\').textContent="654"')
+      await wait(5400)
+      assert(await huntValue('profit')==='987','paused automatic refresh still reading')
+      await pcClick('read')
+      await until(async()=>await huntValue('profit')==='654','manual refresh while paused')
+      await pcClick('return')
+      await until(()=>run('!document.querySelector("[data-testid=companion-panel]")'),'live panel closed')
+      assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'live grant survived panel close')
+      await openCompanion('Companion B')
+      await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'live reopening requires new consent')
+      await pcClick('enable')
+      await until(async()=>await huntValue('profit')==='654','second live consent')
+      await secondContents.reload()
+      await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'live navigation revokes consent')
+      assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'live grant survived navigation')
+      await pcClick('return')
+      console.log('Verified production Companion controller on intercepted accounts: explicit consent, cancel, sample, automatic refresh, pause/manual, close and navigation revocation')
       await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/delete',id:pcTab,wipeAccounts:true})+')')
       await until(async()=>!(await state()).tabs.length&&!liveViews().has(pcA.id)&&!liveViews().has(pcB.id),'Companion cleanup')
       const pcEntry=await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries.find(e=>e.manifest.id==="idleproject.pokeidle"))') as {digest:string}
