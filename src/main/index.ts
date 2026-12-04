@@ -33,6 +33,7 @@ import { EconomyDefaults } from './extensions/pokeidle/economyDefaults'
 import type { WebContents } from 'electron'
 import { ExtensionCenter } from './extensions/center'
 import { REGISTRY_FILE } from './extensions/registry'
+import { CONSENT_FILE } from './extensions/pokeidle/consentStore'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
 import { guardCatalogRestart, verifyCatalogRestart, type CatalogRestartPhase } from './catalogRestartVerify'
 import { verifyCoreSecurity } from './securityVerify'
@@ -285,6 +286,7 @@ function broadcast(): void {
 }
 
 function applyDispatchEffects(action: WorkspaceAction, before: WorkspaceSnapshot): void {
+  if(before.activeTabId!==snapshot.activeTabId)extensionCenter?.invalidateLivePanel()
   if (action.type === 'prefs/launchAtStartup') {
     app.setLoginItemSettings({ openAtLogin: action.value })
   }
@@ -449,7 +451,7 @@ async function protectWorkspaceFiles(file: string): Promise<void> {
   const compare = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value
   if (compare(profile) !== compare(parent)) return
   const name = basename(file).toLowerCase()
-  if ([STORE_FILE, BACKUP_FILE, REGISTRY_FILE, 'workspace.enc', 'workspace.json'].includes(name) ||
+  if ([STORE_FILE, BACKUP_FILE, REGISTRY_FILE, CONSENT_FILE, 'workspace.enc', 'workspace.json'].includes(name) ||
       name.startsWith('workspace.pre-import-') || name.startsWith('workspace.corrupt-')) {
     throw new Error('Reserved internal workspace path')
   }
@@ -516,8 +518,9 @@ function registerIpc(): void {
   trustedHandle('idleproject:companionCommand', command => {
     if(!validateCompanionCommand(command))return rejectPayload()
     const window=mainWindow
-    if(!verifying||!window||window.isDestroyed()||!extensionCenter?.verificationCompanionController)return {status:'preview',authorized:false,hud:null}
-    return extensionCenter.verificationCompanionController.command(command,window,()=>mainWindow===window&&!importing&&!quitPending&&!updatePreparing)
+    const controller=extensionCenter?.companionController(verifying)
+    if(!window||window.isDestroyed()||!controller)return {status:'preview',authorized:false,hud:null}
+    return controller.command(command,window,()=>mainWindow===window&&extensionCenter?.companionController(verifying)===controller&&!importing&&!quitPending&&!updatePreparing)
   },1)
   trustedHandle('idleproject:extensionCommand', command => {
     const window = mainWindow
@@ -738,7 +741,7 @@ async function startPrimary(): Promise<void> {
           beginQuit()
           return
         }
-        await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents))
+        await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents),()=>extensionCenter?.verificationEnableLive())
         await verifyCoreSecurity(mainWindow, preloadPath)
         await verifyExtensionRegistry(app.getVersion())
         await verifyExtensionIsolation(mainWindow)

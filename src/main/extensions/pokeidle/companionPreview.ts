@@ -46,7 +46,8 @@ export class CompanionPreview {
     const entry=this.registry.list().find(e=>e.manifest.id===POKEIDLE_EXTENSION&&e.compatible&&e.manifest.permissions.includes('game.state.read'))
     if(!entry)return result('unavailable')
     const authorized=()=>this.registry.authority(POKEIDLE_EXTENSION,id)?.permissions.includes('game.state.read')===true
-    if(input.kind==='status')return result(authorized()?'ready':'locked',authorized())
+    if(input.kind==='close')return result('locked')
+    if(input.kind==='open'||input.kind==='status')return result(authorized()?'ready':'locked',authorized())
     if(this.pending.has(id))return result('unavailable',authorized())
     this.pending.add(id)
     const epoch=this.epoch

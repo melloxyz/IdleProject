@@ -7,6 +7,8 @@ import { validateExtensionCommand, type CenterResult } from '../../shared/extens
 import { ExtensionRegistry } from './registry'
 import { AccountGenerations } from './accountGenerations'
 import { CompanionPreview } from './pokeidle/companionPreview'
+import { LiveCompanion,DIGEST } from './pokeidle/liveCompanion'
+import { CompanionConsentStore } from './pokeidle/consentStore'
 import type { WebContents } from 'electron'
 
 function accountOrigin(snapshot:WorkspaceSnapshot,id:string):string|undefined {
@@ -21,6 +23,13 @@ function accountOrigin(snapshot:WorkspaceSnapshot,id:string):string|undefined {
 // Native dialogs retain the selected path and require explicit confirmation.
 export class ExtensionCenter {
   private companion:CompanionPreview|null=null
+  private readonly liveCompanion:LiveCompanion
+  private liveVerification=false
+  verificationEnableLive():void{
+    if(!process.argv.includes('--verify-isolation')||process.env.IDLEPROJECT_VERIFY_RESULT!=='1')throw new Error('Verification required')
+    this.companion?.invalidateAll();this.liveVerification=true
+  }
+  companionController(verifying:boolean){return this.registry?(verifying&&!this.liveVerification?this.companion:this.liveCompanion):null}
   verificationCompanion(id:string,contents:WebContents):void {
     if(!process.argv.includes('--verify-isolation')||process.env.IDLEPROJECT_VERIFY_RESULT!=='1'||!this.registry)throw new Error('Verification required')
     this.companion??=new CompanionPreview(this.registry,this.snapshot)
@@ -29,20 +38,22 @@ export class ExtensionCenter {
   get verificationCompanionController(){return this.registry?this.companion:null}
   private busy=false
   private epoch=0
-  // No production game-data provider exists yet. Track real session generations
-  // for static panel eligibility only; never create a game-data lease here.
+  // Static extension panel generations remain separate from the built-in Companion.
   private readonly generations=new AccountGenerations(()=>undefined)
   sessionChanged(id:string,url?:string):void {
+    this.liveCompanion.sessionChanged(id,url)
     this.generations.invalidate(id)
     if(!url||this.snapshot().accounts[id]?.status!=='running')return
     try{const origin=new URL(url).origin;if(isExtensionOrigin(origin))this.generations.activate(id,origin)}catch{/* Fail closed. */}
   }
-  cancelPending():void {this.epoch++;this.companion?.invalidateAll()}
+  invalidateLivePanel():void{this.liveCompanion.invalidateAll()}
+  cancelPending():void {this.epoch++;this.companion?.invalidateAll();this.liveCompanion.invalidateAll()}
   invalidateAll():void {this.cancelPending();this.generations.invalidateAll()}
-  private constructor(private registry:ExtensionRegistry|null,private readonly snapshot:()=>WorkspaceSnapshot) {}
+  private constructor(private registry:ExtensionRegistry|null,private readonly snapshot:()=>WorkspaceSnapshot,saved:CompanionConsentStore|null) {this.liveCompanion=new LiveCompanion(snapshot,saved)}
   static async open(root:string,version:string,snapshot:()=>WorkspaceSnapshot) {
-    try { return new ExtensionCenter(await ExtensionRegistry.open(root,version,id=>accountOrigin(snapshot(),id)),snapshot) }
-    catch { return new ExtensionCenter(null,snapshot) }
+    const saved=await CompanionConsentStore.open(root,DIGEST).catch(()=>null)
+    try { return new ExtensionCenter(await ExtensionRegistry.open(root,version,id=>accountOrigin(snapshot(),id)),snapshot,saved) }
+    catch { return new ExtensionCenter(null,snapshot,saved) }
   }
   result(status:CenterResult['status']='ok'):CenterResult {
     const registry=this.registry
@@ -112,6 +123,7 @@ export class ExtensionCenter {
   async revokeAccount(id:string):Promise<void>{
     this.epoch++
     this.companion?.invalidateAccount(id)
+    await this.liveCompanion.revokeSaved(id)
     this.generations.invalidate(id)
     const registry=this.registry
     if(!registry) throw new Error('Extension registry unavailable')
@@ -120,6 +132,7 @@ export class ExtensionCenter {
   }
   async revokeAll():Promise<void>{
     this.invalidateAll()
+    await this.liveCompanion.revokeAllSaved()
     const registry=this.registry
     if(!registry) throw new Error('Extension registry unavailable')
     if(!this.busy&&!registry.list().some(e=>e.consents.length)) return

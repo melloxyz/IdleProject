@@ -5,14 +5,14 @@ export function nativeCompanionPanels(panels:PanelGeometry[],fullIds:readonly st
   return panels.filter(p=>!fullIds.includes(p.accountId)&&!replaced.some(r=>p.contents.x<r.contents.x+r.contents.width&&p.contents.x+p.contents.width>r.contents.x&&p.contents.y<r.contents.y+r.contents.height&&p.contents.y+p.contents.height>r.contents.y))
 }
 export const COMPANION_ORIGIN='https://pokeidle.io'
-export type CompanionCommand={kind:'status'|'read'|'enable'|'disable';accountId:string}
+export type CompanionCommand={kind:'open'|'close'|'status'|'read'|'enable'|'disable';accountId:string}
 export type CompanionHud=Readonly<{status:'ready'|'partial'|'unavailable';level:number|null;gold:number|null;xp:Readonly<{current:number;required:number}>|null;hunt:HuntSnapshot}>
-export type CompanionResult=Readonly<{status:'preview'|'locked'|'ready'|'partial'|'unavailable';authorized:boolean;hud:CompanionHud|null}>
+export type CompanionResult=Readonly<{status:'preview'|'locked'|'ready'|'partial'|'unavailable';authorized:boolean;hud:CompanionHud|null;live?:true}>
 export function validateCompanionCommand(value:unknown):value is CompanionCommand{
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==2||!Object.hasOwn(value,'kind')||!Object.hasOwn(value,'accountId'))return false
   const v=value as CompanionCommand
   const pattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
-  return ['status','read','enable','disable'].includes(v.kind)&&typeof v.accountId==='string'&&pattern.exec(v.accountId)?.[0]===v.accountId
+  return ['open','close','status','read','enable','disable'].includes(v.kind)&&typeof v.accountId==='string'&&pattern.exec(v.accountId)?.[0]===v.accountId
 }
 export function companionEligible(url:string):boolean{
   try{const u=new URL(url);return u.origin===COMPANION_ORIGIN&&!u.username&&!u.password}catch{return false}

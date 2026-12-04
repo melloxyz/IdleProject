@@ -50,8 +50,8 @@ const READ_COMPANION=String.raw`(() => {
   }};
 })()`
 
-// Only wired in synthetic verification. A future production owner must supply
-// verified main-owned account/view bindings; never accept a renderer reference.
+// Main-owned account/view bindings and explicit scoped authority are required.
+// Never accept a renderer-provided reference or arbitrary source.
 type AuthorityResolver=(id:string,account:string)=>Authority|null
 type LiveResolver=(account:string)=>LiveAccount|null
 type ViewResolver=(account:string)=>Binding|null

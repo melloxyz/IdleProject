@@ -3,7 +3,7 @@ import { validateCompanionCommand, companionEligible, companionPanelAccount, com
 const id='a0b1c2d3-e4f5-4678-9abc-0123456789ab'
 describe('PC2 companion boundary',()=>{
   it('accepts only exact account commands',()=>{
-    for(const kind of ['status','read','enable','disable'])expect(validateCompanionCommand({kind,accountId:id})).toBe(true)
+    for(const kind of ['open','close','status','read','enable','disable'])expect(validateCompanionCommand({kind,accountId:id})).toBe(true)
     for(const value of [{kind:'read',accountId:id,script:'x'},{kind:'read',accountId:id+'\n'},{kind:'buy',accountId:id},{kind:'read',accountId:'other'},null])expect(validateCompanionCommand(value)).toBe(false)
   })
   it('accepts only PokeIdle configured origin and current account context',()=>{
