@@ -28,12 +28,18 @@ try {
   delete env.IDLEPROJECT_VERIFY_PROFILE
   if (!portable) env.IDLEPROJECT_VERIFY_PROFILE = profile
   const child = spawn(executable, args, { env, stdio: 'inherit', windowsHide: true })
-  const timeout = setTimeout(() => child.kill(), 120_000)
+  // The full regression suite now includes inventory/RMT refresh and native-control
+  // cooldown fixtures. Hosted Windows exceeded the old two-minute aggregate limit.
+  // Keep individual assertions and runtime capability deadlines unchanged.
+  const deadlineMs = 240_000
+  let timedOut = false
+  const timeout = setTimeout(() => { timedOut = true; child.kill() }, deadlineMs)
   try {
     const code = await new Promise((ok, reject) => {
       child.once('error', reject)
       child.once('exit', ok)
     })
+    if (timedOut) throw new Error('Electron smoke exceeded aggregate deadline: ' + deadlineMs + 'ms')
     if (code !== 0) throw new Error('Electron smoke exit: ' + code)
     const result = JSON.parse(await readFile(join(profile, 'isolation-result.json'), 'utf8'))
     const expectedVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version
