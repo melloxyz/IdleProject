@@ -2,12 +2,13 @@
 import { Image } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
 import {
-  ArrowDownToLine, ArrowRight, Blocks, BookOpen, Columns2, GitPullRequest,
-  Globe2, Maximize2, Menu, Moon, ShieldCheck, Sun,
+  ArrowDownToLine, ArrowRight, Globe2, Menu, Moon, Sun,
 } from '@lucide/astro';
 import Button from './starwind/button/Button.astro';
-import Card from './starwind/card/Card.astro';
-import workspace from '../assets/workspace.webp';
+import WorkspacePreview from './WorkspacePreview.astro';
+import tabs from '../assets/desktop-tabs.webp';
+import accounts from '../assets/desktop-accounts.webp';
+import extension from '../assets/desktop-extension.webp';
 import { locales, localPath, project } from '../config.mjs';
 import '../styles/home.css';
 
@@ -26,8 +27,8 @@ const docs = localPath(locale, 'docs');
 const extensionGuide = localPath(locale, 'docs/extensions');
 const contributionGuide = localPath(locale, 'docs/contributing');
 const copy = pt ? {
-  title: 'Seus jogos idle, lado a lado.',
-  description: 'Gerencie várias contas em sessões isoladas, dentro de um só app para desktop.',
+  title: ['Jogos idle.', 'Sessões isoladas.'],
+  description: 'Abra jogos idle no desktop, lado a lado, com uma sessão por conta.',
   download: 'Baixar',
   extension: 'Criar uma extensão',
   docs: 'Documentação',
@@ -37,20 +38,23 @@ const copy = pt ? {
   skip: 'Pular para o conteúdo',
   menu: 'Menu',
   platforms: 'Windows, macOS e Linux',
-  screenshot: 'Janela do IdleProject com as sessões Atlas e Vega abertas lado a lado.',
-  caption: 'Duas sessões de demonstração no IdleProject.',
-  fullSize: 'Ver captura ampliada',
-  features: 'O que você pode fazer',
-  isolation: ['Contas isoladas', 'Cada conta mantém seus próprios cookies e dados do jogo.'],
-  layouts: ['Sessões lado a lado', 'Alterne entre abas ou veja várias contas na mesma janela.'],
-  extensions: ['Extensões do app', 'Crie um painel de texto para o IdleProject com o SDK.'],
+  sessions: 'Como as sessões funcionam',
+  organization: ['Uma aba por jogo', 'Adicione o jogo pela URL e reúna suas contas na mesma aba. Abra outro jogo em uma nova aba.'],
+  isolation: ['Um login por conta', 'Cookies e dados do site ficam separados por conta. Ao reabrir uma sessão, o jogo pode aproveitar seu login anterior.'],
+  tabsAlt: 'Aba do jogo Orbital Foundry com sua URL e a sessão Atlas abaixo.',
+  accountsAlt: 'Contas Atlas e Vega listadas separadamente na barra lateral do IdleProject.',
+  sdk: 'Crie seu primeiro painel',
+  sdkDescription: 'Use o SDK para criar um painel de texto do IdleProject. O guia mostra como empacotar, instalar e testar o exemplo Hello panel.',
+  sdkImage: 'Central de extensões do IdleProject com o painel Hello IdleProject ativo para Atlas.',
+  sdkCaption: 'O painel do exemplo instalado no IdleProject.',
   guide: 'Começar',
   contribute: 'Contribuir',
-  resources: 'Recursos',
+  contributeDescription: 'Configure o ambiente local, rode os testes e envie uma contribuição.',
+  next: 'Quer contribuir?',
   footer: 'Links do projeto',
 } : {
-  title: 'Run idle games side by side.',
-  description: 'Manage multiple accounts in isolated sessions from one desktop app.',
+  title: ['Idle games.', 'Separate sessions.'],
+  description: 'Run idle games side by side on desktop, with one session per account.',
   download: 'Download',
   extension: 'Build an extension',
   docs: 'Documentation',
@@ -60,23 +64,25 @@ const copy = pt ? {
   skip: 'Skip to content',
   menu: 'Menu',
   platforms: 'Windows, macOS, and Linux',
-  screenshot: 'IdleProject window with the Atlas and Vega sessions open side by side.',
-  caption: 'Two demo sessions running in IdleProject.',
-  fullSize: 'View full-size screenshot',
-  features: 'What you can do',
-  isolation: ['Isolated accounts', 'Each account keeps its own cookies and game site data.'],
-  layouts: ['Side-by-side sessions', 'Switch between game tabs or see multiple accounts in one window.'],
-  extensions: ['App extensions', 'Build a text panel for IdleProject with the extension SDK.'],
+  sessions: 'How sessions work',
+  organization: ['One tab per game', 'Add a game by URL and keep its accounts in one tab. Open another game in a new tab.'],
+  isolation: ['One sign-in per account', 'Each account keeps its own cookies and site data. When you reopen it, the game can reuse your sign-in.'],
+  tabsAlt: 'Orbital Foundry game tab, with its URL and the Atlas session underneath.',
+  accountsAlt: 'Atlas and Vega listed separately in the IdleProject sidebar.',
+  sdk: 'Build your first panel',
+  sdkDescription: 'Use the SDK to create a text panel for IdleProject. The guide shows how to package, install, and test the Hello panel example.',
+  sdkImage: 'IdleProject extension center with the Hello IdleProject panel enabled for Atlas.',
+  sdkCaption: 'The example panel running in IdleProject.',
   guide: 'Get started',
   contribute: 'Contribute',
-  resources: 'Resources',
+  contributeDescription: 'Set up the app locally, run the tests, and send a contribution.',
+  next: 'Want to contribute?',
   footer: 'Project links',
 };
 
-const features = [
-  { icon: ShieldCheck, text: copy.isolation },
-  { icon: Columns2, text: copy.layouts },
-  { icon: Blocks, text: copy.extensions },
+const sessionNotes = [
+  { text: copy.organization, image: tabs, alt: copy.tabsAlt },
+  { text: copy.isolation, image: accounts, alt: copy.accountsAlt },
 ];
 const navigation = [
   { href: docs, label: copy.docs },
@@ -93,7 +99,7 @@ const navigation = [
     <meta name="description" content={copy.description} />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#ffffff" />
-    <title>{project.name} | {copy.title}</title>
+    <title>{project.name} | {copy.title.join(' ')}</title>
     <link rel="icon" type="image/png" href={`${project.base}${project.favicon}`} />
     <link rel="canonical" href={new URL(localPath(locale), project.site)} />
     {Object.entries(locales).map(([key, entry]) => (
@@ -143,11 +149,11 @@ const navigation = [
       </div>
     </header>
     <main id="main" tabindex="-1">
-      <section class="container hero" aria-labelledby="intro">
-        <div class="hero-intro">
-          <h1 id="intro">{copy.title}</h1>
-          <div class="hero-details">
-            <p>{copy.description}</p>
+      <section class="hero" aria-labelledby="intro">
+        <div class="container hero-layout">
+          <div class="hero-intro">
+            <h1 id="intro"><span>{copy.title[0]}</span>{' '}<span>{copy.title[1]}</span></h1>
+            <p class="hero-description">{copy.description}</p>
             <div class="hero-actions">
               <Button href={project.links.download} variant="primary" size="lg" class="download-button rounded-full text-base font-semibold">
                 <ArrowDownToLine aria-hidden="true" />
@@ -160,39 +166,44 @@ const navigation = [
             </div>
             <p class="platforms">{copy.platforms}</p>
           </div>
+          <WorkspacePreview pt={pt} />
         </div>
-        <figure>
-          <div class="workspace-frame">
-            <img src={workspace.src} width={workspace.width} height={workspace.height}
-              alt={copy.screenshot} fetchpriority="high" decoding="async" />
-          </div>
-          <figcaption>
-            <span>{copy.caption}</span>
-            <a class="capture-link" href={workspace.src}>
-              <Maximize2 size={15} aria-hidden="true" />
-              {copy.fullSize}
-            </a>
-          </figcaption>
-        </figure>
       </section>
-      <section class="container feature-section" aria-labelledby="features">
-        <h2 id="features">{copy.features}</h2>
-        <div class="feature-grid">
-          {features.map(({ icon: Icon, text: [title, description] }) => (
-            <Card class="feature-card ring-0">
-              <span class="feature-icon"><Icon size={21} aria-hidden="true" /></span>
+      <section class="container session-section" aria-labelledby="sessions">
+        <h2 id="sessions">{copy.sessions}</h2>
+        <ul class="session-list">
+          {sessionNotes.map(({ text: [title, description], image, alt }) => (
+            <li>
               <div>
                 <h3>{title}</h3>
                 <p>{description}</p>
               </div>
-            </Card>
+              <figure>
+                <img src={image.src} width={image.width} height={image.height} alt={alt} loading="lazy" decoding="async" />
+              </figure>
+            </li>
           ))}
+        </ul>
+        <a class="text-action" href={docs}>{copy.guide}<ArrowRight size={16} aria-hidden="true" /></a>
+      </section>
+      <section class="sdk" aria-labelledby="sdk">
+        <div class="container sdk-layout">
+          <figure>
+            <img src={extension.src} width={extension.width} height={extension.height} alt={copy.sdkImage} loading="lazy" decoding="async" />
+            <figcaption>{copy.sdkCaption}</figcaption>
+          </figure>
+          <div class="sdk-copy">
+            <h2 id="sdk">{copy.sdk}</h2>
+            <p>{copy.sdkDescription}</p>
+            <a class="text-action" href={extensionGuide}>{copy.extension}<ArrowRight size={16} aria-hidden="true" /></a>
+          </div>
         </div>
       </section>
-      <nav class="container resources" aria-label={copy.resources}>
-        <a href={docs}><BookOpen size={17} aria-hidden="true" />{copy.guide}</a>
-        <a href={contributionGuide}><GitPullRequest size={17} aria-hidden="true" />{copy.contribute}</a>
-      </nav>
+      <section class="container contribute" aria-labelledby="contribute">
+        <h2 id="contribute">{copy.next}</h2>
+        <p>{copy.contributeDescription}</p>
+        <a class="text-action" href={contributionGuide}>{copy.contribute}<ArrowRight size={16} aria-hidden="true" /></a>
+      </section>
     </main>
     <footer class="site-footer">
       <div class="container footer-inner">

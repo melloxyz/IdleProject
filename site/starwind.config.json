@@ -12,12 +12,6 @@
       "version": "3.0.4",
       "framework": "astro",
       "registry": "default"
-    },
-    {
-      "name": "card",
-      "version": "2.3.3",
-      "framework": "astro",
-      "registry": "default"
     }
   ],
   "tailwind": {
