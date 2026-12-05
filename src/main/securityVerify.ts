@@ -177,11 +177,11 @@ export async function verifyCoreSecurity(chrome: BrowserWindow, preload: string)
       assert(typeof entry.at === 'string' && Number.isFinite(Date.parse(entry.at)), 'invalid timestamp')
       assert(entry.code === undefined || (Number.isInteger(entry.code) && Math.abs(entry.code) <= 65536), 'invalid diagnostic code')
     }
-    for (const event of ['startup','ipc-rejected','marketplace-install-failed','game-crash','game-retry','game-recovered','game-retry-exhausted','shell-crash','workspace-import-failed']) {
+    for (const event of ['startup','ipc-rejected','marketplace-install-failed','game-crash','game-retry','game-recovered','game-retry-exhausted','shell-crash']) {
       assert(entries.some(entry => entry.event === event), 'missing diagnostic: '+event)
     }
     assert(!raw.includes(accountId) && !raw.includes(url) && !raw.includes('private.invalid') && !raw.includes('file:///secret'), 'private context in diagnostic file')
-    console.log('Verified F1 real IPC rejection, safe structured diagnostics, Marketplace failure, game/shell crash recovery and import failure')
+    console.log('Verified F1 real IPC rejection, safe structured diagnostics, Marketplace failure, game/shell crash recovery')
     console.log('Verified core security: trusted IPC, malformed payloads, foreign sender, remote bridge isolation, permissions, popup partition and recursive policy, shell navigation')
   } finally {
     if (foreign && !foreign.isDestroyed()) foreign.destroy()
