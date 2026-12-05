@@ -756,9 +756,11 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     await writeFile(invalid,JSON.stringify({version:999}))
     dialog.showOpenDialog=async()=>({canceled:false,filePaths:[invalid]})
     let errors=0
-    dialog.showErrorBox=()=>{errors++}
+    let errorMessage=''
+    dialog.showErrorBox=(_title,message)=>{errors++;errorMessage=message}
     await click('importWorkspace','[role=dialog]')
     await until(async()=>errors===1,'invalid import rejected')
+    assert(errorMessage===t((await state()).locale,'runtimeWorkspaceImportFailed')+' (DATA-002)','localized import diagnostic missing')
     assert((await state()).accounts[accountId]?.status==='running','invalid import modified workspace')
     dialog.showOpenDialog=async()=>({canceled:false,filePaths:[exported]})
     dialog.showMessageBox=async()=>({response:1,checkboxChecked:false})

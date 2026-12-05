@@ -1,3 +1,4 @@
+import { diagnosticDefinition } from '@shared/diagnosticCodes'
 import { hubText } from '@shared/catalog/hubView'
 import { updateLabel } from './UpdateSettings'
 import { useShallow } from 'zustand/react/shallow'
@@ -38,6 +39,7 @@ export function StatusBar() {
     'game-retry-exhausted': 'runtimeGameStopped', 'renderer-operation': 'runtimeOperationFailed',
     'session-clear-failed': 'runtimeSessionClearFailed'
   }
+  const diagnostic = diagnosticDefinition(issue)
   const locale = snapshot.locale
   const tab = hubOpen ? undefined : visibleTabs(snapshot).find((item) => item.id === snapshot.activeTabId)
   const account = hubOpen ? null : activeAccount(snapshot)
@@ -47,7 +49,7 @@ export function StatusBar() {
 
   return (
     <footer className="flex h-8 items-center gap-3 border-t border-hairline bg-canvas px-4 font-mono text-xs tabular-nums text-muted">
-      {issue ? <button className="max-w-64 truncate text-signal" role="status" title={t(locale, issueLabel[issue])} onClick={() => useAppStore.getState().setRuntimeIssue(null)}>{t(locale, issueLabel[issue])}</button> : <span className="text-signal">{t(locale, 'statusReady')}</span>}
+      {issue ? <button className="max-w-64 truncate text-signal" role="status" title={t(locale, issueLabel[issue]) + (diagnostic && diagnostic.severity !== 'info' ? ' (' + diagnostic.id + ')' : '')} onClick={() => useAppStore.getState().setRuntimeIssue(null)}>{t(locale, issueLabel[issue])}</button> : <span className="text-signal">{t(locale, 'statusReady')}</span>}
       <span>{hubOpen ? hubText(locale,'title') : tab?.name ?? '-'}</span>
       <span>{tab ? t(locale, layoutLabel[tab.layout]) : '-'}</span>
       <span>{account?.name ?? '-'}</span>

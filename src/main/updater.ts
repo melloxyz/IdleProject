@@ -9,6 +9,7 @@ import { manualArtifact, updaterDisabledReason, validateNativeManifest, type Upd
 import type { UpdateCommand, UpdateStatus } from '@shared/updateStatus'
 import { discoverManualUpdate, discoverUpdate, verifyDownloadedInstaller } from './updateFeed'
 import { recordDiagnostic } from './diagnostics'
+import { updateDiagnostic } from '@shared/diagnosticCodes'
 
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000
 // Native installation requires separately approved publisher trust; read-only discovery is independent.
@@ -50,7 +51,8 @@ export function startUpdater(options: {
   const publish = (next: UpdateStatus) => {
     status = next
     options.send(next)
-    if (next.phase === 'error') recordDiagnostic('update-failed')
+    const diagnostic = updateDiagnostic(next)
+    if (diagnostic) recordDiagnostic(diagnostic)
   }
   const reason = updaterDisabledReason({ ...options, configured: hasApprovedConfig() })
   if (reason) {
