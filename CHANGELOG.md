@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.24] - 2026-12-05
+
+### Added
+- Provision the reviewed Marketplace public trust root and enable authenticated catalog discovery.
+
 ## [0.4.23] - 2026-12-05
 
 ### Added

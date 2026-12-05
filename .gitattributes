@@ -1,2 +1,5 @@
 # Official Companion source bytes must be reproducible across platforms.
 extensions/pokeidle-companion/*.json text eol=lf
+
+# Preserve exact historical signed bytes in the test fixture.
+src/shared/marketplace/fixtures/initial-catalog.json -text
