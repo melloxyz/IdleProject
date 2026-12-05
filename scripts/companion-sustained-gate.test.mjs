@@ -14,3 +14,41 @@ test('rejects closed polling, short samples, excessive scans or missing fast cad
     const r=report();mutate(r);assert.throws(()=>summarizeCompanion(r))
   }
 })
+
+import { runInNewContext } from 'node:vm'
+import { createCompanionControls } from './companion-sustained-controls.mjs'
+function controlsFixture({persist=true}={}){
+  let polling=true,busy=true,value='1000',saved=1000,events=0,drains=0
+  const trace=[]
+  const select={get disabled(){return busy},get value(){return value},set value(v){value=v},dispatchEvent(){
+    assert.equal(polling,false,'interval changed while polling')
+    assert.equal(busy,false,'interval changed while busy')
+    events++;trace.push('change:'+value)
+    if(persist)saved=Number(value)
+  }}
+  const button={get textContent(){return polling?'Pause':'Resume'}}
+  const panel={getAttribute(){if(!polling&&busy&&++drains===2){busy=false;trace.push('drained')}return String(busy)}}
+  const document={querySelector(selector){return selector.includes('=pause')?button:selector.includes('=interval')?select:selector.includes('=companion-panel')?panel:null}}
+  const run=async js=>runInNewContext(js,{document,Event:class {}})
+  const until=async(fn,label)=>{for(let i=0;i<10;i++)if(await fn())return;throw Error(label)}
+  const pcClick=async()=>{polling=!polling;trace.push(polling?'resume':'pause')}
+  const liveCommand=async kind=>{assert.equal(kind,'status');return {authorized:true,interval:saved}}
+  const controls=createCompanionControls({run,until,pcClick,liveCommand,pauseLabel:'Pause',resumeLabel:'Resume'})
+  return {controls,trace,get events(){return events},get polling(){return polling}}
+}
+test('sustained phase pauses, drains an in-flight read, verifies saved interval and resumes',async()=>{
+  const f=controlsFixture()
+  await f.controls.configureInterval(5000)
+  assert.deepEqual(f.trace,['pause','drained','change:5000','resume'])
+  assert.equal(f.events,1)
+  assert.equal(f.polling,true)
+  await f.controls.configureInterval(1000)
+  assert.equal(f.events,2)
+  assert.equal(f.polling,true)
+})
+test('sustained phase never resumes on a DOM-only interval change without persisted confirmation',async()=>{
+  const f=controlsFixture({persist:false})
+  await assert.rejects(f.controls.configureInterval(5000),/interval saved/)
+  assert.equal(f.polling,false)
+  assert.equal(f.events,1)
+})

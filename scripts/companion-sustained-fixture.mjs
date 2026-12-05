@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { liveViews } from '../src/main/views'
 import { collectMetrics } from '../src/main/metrics'
+import { liveText } from '../src/shared/extensions/liveText'
+import { createCompanionControls } from './companion-sustained-controls.mjs'
 
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
 export async function measureCompanionSustained({win,run,state,until,pcClick,openCompanion,createCompanion,pcA,pcB,pcTab,pcUrl,secondContents,liveCommand}){
@@ -36,21 +38,17 @@ export async function measureCompanionSustained({win,run,state,until,pcClick,ope
       assert.equal(await wc.executeJavaScript('localStorage.getItem("pc7-companion-marker")'),String(i))
     }
   }
-  const idle=()=>until(()=>run('document.querySelector("[data-testid=companion-panel]")?.getAttribute("aria-busy")==="false"'),'Companion idle')
-  const interval=async ms=>{
-    await idle()
-    await run('(()=>{const s=document.querySelector("[data-companion-action=interval]");s.value='+JSON.stringify(String(ms))+';s.dispatchEvent(new Event("change",{bubbles:true}))})()')
-    await until(()=>run('document.querySelector("[data-companion-action=interval]")?.value==='+JSON.stringify(String(ms))+'&&!document.querySelector("[data-companion-action=interval]").disabled'),'interval saved')
-  }
+  const locale=(await state()).locale
+  const controls=createCompanionControls({run,until,pcClick,liveCommand,pauseLabel:liveText(locale,'pause'),resumeLabel:liveText(locale,'resume')})
   const phases=[]
   for(const name of ['closed','default-5000','fast-1000']){
     if(name==='default-5000'){
       await openCompanion('Companion B')
       await until(()=>run('!!document.querySelector("[data-companion-action=pause]")'),'saved consent active')
-      await interval(5000)
+      await controls.configureInterval(5000)
       await run('document.querySelector("[data-companion-section=market]").click()')
     }
-    if(name==='fast-1000')await interval(1000)
+    if(name==='fast-1000')await controls.configureInterval(1000)
     await wait(1500)
     await checkAccounts()
     const initial=await counters()
@@ -75,13 +73,12 @@ export async function measureCompanionSustained({win,run,state,until,pcClick,ope
     const elapsedMs=performance.now()-start
     const after=await ticks()
     if(name!=='closed'){
-      await pcClick('pause');await idle()
+      await controls.setPolling(false)
     }
     const end=await counters()
     assert.ok(end.safe&&end.restored)
     await checkAccounts()
     phases.push({name,elapsedMs,minTicks:Math.min(...after.map((v,i)=>v-before[i])),samples,reads,inventoryOpens:end.inventory-initial.inventory,marketOpens:end.market-initial.market,historyOpens:end.history-initial.history})
-    if(name==='default-5000')await pcClick('pause')
     console.log('Companion sustained phase complete: '+name)
   }
   await pcClick('return')
