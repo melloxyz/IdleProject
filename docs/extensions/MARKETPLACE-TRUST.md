@@ -1,6 +1,6 @@
 # Community Marketplace trust and cache (CM2)
 
-The main-process service authenticates metadata and preserves trust history. It does not install extensions, expose IPC, grant permissions, start a timer or enable a marketplace in the application. CM3 will wire read-only browsing and a six-hour refresh schedule to a single service instance. CM4 must enforce the accepted catalog and ledger at all sensitive package/consent boundaries. CM5 provisions a reviewed trust anchor and creates the publication repository. The production factory is deliberately unconfigured until that happens.
+The main-process service authenticates metadata and preserves trust history. It does not install extensions, expose IPC, grant permissions, start a timer or enable a marketplace in the application. CM3 will wire read-only browsing and a six-hour refresh schedule to a single service instance. CM4 must enforce the accepted catalog and ledger at all sensitive package/consent boundaries. CM5 provisions a reviewed trust anchor and creates the publication repository. CM5 provisions the production factory with the reviewed pinned root; isolation verification still uses the explicit null-root service.
 
 ## Signed bundle and roles
 

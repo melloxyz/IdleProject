@@ -172,8 +172,10 @@ describe('marketplace atomic cache and offline policy',()=>{
 
 import { createMarketplaceCatalogService } from '../../main/marketplace/service'
 describe('marketplace fail-closed recovery',()=>{
-  it('leaves the production service disabled before trust-root provisioning',async()=>temporary(async dir=>{
-    expect((await createMarketplaceCatalogService(dir).refresh()).status).toBe('unconfigured')
+  it('keeps production service configured without treating missing metadata as trusted',async()=>temporary(async dir=>{
+    const service=createMarketplaceCatalogService(dir)
+    expect(service.configured).toBe(true)
+    expect((await service.inspect()).status).toBe('unavailable')
   }))
   it('refuses a missing pointer with an orphaned slot instead of resetting history',async()=>temporary(async dir=>{
     const fetcher:typeof fetch=async()=>new Response(encode(bundle()))

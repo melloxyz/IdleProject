@@ -1,5 +1,6 @@
 import type {PackageIdentity,PackageProvenance,PackageOperation} from '@shared/marketplace/policy'
 import type { KeyObject } from 'node:crypto'
+import {createPinnedMarketplaceRoot} from './productionRoot'
 import type { MarketplaceStatus, MarketplaceView } from '@shared/marketplace/view'
 export type { MarketplaceStatus, MarketplaceView } from '@shared/marketplace/view'
 import { MarketplaceDisk, type StoredMarketplace } from './disk'
@@ -122,9 +123,8 @@ export class MarketplaceCatalogService{
   }
 }
 
-// No production root has been provisioned. CM5 must replace this explicit
-// disabled configuration with a reviewed, application-pinned public anchor.
-// Never obtain an anchor from the catalog, disk, renderer or environment.
+// Only the reviewed application-pinned public anchor may authenticate production metadata.
+// Verification profiles continue to use the explicitly disabled service.
 export function createMarketplaceCatalogService(profileDirectory:string):MarketplaceCatalogService{
-  return new MarketplaceCatalogService(profileDirectory,null)
+  return new MarketplaceCatalogService(profileDirectory,createPinnedMarketplaceRoot())
 }
