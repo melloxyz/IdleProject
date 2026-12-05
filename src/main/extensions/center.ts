@@ -93,8 +93,8 @@ export class ExtensionCenter {
           m('publisher')+': '+selection.publisher.githubLogin+' ('+m(selection.publisher.namespace==='idleproject'?'official':'community')+')',
           t('scope')+': '+(manifest.scope.kind==='universal'?t('all'):manifest.scope.origins.join(', ')),
           t('requested')+': '+(manifest.permissions.join(', ')||t('none')),
-          m('digest')+': '+review.digest,m('installWarning')].join('\n')
-        const response=await dialog.showMessageBox(window,{type:'warning',title:m('marketplace'),message:m(review.previousDigest?'updateAction':'installAction'),detail,buttons:[t('cancel'),t('confirm')],defaultId:0,cancelId:0,noLink:true})
+          m('digest')+': '+review.digest,...(selection.legacyMigration?[m('migrationWarning'),m('version')+': '+review.previousManifest?.version,m('digest')+': '+review.previousDigest]:[]),m('installWarning')].join('\n')
+        const response=await dialog.showMessageBox(window,{type:'warning',title:m('marketplace'),message:m(selection.legacyMigration?'migrationAction':review.previousDigest?'updateAction':'installAction'),detail,buttons:[t('cancel'),t('confirm')],defaultId:0,cancelId:0,noLink:true})
         return response.response===1&&active()
       }})
       return this.result(status)

@@ -1,11 +1,13 @@
 import {marketplaceAsset,marketplaceLimits,selectCompatibleRelease,type MarketplaceRelease,type MarketplaceCatalog} from '@shared/marketplace/catalog'
+import {legacyCompanionMigration} from '@shared/marketplace/legacy'
+import type {PackageProvenance} from '@shared/marketplace/policy'
 import type {MarketplaceView} from '@shared/marketplace/view'
 import type {ExtensionManifest} from '@shared/extensions/manifest'
 import {decodeUtf8,digestBytes,inspectPackageText,type LocalPackage} from '../extensions/localPackage'
 
 import {validateMarketplaceInstall,type MarketplaceInstallRequest} from '@shared/marketplace/request'
-type Installed=Readonly<{manifest:ExtensionManifest;digest:string}>
-export type InstallSelection=Readonly<{release:MarketplaceRelease;publisher:MarketplaceCatalog['entries'][number]['publisher']}>
+type Installed=Readonly<{manifest:ExtensionManifest;digest:string;provenance?:PackageProvenance}>
+export type InstallSelection=Readonly<{release:MarketplaceRelease;publisher:MarketplaceCatalog['entries'][number]['publisher'];legacyMigration:boolean}>
 const hash=(x:unknown):x is string=>typeof x==='string'&&/^[a-f0-9]{64}$/.exec(x)?.[0]===x
 export function selectInstallRelease(view:MarketplaceView,request:MarketplaceInstallRequest,host:string,installed:readonly Installed[]):InstallSelection{
   if(!validateMarketplaceInstall(request)||!view.fresh||!view.catalog||view.catalogDigest!==request.catalogDigest)throw Error('stale catalog')
@@ -13,16 +15,19 @@ export function selectInstallRelease(view:MarketplaceView,request:MarketplaceIns
   if((local?.digest??null)!==request.previousDigest)throw Error('stale installed package')
   const entry=view.catalog.entries.find(e=>e.releases[0].manifest.id===request.id)
   // A local package cannot be silently replaced by a marketplace package with the same ID.
-  if(!entry||local&&!entry.releases.some(r=>r.sha256===local.digest&&r.manifest.version===local.manifest.version))throw Error('unrecognized installed identity')
+  if(!entry)throw Error('unrecognized installed identity')
   const release=selectCompatibleRelease(view.catalog,request.id,host,local?.manifest.version,view.revokedDigests)
   if(!release||release.sha256!==request.sha256)throw Error('release not eligible')
-  return Object.freeze({release,publisher:entry.publisher})
+  const exact=local&&entry.releases.some(r=>r.sha256===local.digest&&r.manifest.version===local.manifest.version)
+  const legacyMigration=!!local&&!exact&&legacyCompanionMigration({id:local.manifest.id,version:local.manifest.version,digest:local.digest,provenance:local.provenance},entry.publisher,release)
+  if(local&&!exact&&!legacyMigration)throw Error('unrecognized installed identity')
+  return Object.freeze({release,publisher:entry.publisher,legacyMigration})
 }
 function redirectTarget(value:string|null):string{
   if(!value||value.length>8192)throw Error('invalid asset redirect')
   const url=new URL(value)
   if(url.protocol!=='https:'||url.hostname!=='release-assets.githubusercontent.com'||url.port||url.username||url.password||url.hash||
-    !/^\/github-production-release-asset-[0-9]+\/[a-zA-Z0-9-]+$/.test(url.pathname))throw Error('invalid asset redirect')
+    !(/^\/github-production-release-asset-[0-9]+\/[a-zA-Z0-9-]+$/.test(url.pathname)||/^\/github-production-release-asset\/[0-9]+\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(url.pathname)))throw Error('invalid asset redirect')
   return url.href
 }
 export async function downloadMarketplacePackage(release:MarketplaceRelease,host:string,fetcher:typeof fetch=fetch):Promise<LocalPackage>{
