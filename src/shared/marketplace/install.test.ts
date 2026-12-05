@@ -190,3 +190,54 @@ describe('CM4 regression coverage',()=>{
     expect(service.packageAllowed(identity,'marketplace-community','runtime')).toBe(false)
   }))
 })
+
+import {readFile,mkdir} from 'node:fs/promises'
+import {buildLocalExtension} from '../../sdk/extensionSdk'
+describe('CM5 real historical Companion package upgrade',()=>{
+  it.each(['lf','crlf'])('migrates known %s bytes only with confirmation and clears all consent',async mode=>temp(async dir=>{
+    const source=join(dir,'source');await mkdir(source)
+    const upstream=join(process.cwd(),'extensions','pokeidle-companion')
+    for(const file of ['extension.json','dashboard.json']){
+      const canonical=(await readFile(join(upstream,file),'utf8')).replace(/\r\n/g,'\n')
+      const legacy=file==='extension.json'?canonical.replace('"version": "0.3.1"','"version": "0.3.0"'):canonical
+      await writeFile(join(source,file),mode==='crlf'?legacy.replace(/\n/g,'\r\n'):legacy)
+    }
+    const previous=await buildLocalExtension(source,'0.4.22')
+    expect(previous.digest).toBe(mode==='lf'?'bf360b9370cc1c9498f1ff75b3d7cf4692b0e4f582a59fecfc730456593decfe':'36e98a8701c0a8763d841ba59283b6c6ecc59cbfb3f7fa75a24a0475407bd175')
+    const current=await buildLocalExtension(upstream,'0.4.22')
+    const payload=Buffer.from(current.text)
+    const target={manifest:current.manifest,sha256:current.digest,size:payload.length,sourceCommit:'a'.repeat(40),releaseId:1,assetId:1}
+    const cb=Buffer.from(JSON.stringify({...catalog,entries:[{publisher:{namespace:'idleproject',githubId:93786073,githubLogin:'melloxyz'},category:'game-specific',releases:[target]}]}))
+    const wire=Buffer.from(JSON.stringify({schemaVersion:1,delegation:delegation.toString('base64'),delegationSignature:signDoc('delegation',delegation,rootKey.privateKey),catalog:cb.toString('base64'),catalogSignature:signDoc('catalog',cb,publication.privateKey)}))
+    const service=new MarketplaceCatalogService(join(dir,'trust'),rootKey.publicKey,()=>now,async()=>new Response(wire))
+    const view=await service.refresh()
+    const registry=await ExtensionRegistry.open(dir,'0.4.22',()=> 'https://pokeidle.io',(p,s,o)=>service.packageAllowed(p,s,o))
+    const file=join(dir,'previous.idleext');await writeFile(file,previous.text)
+    await registry.install(file,await registry.review(file))
+    const account='a0b1c2d3-e4f5-4678-9abc-0123456789ab'
+    await registry.enable(previous.manifest.id,account,'https://pokeidle.io',['panel.render','game.state.read'],previous.digest)
+    expect(registry.authority(previous.manifest.id,account)).not.toBeNull()
+    const req={kind:'install' as const,id:current.manifest.id,sha256:current.digest,catalogDigest:view.catalogDigest!,previousDigest:previous.digest}
+    const opts={request:req,service,registry,host:'0.4.22',active:()=>true,beforeCommit:()=>undefined,fetcher:async()=>new Response(payload)}
+    expect(await installFromMarketplace({...opts,confirm:async(selection,review)=>{expect(selection.legacyMigration).toBe(true);expect(review.previousDigest).toBe(previous.digest);return false}})).toBe('cancelled')
+    expect(registry.list()[0].digest).toBe(previous.digest)
+    expect(registry.authority(previous.manifest.id,account)).not.toBeNull()
+    expect(await installFromMarketplace({...opts,confirm:async()=>true})).toBe('ok')
+    expect(registry.list()[0].provenance).toBe('marketplace-official')
+    expect(registry.list()[0].digest).toBe(current.digest)
+    expect(registry.list()[0].consents).toEqual([])
+    expect(registry.authority(current.manifest.id,account)).toBeNull()
+  }))
+})
+
+describe('observed GitHub public release CDN format',()=>{
+  it('accepts only the observed numeric repository and UUID path while verifying bytes',async()=>{
+    const good='https://release-assets.githubusercontent.com/github-production-release-asset/1484664869/64bac378-5a07-41c4-961e-7095b475988f?token=synthetic'
+    for(const url of [good,good.replace('/1484664869/','/evil/'),good.replace('64bac378-5a07-41c4-961e-7095b475988f','arbitrary'),good.replace('release-assets.githubusercontent.com','evil.invalid')]){
+      let calls=0
+      const result=downloadMarketplacePackage(release,'0.4.22',async()=>++calls===1?new Response(null,{status:302,headers:{location:url}}):new Response(bytes))
+      if(url===good)expect((await result).digest).toBe(pkg.digest)
+      else await expect(result).rejects.toThrow()
+    }
+  })
+})

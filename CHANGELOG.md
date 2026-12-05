@@ -4,6 +4,9 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+### Added
+- Prepare PokeIdle Companion 0.3.1 and explicit Marketplace migration from reviewed historical local packages, with exact legacy digests and reset of existing permissions.
+
 ## [0.4.22] - 2026-12-05
 
 ### Added
