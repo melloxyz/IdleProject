@@ -1,0 +1,28 @@
+---
+title: Contribute
+description: Set up the desktop app locally, run its tests, and open a focused issue or pull request.
+---
+
+import { project } from '../../../config.mjs';
+
+## Set up the desktop app
+
+Install Node.js 24 with Corepack available. Run these commands from the repository root.
+
+```sh
+corepack pnpm@10.34.0 install --frozen-lockfile
+corepack pnpm@10.34.0 dev
+```
+
+## Run the checks
+
+```sh
+corepack pnpm@10.34.0 test
+```
+
+Use the <a href={`${project.links.github}/blob/main/README.md#development-and-contribution`}>repository README</a> for the development entry point and the <a href={`${project.links.github}/blob/main/DESIGN.md`}>design guide</a> for interface changes. For work on extensions, read the <a href={`${project.links.github}/blob/main/docs/extensions/CONTRACT.md`}>extension contract</a> before changing behavior.
+
+## Share a fix or report a problem
+
+- Search <a href={`${project.links.github}/issues`}>issues</a> before reporting a problem. Include the app version, OS, package type, and steps to reproduce. Remove personal data from logs and screenshots.
+- Open <a href={`${project.links.github}/pulls`}>pull requests</a> against `main`. Use the <a href={`${project.links.github}/blob/main/.github/PULL_REQUEST_TEMPLATE.md`}>PR checklist</a> and describe what you tested.

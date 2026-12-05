@@ -1,0 +1,17 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --color-background: var(--canvas);
+  --color-foreground: var(--ink);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--ink);
+  --color-border: var(--line);
+  --color-input: var(--control-line);
+  --color-muted: var(--field);
+  --color-outline: var(--focus);
+  --color-primary: var(--signal);
+  --color-primary-foreground: var(--on-signal);
+}

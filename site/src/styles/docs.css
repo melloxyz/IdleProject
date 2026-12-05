@@ -1,0 +1,100 @@
+@import "./tokens.css";
+
+:root[data-theme] {
+  --sl-font: var(--site-font);
+  --sl-nav-height: 4.25rem;
+  --sl-content-width: 48rem;
+  --sl-sidebar-width: 17rem;
+  --sl-color-text: var(--ink);
+  --sl-color-text-accent: var(--link);
+  --sl-color-bg: var(--canvas);
+  --sl-color-bg-nav: var(--canvas);
+  --sl-color-bg-sidebar: var(--surface);
+  --sl-color-bg-inline-code: var(--surface);
+  --sl-color-hairline-light: var(--line);
+  --sl-color-hairline: var(--line);
+  --sl-color-gray-2: var(--muted-ink);
+  --sl-color-gray-3: var(--muted-ink);
+  --sl-color-accent-low: var(--signal-wash);
+  --sl-color-accent: var(--link);
+  --sl-color-accent-high: var(--link);
+  --sl-color-bg-accent: var(--link);
+  --sl-color-text-invert: var(--canvas);
+}
+
+:where(a, button, select, input):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+:where(a, button, select, summary) { touch-action: manipulation; }
+
+a.site-title {
+  gap: .625rem;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  font-weight: 680;
+  letter-spacing: -.035em;
+}
+
+.site-title img { width: 2.125rem; height: 2.125rem; }
+
+site-search button[data-open-modal] {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  color: var(--muted-ink);
+}
+
+site-search button[data-open-modal]:hover { color: var(--ink); }
+site-search dialog { overscroll-behavior: contain; }
+
+.sidebar-content a {
+  border-radius: .5rem;
+  padding-block: .5rem;
+}
+
+.sidebar-content a[aria-current="page"] {
+  background: var(--signal-wash);
+  color: var(--link);
+}
+
+.sidebar-content a:not([aria-current="page"]):hover { background: var(--field); }
+
+.sl-markdown-content :is(h2, h3, h4), h1#_top {
+  font-weight: 650;
+  letter-spacing: -.035em;
+  text-wrap: balance;
+}
+
+h1#_top { font-size: clamp(2rem, 4vw, 2.75rem); }
+
+.sl-markdown-content a:not(:where(.not-content *)) { text-underline-offset: .16em; }
+.sl-markdown-content img { border-radius: var(--radius-media); }
+.sl-markdown-content :not(pre) > code { border-radius: .25rem; }
+
+.expressive-code {
+  --ec-brdRad: var(--radius-media);
+}
+
+.pagination-links a {
+  border-radius: var(--radius-media);
+  background: var(--surface);
+  box-shadow: none; /* taste-skill-ignore: cancels Starlight’s resting shadow */
+}
+
+.pagination-links a:hover { background: var(--field); }
+
+@media (min-width: 50rem) {
+  site-search button[data-open-modal] {
+    border: 1px solid var(--control-line); /* taste-skill-ignore: restores the search control’s outline contrast */
+    border-radius: 999px;
+    background: var(--surface);
+    padding-inline: .9375rem .625rem;
+  }
+
+  site-search button[data-open-modal]:hover { border-color: var(--ink); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

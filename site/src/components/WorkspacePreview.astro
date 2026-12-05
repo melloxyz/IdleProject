@@ -1,0 +1,157 @@
+---
+import { Columns2, Maximize2 } from '@lucide/astro';
+import workspace from '../assets/workspace.webp';
+import atlas from '../assets/session-atlas.webp';
+import vega from '../assets/session-vega.webp';
+
+const { pt } = Astro.props as { pt: boolean };
+const views = [
+  {
+    id: 'both',
+    label: pt ? 'Duas sessões' : 'Both sessions',
+    image: workspace,
+    alt: pt ? 'Janelas de Atlas e Vega lado a lado no IdleProject.' : 'Atlas and Vega open side by side in IdleProject.',
+  },
+  {
+    id: 'atlas',
+    label: 'Atlas',
+    image: atlas,
+    alt: pt ? 'Sessão Atlas no IdleProject, mostrando a estação e o progresso de extração.' : 'Atlas session in IdleProject, showing the station and extraction progress.',
+  },
+  {
+    id: 'vega',
+    label: 'Vega',
+    image: vega,
+    alt: pt ? 'Sessão Vega no IdleProject, mostrando a estação e o progresso de extração.' : 'Vega session in IdleProject, showing the station and extraction progress.',
+  },
+];
+---
+
+<figure class="workspace" aria-labelledby="workspace-caption">
+  <fieldset class="view-options">
+    <legend class="sr-only">{pt ? 'Visualização da captura' : 'Screenshot view'}</legend>
+    {views.map(({ id, label }) => (
+      <label>
+        <input class="sr-only" type="radio" name="workspace-view" value={id} checked={id === 'both'} aria-controls={`view-${id}`} />
+        <span>
+          {id === 'both' && <Columns2 size={16} aria-hidden="true" />}
+          {id !== 'both' && <span class:list={['account-dot', id]} aria-hidden="true"></span>}
+          {label}
+        </span>
+      </label>
+    ))}
+  </fieldset>
+  <div class="view-images">
+    {views.map(({ id, image, alt }) => (
+      <div id={`view-${id}`} class:list={['view', id === 'both' && 'full-view']}>
+        <img src={image.src} width={image.width} height={image.height} alt={alt}
+          fetchpriority={id === 'both' ? 'high' : 'low'} decoding="async" />
+      </div>
+    ))}
+  </div>
+  <figcaption id="workspace-caption">
+    <span>{pt ? 'Captura com contas de teste' : 'App capture with demo accounts'}</span>
+    <a href={workspace.src}>
+      <span>{pt ? 'Imagem completa' : 'Full image'}</span>
+      <Maximize2 size={15} aria-hidden="true" />
+    </a>
+  </figcaption>
+</figure>
+
+<style>
+  .workspace {
+    min-width: 0;
+    background: var(--viewer-bg);
+    color: var(--viewer-ink);
+    border-radius: var(--radius-card);
+    overflow: clip;
+  }
+
+  .view-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem .375rem;
+    margin: 0;
+    padding: .375rem .625rem;
+    border: 0;
+    background: var(--viewer-bar);
+  }
+
+  label > span {
+    display: flex;
+    align-items: center;
+    gap: .375rem;
+    min-height: 2.75rem;
+    padding-inline: .625rem;
+    border-radius: .5rem;
+    font-size: .875rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  input:not(:checked) + span { color: var(--viewer-muted); }
+  label:hover > span { color: var(--viewer-ink); background: var(--viewer-hover); }
+  input:checked + span { color: var(--viewer-ink); background: var(--viewer-selected); }
+  input:focus-visible + span { outline: 2px solid var(--viewer-focus); outline-offset: -2px; }
+
+  .account-dot { width: .5rem; height: .5rem; flex: none; border-radius: 50%; }
+  .atlas { background: var(--atlas); }
+  .vega { background: var(--vega); }
+
+  .view-images { aspect-ratio: 8 / 5; background: var(--viewer-image); }
+  .view { display: none; height: 100%; }
+  .full-view { display: block; }
+
+  .workspace:has(input:not([value="both"]):checked) .full-view { display: none; }
+  .workspace:has(input[value="atlas"]:checked) #view-atlas,
+  .workspace:has(input[value="vega"]:checked) #view-vega { display: block; }
+
+  .view img { width: 100%; height: 100%; object-fit: contain; }
+
+  figcaption {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+    padding: .25rem .875rem;
+    color: var(--viewer-muted);
+    font-size: .8125rem;
+  }
+
+  figcaption a {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    min-height: 2.75rem;
+    color: var(--viewer-ink);
+    font-weight: 600;
+  }
+
+  figcaption a:hover { text-decoration: underline; text-underline-offset: .18em; }
+  figcaption a:focus-visible { outline-color: var(--viewer-focus); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .workspace:has(input:not([value="both"]):checked) .view img {
+      animation: inspect-session .22s ease-out both;
+    }
+
+    .workspace figcaption { animation: inspect-session .35s .1s ease-out both; }
+  }
+
+  @keyframes inspect-session {
+    from { opacity: .82; transform: translateY(.25rem); }
+  }
+
+  @media (forced-colors: active) {
+    input:checked + span { text-decoration: underline; text-underline-offset: .18em; }
+  }
+
+  @media (max-width: 30rem) {
+    .workspace { border-radius: var(--radius-media); }
+    .view-options { padding-inline: .375rem; }
+    label > span { padding-inline: .5rem; }
+    figcaption { gap: 0 .5rem; padding-inline: .625rem; }
+    .view:not(.full-view) img { object-fit: cover; object-position: center 20%; }
+  }
+</style>

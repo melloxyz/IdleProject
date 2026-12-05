@@ -1,0 +1,31 @@
+---
+title: Get started
+description: Install IdleProject, add a game by URL, and run your first isolated account.
+---
+
+import { project } from '../../../config.mjs';
+
+## Install IdleProject
+
+Open the <a href={project.links.download}>latest public release</a>, expand **Assets**, and choose the package for your system.
+
+| System | Package |
+| --- | --- |
+| Windows (x64) | Run the Setup installer or open the Portable executable from a writable folder. |
+| macOS | Open the Apple silicon (`arm64`) or Intel (`x64`) DMG and move IdleProject to Applications. |
+| Linux (x64) | Make the AppImage executable and run it. Your distribution may require FUSE. |
+
+The packages are unsigned. Follow the <a href={`${project.links.github}/blob/main/docs/distribution.md`}>download and update guide</a> to verify the file and check platform requirements.
+
+## Add your first game
+
+1. Open IdleProject and select **New tab** to open the Games Hub. Choose **Add by URL**, enter a name and the game's HTTPS URL, then select **Create**.
+2. In the game tab, select **Add account**, give the account a label, and select **Create**.
+3. Select **Start**. Sign in inside that session if the game requires it.
+4. Add and start a second account in the same tab. Select **Columns** to view both sessions side by side.
+
+## How sessions stay separate
+
+A tab holds one game URL. Each account in that tab has its own persistent session, with separate cookies and site data. Give the accounts distinct labels so you can recognize them.
+
+Stopping an account closes its view. Starting the same account again reuses that account's session, so a valid game sign-in can carry over. The game controls when a sign-in expires. To test the interface without personal data, use a public HTTPS page that requires no login.
