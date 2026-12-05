@@ -1,3 +1,8 @@
+import type {PackagePolicy} from '@shared/marketplace/policy'
+import type {MarketplaceInstallRequest} from '@shared/marketplace/request'
+import type {MarketplaceCatalogService} from '../marketplace/service'
+import {installFromMarketplace} from '../marketplace/transaction'
+import {marketplaceText} from '@shared/marketplace/text'
 import { dialog, type BrowserWindow } from 'electron'
 import { extname } from 'node:path'
 import type { WorkspaceSnapshot } from '../../shared/types'
@@ -50,9 +55,9 @@ export class ExtensionCenter {
   cancelPending():void {this.epoch++;this.companion?.invalidateAll();this.liveCompanion.invalidateAll()}
   invalidateAll():void {this.cancelPending();this.generations.invalidateAll()}
   private constructor(private registry:ExtensionRegistry|null,private readonly snapshot:()=>WorkspaceSnapshot,saved:CompanionConsentStore|null) {this.liveCompanion=new LiveCompanion(snapshot,registry,saved)}
-  static async open(root:string,version:string,snapshot:()=>WorkspaceSnapshot) {
+  static async open(root:string,version:string,snapshot:()=>WorkspaceSnapshot,policy?:PackagePolicy) {
     const saved=await CompanionConsentStore.open(root,'refresh-preference-v1',REFRESH_FILE).catch(()=>null)
-    try { return new ExtensionCenter(await ExtensionRegistry.open(root,version,id=>accountOrigin(snapshot(),id)),snapshot,saved) }
+    try { return new ExtensionCenter(await ExtensionRegistry.open(root,version,id=>accountOrigin(snapshot(),id),policy),snapshot,saved) }
     catch { return new ExtensionCenter(null,snapshot,saved) }
   }
   result(status:CenterResult['status']='ok'):CenterResult {
@@ -69,8 +74,32 @@ export class ExtensionCenter {
         const live=this.generations.resolve(id)?.origin===accountOrigin(snapshot,id)&&snapshot.accounts[id].status==='running'
         return {id,enabled,live}
       })
-      return {manifest:e.manifest,digest:e.digest,compatible:e.compatible,hasPanel:panel!==null||dashboard!==null,dashboard,panel:e.compatible&&accounts.some(a=>a.enabled&&a.live)?panel:null,accounts}
+      return {manifest:e.manifest,digest:e.digest,compatible:e.compatible,provenance:e.provenance,blocked:e.blocked,hasPanel:panel!==null||dashboard!==null,dashboard,panel:e.compatible&&accounts.some(a=>a.enabled&&a.live)?panel:null,accounts}
     })}
+  }
+  async marketplaceInstall(request:MarketplaceInstallRequest,service:MarketplaceCatalogService,host:string,window:BrowserWindow,allowed:()=>boolean):Promise<CenterResult>{
+    const registry=this.registry
+    if(!registry||this.busy||!allowed())return this.result('failed')
+    this.busy=true
+    const epoch=this.epoch,locale=this.snapshot().locale
+    const t=(key:Parameters<typeof extensionText>[1])=>extensionText(locale,key)
+    const m=(key:Parameters<typeof marketplaceText>[1])=>marketplaceText(locale,key)
+    const active=()=>this.epoch===epoch&&this.registry===registry&&allowed()&&!window.isDestroyed()&&!window.webContents.isCrashed()
+    try{
+      const status=await installFromMarketplace({request,service,registry,host,active,beforeCommit:()=>this.liveCompanion.invalidateAll(),confirm:async(selection,review)=>{
+        if(!active())return false
+        const manifest=review.manifest
+        const detail=[manifest.id,manifest.version,manifest.name[locale]??manifest.name.en,manifest.description[locale]??manifest.description.en,
+          m('publisher')+': '+selection.publisher.githubLogin+' ('+m(selection.publisher.namespace==='idleproject'?'official':'community')+')',
+          t('scope')+': '+(manifest.scope.kind==='universal'?t('all'):manifest.scope.origins.join(', ')),
+          t('requested')+': '+(manifest.permissions.join(', ')||t('none')),
+          m('digest')+': '+review.digest,m('installWarning')].join('\n')
+        const response=await dialog.showMessageBox(window,{type:'warning',title:m('marketplace'),message:m(review.previousDigest?'updateAction':'installAction'),detail,buttons:[t('cancel'),t('confirm')],defaultId:0,cancelId:0,noLink:true})
+        return response.response===1&&active()
+      }})
+      return this.result(status)
+    }catch{return this.result('failed')}
+    finally{this.busy=false}
   }
   async command(input:unknown,window:BrowserWindow,allowed:()=>boolean):Promise<CenterResult> {
     if(!validateExtensionCommand(input)) throw new Error('Invalid extension command')

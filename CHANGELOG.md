@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.22] - 2026-12-05
+
+### Added
+- Implement reviewed Marketplace downloads, installation and updates with native confirmation, persistent provenance, revocation and expiry enforcement. Production access remains disabled until trust-root provisioning.
+
 ## [0.4.21] - 2026-12-05
 
 ### Added

@@ -1,3 +1,4 @@
+import type {MarketplaceInstallRequest} from './marketplace/request'
 import type { MarketplaceCommand, MarketplaceView } from './marketplace/view'
 import type { WorkspaceAction } from './workspace'
 import type { ExtensionCommand, CenterResult } from './extensions/center'
@@ -20,6 +21,7 @@ export type WindowCommand = 'min' | 'max' | 'close' | 'isMaximized' | 'quit'
 
 export type IdleProjectAPI = {
   companionCommand: (command: CompanionCommand) => Promise<CompanionResult>
+  marketplaceInstall: (request:MarketplaceInstallRequest) => Promise<CenterResult>
   marketplaceCommand: (command: MarketplaceCommand) => Promise<MarketplaceView>
   extensionCommand: (command: ExtensionCommand) => Promise<CenterResult>
   onExtensionChanged: (handler: () => void) => () => void

@@ -1,3 +1,4 @@
+import {localOnlyPolicy,type PackagePolicy,type PackageProvenance} from '@shared/marketplace/policy'
 import { lstat } from 'node:fs/promises'
 import { parseStaticPanel, type StaticPanel } from '../../shared/extensions/center'
 import { join } from 'node:path'
@@ -11,7 +12,7 @@ import { dashboardManifestCompatible,parseDynamicDashboard,type DynamicDashboard
 export const REGISTRY_FILE = 'extensions.registry.json'
 const MAX_PACKAGES = 16, MAX_CONSENTS = 256, MAX_REGISTRY_BYTES = 26 * 1024 * 1024
 type Consent = { accountId: string; origin: string; permissions: ExtensionPermission[] }
-type Installed = { pkg: LocalPackage; consents: Consent[] }
+type Installed = { pkg: LocalPackage; consents: Consent[]; source:PackageProvenance }
 type Approval = { digest: string; previousDigest: string | null }
 type AccountOrigin = (id: string) => string | undefined
 const uuid = (id: unknown): id is string => typeof id === 'string' &&
@@ -37,15 +38,18 @@ function decodeRegistry(bytes: Buffer): Installed[] {
   const raw = parseExtensionJson(envelope.payload, MAX_REGISTRY_BYTES)
   if (!Array.isArray(raw) || raw.length > MAX_PACKAGES) throw new Error('invalid-registry')
   const ids = new Set<string>()
-  const entries = raw.map(value => {
-    const entry = exactRecord(value, ['id', 'digest', 'package', 'consents'])
+  const entries = raw.map((value):Installed => {
+    const hasSource=!!value&&typeof value==='object'&&Object.hasOwn(value,'source')
+    const entry = exactRecord(value, hasSource?['id','digest','package','consents','source']:['id','digest','package','consents'])
+    const source=hasSource?entry.source:'local-unverified'
+    if(source!=='local-unverified'&&source!=='marketplace-official'&&source!=='marketplace-community')throw Error('invalid provenance')
     if (typeof entry.package !== 'string' || !Array.isArray(entry.consents) || entry.consents.length > MAX_CONSENTS) throw new Error('invalid-registry')
     const pkg = inspectPackageText(entry.package)
     if (pkg.manifest.id !== entry.id || pkg.digest !== entry.digest || ids.has(pkg.manifest.id)) throw new Error('invalid-registry')
     ids.add(pkg.manifest.id)
     const consents = entry.consents.map(c => validateConsent(pkg, c))
     if (new Set(consents.map(c => c.accountId)).size !== consents.length) throw new Error('invalid-registry')
-    return { pkg, consents }
+    return { pkg, consents, source }
   })
   validateCaps(entries)
   return entries
@@ -53,7 +57,8 @@ function decodeRegistry(bytes: Buffer): Installed[] {
 function encodeRegistry(entries: readonly Installed[]): Buffer {
   validateCaps(entries)
   const payload = JSON.stringify(entries.map(e => ({
-    id: e.pkg.manifest.id, digest: e.pkg.digest, package: e.pkg.text, consents: e.consents
+    id: e.pkg.manifest.id, digest: e.pkg.digest, package: e.pkg.text, consents: e.consents,
+    ...(e.source==='local-unverified'?{}:{source:e.source})
   })))
   const bytes = Buffer.from(JSON.stringify({ format: 1, payload, sha256: digestBytes(Buffer.from(payload)) }))
   if (bytes.length > MAX_REGISTRY_BYTES) throw new Error('registry-limit')
@@ -69,15 +74,15 @@ export class ExtensionRegistry {
   private revision = 1
   private pendingChanges = 0
   private constructor(private readonly path: string, private readonly version: string,
-    private readonly resolveAccountOrigin: AccountOrigin, private entries: Installed[]) {}
+    private readonly resolveAccountOrigin: AccountOrigin, private entries: Installed[],private readonly policy:PackagePolicy) {}
 
-  static async open(root: string, version: string, resolveAccountOrigin: AccountOrigin): Promise<ExtensionRegistry> {
+  static async open(root: string, version: string, resolveAccountOrigin: AccountOrigin,policy:PackagePolicy=localOnlyPolicy): Promise<ExtensionRegistry> {
     const path = join(root, REGISTRY_FILE)
     try { await lstat(path) } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new ExtensionRegistry(path, version, resolveAccountOrigin, [])
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new ExtensionRegistry(path, version, resolveAccountOrigin, [],policy)
       throw error
     }
-    return new ExtensionRegistry(path, version, resolveAccountOrigin, decodeRegistry(await readRegularFile(path, MAX_REGISTRY_BYTES)))
+    return new ExtensionRegistry(path, version, resolveAccountOrigin, decodeRegistry(await readRegularFile(path, MAX_REGISTRY_BYTES)),policy)
   }
 
   private find(id: string): Installed | undefined { return this.entries.find(e => e.pkg.manifest.id === id) }
@@ -87,14 +92,15 @@ export class ExtensionRegistry {
     return entry
   }
   private replace(entry: Installed, consents: Consent[]): Installed[] {
-    return this.entries.map(e => e === entry ? { pkg: e.pkg, consents } : e)
+    return this.entries.map(e => e === entry ? { ...e, consents } : e)
   }
-  private change(build: () => Installed[] | Promise<Installed[]>): Promise<void> {
+  private change(build: () => Installed[] | Promise<Installed[]>,guard:()=>boolean=()=>true): Promise<void> {
     // Invalidate active leases synchronously, including while the write is pending.
     this.revision++
     this.pendingChanges++
     const task = this.tail.then(async () => {
       const next = await build()
+      if(!guard())throw Error('stale authorization')
       await atomicWrite(this.path, encodeRegistry(next))
       this.entries = next
     }).finally(() => { this.pendingChanges-- })
@@ -102,9 +108,9 @@ export class ExtensionRegistry {
     return task
   }
   list() {
-    return this.entries.map(({ pkg, consents }) => ({
+    return this.entries.map(({ pkg, consents,source }) => ({
       manifest: pkg.manifest, digest: pkg.digest, compatible: extensionCompatible(pkg.manifest, this.version),
-      provenance: 'local-unverified' as const, consents: structuredClone(consents)
+      provenance:source, blocked:!this.policy(pkg,source,'runtime'), consents: structuredClone(consents)
     }))
   }
   private reviewPackage(pkg: LocalPackage) {
@@ -117,37 +123,55 @@ export class ExtensionRegistry {
       previousManifest: previous?.manifest ?? null
     }
   }
-  async review(path: string) { return this.reviewPackage(await inspectLocalPackage(path, this.version)) }
+  async review(path: string) {
+    const pkg=await inspectLocalPackage(path,this.version)
+    if(!this.policy(pkg,'local-unverified','install'))throw Error('package blocked')
+    return this.reviewPackage(pkg)
+  }
+  reviewMarketplace(pkg:LocalPackage){return this.reviewPackage(inspectPackageText(pkg.text,this.version))}
+  installMarketplace(pkg:LocalPackage,approval:Approval,source:Exclude<PackageProvenance,'local-unverified'>,active:()=>boolean):Promise<void>{
+    const captured=inspectPackageText(pkg.text,this.version)
+    const guard=()=>active()&&this.policy(captured,source,'install')
+    const {digest,previousDigest}=approval
+    return this.change(()=>{
+      if(!guard())throw Error('marketplace blocked')
+      const review=this.reviewPackage(captured)
+      if(digest!==review.digest||previousDigest!==review.previousDigest)throw Error('stale-review')
+      return [...this.entries.filter(e=>e.pkg.manifest.id!==captured.manifest.id),{pkg:captured,consents:[],source}]
+    },guard)
+  }
   install(path: string, approval: Approval): Promise<void> {
     const { digest, previousDigest } = approval
+    let captured:LocalPackage|null=null
     return this.change(async () => {
-      const pkg = await inspectLocalPackage(path, this.version)
+      const pkg = captured=await inspectLocalPackage(path, this.version)
+      if(!this.policy(pkg,'local-unverified','install'))throw Error('package blocked')
       const review = this.reviewPackage(pkg)
       if (digest !== review.digest || previousDigest !== review.previousDigest) throw new Error('stale-review')
       // Upgrade clears ALL consent, even if permission names are unchanged.
-      return [...this.entries.filter(e => e.pkg.manifest.id !== pkg.manifest.id), { pkg, consents: [] }]
-    })
+      return [...this.entries.filter(e => e.pkg.manifest.id !== pkg.manifest.id), { pkg, consents: [],source:'local-unverified' }]
+    },()=>!!captured&&this.policy(captured,'local-unverified','install'))
   }
   enable(id: string, accountId: string, origin: string, requested: readonly ExtensionPermission[], digest: string): Promise<void> {
     const captured = Array.isArray(requested) ? [...requested] : requested
     return this.change(() => {
       if (typeof digest !== 'string') throw new Error('stale-extension')
       const e = this.require(id, digest)
-      if (!extensionCompatible(e.pkg.manifest, this.version) || this.resolveAccountOrigin(accountId) !== origin) throw new Error('incompatible-account')
+      if (!this.policy(e.pkg,e.source,'enable') || !extensionCompatible(e.pkg.manifest, this.version) || this.resolveAccountOrigin(accountId) !== origin) throw new Error('incompatible-account')
       const consent = validateConsent(e.pkg, { accountId, origin, permissions: captured })
       return this.replace(e, [...e.consents.filter(c => c.accountId !== accountId), consent])
-    })
+    },()=>{const e=this.find(id);return !!e&&e.pkg.digest===digest&&this.resolveAccountOrigin(accountId)===origin&&this.policy(e.pkg,e.source,'enable')})
   }
   consent(id: string, accountId: string): Consent | null {
     const e = this.find(id)
-    if (!e || !extensionCompatible(e.pkg.manifest, this.version)) return null
+    if (!e || !this.policy(e.pkg,e.source,'runtime') || !extensionCompatible(e.pkg.manifest, this.version)) return null
     const c = e.consents.find(c => c.accountId === accountId)
     return c && this.resolveAccountOrigin(accountId) === c.origin ? structuredClone(c) : null
   }
   // Fixed resource path, validated installed bytes; no arbitrary file or renderer path.
   panel(id: string, digest: string) {
     const e = this.require(id, digest)
-    if (!e.pkg.manifest.permissions.includes('panel.render') || !e.pkg.manifest.files.some(f => f.path === 'panel.json')) return null
+    if (!this.policy(e.pkg,e.source,'runtime') || !e.pkg.manifest.permissions.includes('panel.render') || !e.pkg.manifest.files.some(f => f.path === 'panel.json')) return null
     if (this.panels.has(e.pkg)) return this.panels.get(e.pkg) ?? null
     const raw = exactRecord(parseExtensionJson(e.pkg.text, 1_500_000), ['format', 'entries'])
     const entry = (raw.entries as {path:string;base64:string}[]).find(f => f.path === 'panel.json')
@@ -157,7 +181,7 @@ export class ExtensionRegistry {
   }
   dashboard(id:string,digest:string):DynamicDashboard|null{
     const e=this.require(id,digest)
-    if(!extensionCompatible(e.pkg.manifest,this.version)||!dashboardManifestCompatible(e.pkg.manifest))return null
+    if(!this.policy(e.pkg,e.source,'runtime')||!extensionCompatible(e.pkg.manifest,this.version)||!dashboardManifestCompatible(e.pkg.manifest))return null
     if(this.dashboards.has(e.pkg))return this.dashboards.get(e.pkg)??null
     const raw=exactRecord(parseExtensionJson(e.pkg.text,1_500_000),['format','entries'])
     const entry=(raw.entries as {path:string;base64:string}[]).find(f=>f.path==='dashboard.json')
@@ -178,10 +202,10 @@ export class ExtensionRegistry {
     })
   }
   revokeAccount(accountId: string): Promise<void> {
-    return this.change(() => this.entries.map(e => ({ pkg: e.pkg, consents: e.consents.filter(c => c.accountId !== accountId) })))
+    return this.change(() => this.entries.map(e => ({ ...e, consents: e.consents.filter(c => c.accountId !== accountId) })))
   }
   revokeAll(): Promise<void> {
-    return this.change(() => this.entries.map(e => ({ pkg: e.pkg, consents: [] })))
+    return this.change(() => this.entries.map(e => ({ ...e, consents: [] })))
   }
   uninstall(id: string, digest: string): Promise<void> {
     return this.change(() => {
