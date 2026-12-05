@@ -65,7 +65,7 @@ export function ExtensionSettings({initialSection='installed'}:{initialSection?:
             <div className="min-w-0 break-words"><h4 className="font-semibold">{m.name[locale]??m.name.en}</h4><p className="text-xs text-muted">{m.id} · {m.version}</p></div>
             <Button size="sm" variant="secondary" isDisabled={busy} onPress={()=>void run({kind:'remove',id:m.id,digest:e.digest})}>{t('remove')}</Button>
           </div>
-          <p className="text-xs text-muted">{t('unverified')}{!e.compatible?' · '+t('incompatible'):''}</p>
+          <p className="text-xs text-muted">{e.provenance==='marketplace-official'?marketplaceText(locale,'official'):e.provenance==='marketplace-community'?marketplaceText(locale,'community'):t('unverified')}{e.blocked?' · '+marketplaceText(locale,'blocked'):''}{!e.compatible?' · '+t('incompatible'):''}</p>
           <p className="break-words text-sm">{m.description[locale]??m.description.en}</p>
           <p className="break-words text-xs">{t('requested')}: {m.permissions.join(', ')||t('none')}</p>
           {a?<><label className="text-xs text-muted">{t('scope')}

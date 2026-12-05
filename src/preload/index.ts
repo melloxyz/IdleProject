@@ -8,6 +8,7 @@ import type { RuntimeIssue } from '@shared/resilience'
 
 const api: IdleProjectAPI = {
   companionCommand: command => ipcRenderer.invoke('idleproject:companionCommand', command),
+  marketplaceInstall: request => ipcRenderer.invoke('idleproject:marketplaceInstall',request),
   marketplaceCommand: command => ipcRenderer.invoke('idleproject:marketplaceCommand', command),
   extensionCommand: command => ipcRenderer.invoke('idleproject:extensionCommand', command),
   onExtensionChanged: handler => {

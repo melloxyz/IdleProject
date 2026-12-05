@@ -1,5 +1,6 @@
 import bundledCatalog from '../../catalog/games.json'
 import { createMarketplaceCatalogService, MarketplaceCatalogService } from './marketplace/service'
+import {validateMarketplaceInstall} from '@shared/marketplace/request'
 import { validateMarketplaceCommand } from '@shared/marketplace/view'
 import { CatalogDisk } from './catalog/disk'
 import { CatalogEngine } from './catalog/engine'
@@ -148,6 +149,8 @@ function trustedHandle(channel: string, handler: (...args: unknown[]) => unknown
 function rejectPayload(): never { recordDiagnostic('ipc-rejected'); throw new Error('Invalid IPC payload') }
 let snapshot: WorkspaceSnapshot = emptySnapshot()
 let extensionCenter: ExtensionCenter | undefined
+let marketplace:MarketplaceCatalogService|undefined
+let marketplaceTrustState:string|null=null
 let saveTimer: NodeJS.Timeout | null = null
 let workspaceReady = false
 let importing = false
@@ -495,10 +498,37 @@ function registerIpc(): void {
   const catalogDisk = new CatalogDisk(join(app.getPath('userData'), verifying ? 'games-catalog-verify' : 'games-catalog'))
   const catalogEngine = new CatalogEngine(JSON.stringify(bundledCatalog), catalogDisk, undefined, Date.now, !verifying)
   const catalogImages = new CatalogImages(catalogEngine, catalogDisk, app.getAppPath(), undefined, Date.now, !verifying)
-  const marketplace=verifying?new MarketplaceCatalogService(join(app.getPath('userData'),'marketplace-verify'),null):createMarketplaceCatalogService(join(app.getPath('userData'),'marketplace'))
+  const catalogService=marketplace
+  if(!catalogService)throw Error('Marketplace service unavailable')
+  const notifyTrust=async(force:boolean|null)=>{
+    const view=force===null?await catalogService.inspect():await catalogService.refresh(force)
+    const key=JSON.stringify([view.status,view.catalogDigest,view.revokedDigests])
+    if(marketplaceTrustState!==null&&marketplaceTrustState!==key){
+      extensionCenter?.invalidateLivePanel()
+      const contents=mainWindow?.webContents
+      if(contents&&!contents.isDestroyed()&&!contents.isCrashed()){try{contents.send('idleproject:extensionChanged')}catch{/* Shell closing */}}
+    }
+    marketplaceTrustState=key
+    return view
+  }
+  if(!verifying&&catalogService.configured){
+    void notifyTrust(false).catch(()=>undefined)
+    const timer=setInterval(()=>{if(!quitPending&&!importing)void notifyTrust(false).catch(()=>undefined)},6*3600*1000)
+    timer.unref()
+    const expiryTimer=setInterval(()=>{if(!quitPending&&!importing)void notifyTrust(null).catch(()=>undefined)},60*1000)
+    expiryTimer.unref()
+  }
+  trustedHandle('idleproject:marketplaceInstall',async request=>{
+    if(!validateMarketplaceInstall(request))return rejectPayload()
+    const window=mainWindow
+    if(!extensionCenter||!window||window.isDestroyed())return {status:'unavailable',entries:[]}
+    const result=await extensionCenter.marketplaceInstall(request,catalogService,app.getVersion(),window,()=>mainWindow===window&&!importing&&!quitPending&&!updatePreparing)
+    if(!window.isDestroyed()&&!window.webContents.isCrashed())window.webContents.send('idleproject:extensionChanged')
+    return result
+  },1)
   trustedHandle('idleproject:marketplaceCommand', command => {
     if(!validateMarketplaceCommand(command))return rejectPayload()
-    return command.kind==='inspect'?marketplace.inspect():marketplace.refresh(command.kind==='refresh')
+    return notifyTrust(command.kind==='inspect'?null:command.kind==='refresh')
   },1)
   trustedHandle('idleproject:catalogSnapshot', () => catalogEngine.snapshot())
   trustedHandle('idleproject:catalogRefresh', mode => {
@@ -720,7 +750,10 @@ function registerIpc(): void {
 
 async function startPrimary(): Promise<void> {
   recordDiagnostic('startup')
-  extensionCenter = await ExtensionCenter.open(app.getPath('userData'), app.getVersion(), () => snapshot)
+  marketplace=verifying?new MarketplaceCatalogService(join(app.getPath('userData'),'marketplace-verify'),null):createMarketplaceCatalogService(join(app.getPath('userData'),'marketplace'))
+  const initialMarketplace=await marketplace.inspect()
+  marketplaceTrustState=JSON.stringify([initialMarketplace.status,initialMarketplace.catalogDigest,initialMarketplace.revokedDigests])
+  extensionCenter = await ExtensionCenter.open(app.getPath('userData'), app.getVersion(), () => snapshot,(pkg,source,operation)=>marketplace?.packageAllowed(pkg,source,operation)===true)
   if (verifying) {
     try {
       if (upgradePhase && upgradeFixture) {
