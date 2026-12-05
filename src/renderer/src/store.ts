@@ -20,7 +20,7 @@ export type DialogKind =
   | { id: 'catalog-launch'; entry: CatalogEntry; revision: number; referral: boolean }
   | { id: 'catalog-open'; entry: CatalogEntry; revision: number }
   | { id: 'account-rename'; accountId: string }
-  | { id: 'settings'; tab?: 'updates' }
+  | { id: 'settings'; tab?: 'updates' | 'extensions' }
   | {
       id: 'confirm'
       title: string

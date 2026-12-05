@@ -4,6 +4,9 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+### Added
+- Add read-only Marketplace browsing, installed extensions, update candidates and developer resources in the Extension Center, with Games Hub entry and four locales.
+
 ## [0.4.20] - 2026-12-05
 
 ### Added

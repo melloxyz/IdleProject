@@ -1,4 +1,6 @@
 import bundledCatalog from '../../catalog/games.json'
+import { createMarketplaceCatalogService, MarketplaceCatalogService } from './marketplace/service'
+import { validateMarketplaceCommand } from '@shared/marketplace/view'
 import { CatalogDisk } from './catalog/disk'
 import { CatalogEngine } from './catalog/engine'
 import { CatalogImages } from './catalog/images'
@@ -493,6 +495,11 @@ function registerIpc(): void {
   const catalogDisk = new CatalogDisk(join(app.getPath('userData'), verifying ? 'games-catalog-verify' : 'games-catalog'))
   const catalogEngine = new CatalogEngine(JSON.stringify(bundledCatalog), catalogDisk, undefined, Date.now, !verifying)
   const catalogImages = new CatalogImages(catalogEngine, catalogDisk, app.getAppPath(), undefined, Date.now, !verifying)
+  const marketplace=verifying?new MarketplaceCatalogService(join(app.getPath('userData'),'marketplace-verify'),null):createMarketplaceCatalogService(join(app.getPath('userData'),'marketplace'))
+  trustedHandle('idleproject:marketplaceCommand', command => {
+    if(!validateMarketplaceCommand(command))return rejectPayload()
+    return command.kind==='inspect'?marketplace.inspect():marketplace.refresh(command.kind==='refresh')
+  },1)
   trustedHandle('idleproject:catalogSnapshot', () => catalogEngine.snapshot())
   trustedHandle('idleproject:catalogRefresh', mode => {
     if (mode !== 'manual' && mode !== 'stale') rejectPayload()

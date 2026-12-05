@@ -1,10 +1,13 @@
 import { useEffect, useState, useRef } from 'react'
 import { Button } from '@heroui/react'
+import { Marketplace, type MarketplaceSection } from './Marketplace'
+import { marketplaceText } from '@shared/marketplace/text'
 import { extensionText } from '@shared/extensions/centerText'
 import type { CenterResult, ExtensionCommand } from '@shared/extensions/center'
 import { useAppStore } from '../store'
 
-export function ExtensionSettings(){
+export function ExtensionSettings({initialSection='installed'}:{initialSection?:MarketplaceSection}){
+  const [section,setSection]=useState<MarketplaceSection>(initialSection)
   const snapshot=useAppStore(s=>s.snapshot)
   const locale=snapshot.locale
   const t=(key:Parameters<typeof extensionText>[1])=>extensionText(locale,key)
@@ -39,11 +42,15 @@ export function ExtensionSettings(){
   return <div className="flex flex-col gap-3" data-testid="extension-center" aria-busy={busy}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">{t('title')}</h3>
-      <div className="flex gap-2">
+      {section==='installed'?<div className="flex gap-2">
         <Button size="sm" variant="secondary" isDisabled={busy} onPress={()=>void run({kind:'list'})}>{t('refresh')}</Button>
         <Button size="sm" isDisabled={busy||result?.status==='unavailable'} onPress={()=>void run({kind:'pick'})}>{t('install')}</Button>
-      </div>
+      </div>:null}
     </div>
+    <nav aria-label={t('title')} className="flex flex-wrap gap-1 rounded-lg border border-hairline p-1">
+      {(['marketplace','installed','updates','developer'] as const).map(key=><button type="button" key={key} data-marketplace-section={key} aria-pressed={section===key} onClick={()=>setSection(key)} className={'rounded-md px-2.5 py-2 text-xs font-medium focus-visible:outline focus-visible:outline-2 '+(section===key?'bg-default-200 text-foreground':'text-muted hover:bg-canvas-soft')}>{marketplaceText(locale,key)}</button>)}
+    </nav>
+    {section!=='installed'?<Marketplace section={section} installed={result}/>:<>
     <p className="text-xs text-muted">{t('restricted')}</p>
     <div role="status" aria-live="polite" className="text-sm">
       {failed||result?.status==='failed'?t('failed'):result?.status==='unavailable'?t('unavailable'):result&&result.entries.length===0?t('empty'):null}
@@ -71,5 +78,6 @@ export function ExtensionSettings(){
         </section>
       })}
     </div>
+    </>}
   </div>
 }

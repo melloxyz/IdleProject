@@ -40,7 +40,7 @@ const SHORTCUT_LABELS: Record<ShortcutCommand, MessageKey> = {
   'account-restore-last': 'restoreLastSet'
 }
 
-export function SettingsModal({ onClose, tab }: { onClose: () => void; tab?: 'updates' }) {
+export function SettingsModal({ onClose, tab }: { onClose: () => void; tab?: 'updates' | 'extensions' }) {
   const locale = useAppStore((state) => state.snapshot.locale)
   const capturing = useAppStore((state) => state.shortcutCapturing)
 
@@ -54,7 +54,7 @@ export function SettingsModal({ onClose, tab }: { onClose: () => void; tab?: 'up
     <ShellModal
       title={t(locale, 'settings')}
       onClose={onClose}
-      className="sm:max-w-[520px]"
+      className="sm:max-w-[680px]"
       keyboardDismissDisabled={capturing !== null}
       footer={<Button onPress={onClose}>{t(locale, 'save')}</Button>}
     >
@@ -94,7 +94,7 @@ export function SettingsModal({ onClose, tab }: { onClose: () => void; tab?: 'up
           <UpdateSettings />
         </Tabs.Panel>
         <Tabs.Panel id="extensions" className="pt-4">
-          <ExtensionSettings />
+          <ExtensionSettings initialSection={tab==='extensions'?'marketplace':'installed'} />
         </Tabs.Panel>
         <Tabs.Panel id="shortcuts" className="pt-4">
           <ShortcutsSettings />
