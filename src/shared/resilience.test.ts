@@ -26,7 +26,7 @@ describe('bounded crash recovery', () => {
   })
   it('creates allowlisted diagnostics without error text, URL, or IDs', () => {
     const event = diagnosticEntry('game-load-failed', -105, new Date('2026-01-01T00:00:00Z'))
-    expect(event).toEqual({ at: '2026-01-01T00:00:00.000Z', event: 'game-load-failed', code: -105 })
+    expect(event).toEqual({ at: '2026-01-01T00:00:00.000Z', event: 'game-load-failed', diagnosticId: 'GAME-001', severity: 'warning', code: -105 })
     expect(diagnosticEntry('game-load-failed', 'https://secret.example/?token=x')).not.toHaveProperty('code')
     expect(diagnosticEntry('invalid' as never, 1)).toBeNull()
   })

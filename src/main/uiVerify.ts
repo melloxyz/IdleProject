@@ -11,6 +11,7 @@ import { hubText, type HubKey } from '@shared/catalog/hubView'
 import { LOCALES } from '@shared/types'
 import type { WorkspaceSnapshot } from '@shared/types'
 import { liveViews } from './views'
+import { flushDiagnostics } from './diagnostics'
 import { READ_MARKET_CATALOG } from './extensions/pokeidle/provider'
 import { projectCatalog } from './extensions/pokeidle/inventoryMarket'
 
@@ -756,9 +757,17 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     await writeFile(invalid,JSON.stringify({version:999}))
     dialog.showOpenDialog=async()=>({canceled:false,filePaths:[invalid]})
     let errors=0
-    dialog.showErrorBox=()=>{errors++}
+    let errorMessage=''
+    dialog.showErrorBox=(_title,message)=>{errors++;errorMessage=message}
     await click('importWorkspace','[role=dialog]')
     await until(async()=>errors===1,'invalid import rejected')
+    assert(errorMessage===t((await state()).locale,'runtimeWorkspaceImportFailed')+' (DATA-002)','localized import diagnostic missing')
+    // The sustained Companion verification variant exits this fixture earlier.
+    // Assert the diagnostic where the import is actually attempted, not in the shared security fixture.
+    await flushDiagnostics()
+    const importDiagnostics=(await readFile(join(app.getPath('userData'),'diagnostics','events.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
+    assert(importDiagnostics.some(entry=>entry.event==='workspace-import-failed'&&entry.diagnosticId==='DATA-002'&&entry.severity==='warning'),'missing persisted import diagnostic')
+    console.log('Verified F1 localized import failure and persisted DATA-002 diagnostic')
     assert((await state()).accounts[accountId]?.status==='running','invalid import modified workspace')
     dialog.showOpenDialog=async()=>({canceled:false,filePaths:[exported]})
     dialog.showMessageBox=async()=>({response:1,checkboxChecked:false})

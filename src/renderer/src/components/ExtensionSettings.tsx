@@ -1,3 +1,4 @@
+import { diagnosticDefinition, extensionDiagnostic } from '@shared/diagnosticCodes'
 import { useEffect, useState, useRef } from 'react'
 import { Button } from '@heroui/react'
 import { Marketplace, type MarketplaceSection } from './Marketplace'
@@ -54,6 +55,7 @@ export function ExtensionSettings({initialSection='installed'}:{initialSection?:
     <p className="text-xs text-muted">{t('restricted')}</p>
     <div role="status" aria-live="polite" className="text-sm">
       {failed||result?.status==='failed'?t('failed'):result?.status==='unavailable'?t('unavailable'):result&&result.entries.length===0?t('empty'):null}
+      {failed||result?.status==='failed'||result?.status==='unavailable'?<span className="ml-2 font-mono text-xs text-muted">{diagnosticDefinition(extensionDiagnostic(failed?'failed':result?.status??'failed'))?.id}</span>:null}
     </div>
     <div className="flex max-h-[48vh] flex-col gap-3 overflow-y-auto">
       {result?.entries.map(e=>{

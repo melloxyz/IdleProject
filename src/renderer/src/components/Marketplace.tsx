@@ -1,3 +1,4 @@
+import {diagnosticDefinition,marketplaceDiagnostic} from '@shared/diagnosticCodes'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {Button} from '@heroui/react'
 import {ArrowLeft,BookOpen,Package,RefreshCw,Search,ShieldCheck,Store} from 'lucide-react'
@@ -53,12 +54,13 @@ export function Marketplace({section,installed}:{section:'marketplace'|'updates'
   const close=()=>{setSelected(null);requestAnimationFrame(()=>{const button=Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>("[data-marketplace-entry]")??[]).find(b=>b.dataset.marketplaceEntry===lastEntry.current);(button??panelRef.current?.querySelector<HTMLInputElement>("input"))?.focus()})}
   const label=(row:MarketplaceRow)=>row.official?t('official'):t('community')
   const state=failed?'unavailable':view?.status??'unavailable'
+  const diagnostic=failed||view?diagnosticDefinition(marketplaceDiagnostic(state)):null
   const date=(value:number)=>new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short'}).format(value*1000)
   return <div ref={panelRef} className="flex flex-col gap-3" data-testid="marketplace-panel" aria-busy={busy} onKeyDown={e=>{if(e.key==='Escape'&&detail){e.stopPropagation();e.preventDefault();close()}}}>
     {section==='developer'?<section className="rounded-xl border border-hairline bg-canvas-soft p-4 space-y-3"><BookOpen className="size-5 text-muted" aria-hidden="true"/><h4 className="font-semibold">{t('developer')}</h4><p className="text-sm text-muted">{t('resources')}</p><div className="space-y-1 text-xs break-all"><p>{t('sdk')}: <code>docs/extensions/SDK.md</code></p><p>{t('repo')}: <code>{MARKETPLACE_REPOSITORY}</code></p></div></section>:<>
       <div className="flex flex-wrap items-start justify-between gap-2"><div><h4 className="font-semibold">{t(section)}</h4><p className="mt-1 text-xs text-muted">{t('intro')}</p></div><Button size="sm" variant="secondary" isDisabled={busy} onPress={()=>void refresh('refresh')}><RefreshCw className="size-4"/>{t('refresh')}</Button></div>
-      <div className="rounded-lg border border-hairline bg-canvas-soft p-3 text-xs" data-marketplace-status={state} role="status" aria-live="polite"><div className="flex items-center gap-2"><ShieldCheck className="size-4 shrink-0" aria-hidden="true"/>{busy?t('loading'):t(state)}</div>{view?.catalog?<p className="mt-1 text-muted">{t('revision')} {view.catalog.revision} · {t('expires')}: {date(view.catalog.expiresAt)}</p>:null}</div>
-      {feedback?<p role="status" className="text-sm">{t(feedback)}</p>:null}
+      <div className="rounded-lg border border-hairline bg-canvas-soft p-3 text-xs" data-marketplace-status={state} role="status" aria-live="polite"><div className="flex items-center gap-2"><ShieldCheck className="size-4 shrink-0" aria-hidden="true"/>{busy?t('loading'):t(state)}{!busy&&diagnostic?<span className="font-mono text-muted">{diagnostic.id}</span>:null}</div>{view?.catalog?<p className="mt-1 text-muted">{t('revision')} {view.catalog.revision} · {t('expires')}: {date(view.catalog.expiresAt)}</p>:null}</div>
+      {feedback?<p role="status" className="text-sm">{t(feedback)}{feedback==='installFailed'? <span className="ml-2 font-mono text-xs text-muted">{diagnosticDefinition('marketplace-install-failed')?.id}</span>:null}</p>:null}
       {detail?<section className="rounded-xl border border-hairline p-4 space-y-3" data-testid="marketplace-detail">
         <Button size="sm" variant="secondary" onPress={close}><ArrowLeft className="size-4"/>{t('back')}</Button>
         <h4 ref={detailRef} tabIndex={-1} className="font-semibold break-words">{detail.release.manifest.name[locale]??detail.release.manifest.name.en}</h4>

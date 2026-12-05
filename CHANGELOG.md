@@ -4,6 +4,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.25] - 2026-12-05
+
+### Added
+- Add stable local diagnostic identifiers, severity classifications, localized recovery messages and bounded error reporting for core, updater, extensions and catalog operations. No telemetry or remote reporting.
+
 ## [0.4.24] - 2026-12-05
 
 ### Added

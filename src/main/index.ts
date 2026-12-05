@@ -18,7 +18,9 @@ import { isTrustedShell, isWebUrl } from '@shared/security'
 import { validateAccountId, validateAction, validateCommand, validateNavigation, validateStage } from '@shared/ipcValidation'
 import { configureSessionPolicy } from './securityPolicy'
 import { recordDiagnostic, flushDiagnostics, openDiagnostics } from './diagnostics'
-import { RecoveryBudget, isNavigationFailure, type RuntimeIssue } from '@shared/resilience'
+import { t, type MessageKey } from '@shared/i18n'
+import { diagnosticDefinition, extensionDiagnostic, marketplaceDiagnostic } from '@shared/diagnosticCodes'
+import { RecoveryBudget, isNavigationFailure, type RuntimeIssue, type DiagnosticEvent } from '@shared/resilience'
 import iconPath from '../../assets/icon.png?asset'
 import type { WindowCommand } from '@shared/ipc'
 import type { UpdateCommand } from '@shared/updateStatus'
@@ -148,6 +150,9 @@ function trustedHandle(channel: string, handler: (...args: unknown[]) => unknown
 
 function rejectPayload(): never { recordDiagnostic('ipc-rejected'); throw new Error('Invalid IPC payload') }
 let snapshot: WorkspaceSnapshot = emptySnapshot()
+function showDiagnostic(key:MessageKey,event:DiagnosticEvent):void {
+  dialog.showErrorBox('IdleProject',t(snapshot.locale,key)+' ('+diagnosticDefinition(event)?.id+')')
+}
 let extensionCenter: ExtensionCenter | undefined
 let marketplace:MarketplaceCatalogService|undefined
 let marketplaceTrustState:string|null=null
@@ -265,7 +270,7 @@ function reportSaveFailure(): void {
   recordDiagnostic('workspace-save-failed')
   if (!saveWarningShown && !verifying && !quitPending) {
     saveWarningShown = true
-    dialog.showErrorBox('IdleProject', 'Workspace could not be saved. The previous saved version was preserved. Check disk space and permissions.')
+    showDiagnostic('runtimeWorkspaceSaveFailed','workspace-save-failed')
   }
 }
 
@@ -407,7 +412,7 @@ function createWindow(reveal = true): void {
     const delay = shellBudget.failure('shell')
     if (delay === null) {
       recordDiagnostic('shell-retry-exhausted')
-      if (!verifying) dialog.showErrorBox('IdleProject', 'The interface could not recover. Close and reopen the application. Your saved workspace is preserved.')
+      if (!verifying) showDiagnostic('runtimeShellStopped','shell-retry-exhausted')
       beginQuit()
       return
     }
@@ -500,8 +505,14 @@ function registerIpc(): void {
   const catalogImages = new CatalogImages(catalogEngine, catalogDisk, app.getAppPath(), undefined, Date.now, !verifying)
   const catalogService=marketplace
   if(!catalogService)throw Error('Marketplace service unavailable')
+  let lastDiagnosticStatus: string | undefined
   const notifyTrust=async(force:boolean|null)=>{
     const view=force===null?await catalogService.inspect():await catalogService.refresh(force)
+    if(view.status!==lastDiagnosticStatus){
+      lastDiagnosticStatus=view.status
+      const diagnostic=marketplaceDiagnostic(view.status)
+      if(diagnostic)recordDiagnostic(diagnostic)
+    }
     const key=JSON.stringify([view.status,view.catalogDigest,view.revokedDigests])
     if(marketplaceTrustState!==null&&marketplaceTrustState!==key){
       extensionCenter?.invalidateLivePanel()
@@ -512,28 +523,35 @@ function registerIpc(): void {
     return view
   }
   if(!verifying&&catalogService.configured){
-    void notifyTrust(false).catch(()=>undefined)
-    const timer=setInterval(()=>{if(!quitPending&&!importing)void notifyTrust(false).catch(()=>undefined)},6*3600*1000)
+    void notifyTrust(false).catch(()=>recordDiagnostic('marketplace-unavailable'))
+    const timer=setInterval(()=>{if(!quitPending&&!importing)void notifyTrust(false).catch(()=>recordDiagnostic('marketplace-unavailable'))},6*3600*1000)
     timer.unref()
-    const expiryTimer=setInterval(()=>{if(!quitPending&&!importing)void notifyTrust(null).catch(()=>undefined)},60*1000)
+    const expiryTimer=setInterval(()=>{if(!quitPending&&!importing)void notifyTrust(null).catch(()=>recordDiagnostic('marketplace-unavailable'))},60*1000)
     expiryTimer.unref()
   }
   trustedHandle('idleproject:marketplaceInstall',async request=>{
     if(!validateMarketplaceInstall(request))return rejectPayload()
     const window=mainWindow
-    if(!extensionCenter||!window||window.isDestroyed())return {status:'unavailable',entries:[]}
-    const result=await extensionCenter.marketplaceInstall(request,catalogService,app.getVersion(),window,()=>mainWindow===window&&!importing&&!quitPending&&!updatePreparing)
+    if(!extensionCenter||!window||window.isDestroyed()){recordDiagnostic('marketplace-install-failed');return {status:'unavailable',entries:[]}}
+    const result=await extensionCenter.marketplaceInstall(request,catalogService,app.getVersion(),window,()=>mainWindow===window&&!importing&&!quitPending&&!updatePreparing).catch(error=>{recordDiagnostic('marketplace-install-failed');throw error})
+    const diagnostic=extensionDiagnostic(result.status,true)
+    if(diagnostic)recordDiagnostic(diagnostic)
     if(!window.isDestroyed()&&!window.webContents.isCrashed())window.webContents.send('idleproject:extensionChanged')
     return result
   },1)
   trustedHandle('idleproject:marketplaceCommand', command => {
     if(!validateMarketplaceCommand(command))return rejectPayload()
-    return notifyTrust(command.kind==='inspect'?null:command.kind==='refresh')
+    return notifyTrust(command.kind==='inspect'?null:command.kind==='refresh').catch(error=>{recordDiagnostic('marketplace-unavailable');throw error})
   },1)
-  trustedHandle('idleproject:catalogSnapshot', () => catalogEngine.snapshot())
+  const observeHub=async(result:ReturnType<typeof catalogEngine.snapshot>)=>{
+    const view=await result.catch(error=>{recordDiagnostic('hub-catalog-failed');throw error})
+    if(view.state==='error'&&view.error!=='offline')recordDiagnostic('hub-catalog-failed')
+    return view
+  }
+  trustedHandle('idleproject:catalogSnapshot', () => observeHub(catalogEngine.snapshot()))
   trustedHandle('idleproject:catalogRefresh', mode => {
     if (mode !== 'manual' && mode !== 'stale') rejectPayload()
-    return catalogEngine.refresh(mode === 'manual')
+    return observeHub(catalogEngine.refresh(mode === 'manual'))
   }, 1)
   trustedHandle('idleproject:catalogImage', id => {
     if (typeof id !== 'string' || id.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) rejectPayload()
@@ -562,8 +580,11 @@ function registerIpc(): void {
   },1)
   trustedHandle('idleproject:extensionCommand', async command => {
     const window = mainWindow
-    if (!extensionCenter || !window || window.isDestroyed()) return {status:'unavailable',entries:[]}
-    const result=await extensionCenter.command(command, window, () => mainWindow === window && !importing && !quitPending && !updatePreparing)
+    if(!validateExtensionCommand(command))return rejectPayload()
+    if (!extensionCenter || !window || window.isDestroyed()){recordDiagnostic('extension-unavailable');return {status:'unavailable',entries:[]}}
+    const result=await extensionCenter.command(command, window, () => mainWindow === window && !importing && !quitPending && !updatePreparing).catch(error=>{recordDiagnostic('extension-failed');throw error})
+    const diagnostic=extensionDiagnostic(result.status)
+    if(diagnostic)recordDiagnostic(diagnostic)
     if(validateExtensionCommand(command)&&command.kind!=='list'&&!window.isDestroyed()&&!window.webContents.isCrashed())window.webContents.send('idleproject:extensionChanged')
     return result
   },1)
@@ -666,7 +687,7 @@ function registerIpc(): void {
       return true
     } catch {
       recordDiagnostic('workspace-export-failed')
-      dialog.showErrorBox('IdleProject', 'Workspace export failed. Select a writable destination outside the internal workspace files.')
+      showDiagnostic('runtimeWorkspaceExportFailed','workspace-export-failed')
       return false
     }
   })
@@ -694,7 +715,7 @@ function registerIpc(): void {
         await saveSnapshot(replacement)
         snapshot = replacement
         // Disk commit succeeded; do not report an import failure if view refresh fails.
-        try { afterSnapshotWrite() } catch { dialog.showErrorBox('IdleProject', 'Workspace imported and saved. Restart the application to refresh the views.') }
+        try { afterSnapshotWrite() } catch { recordDiagnostic('workspace-view-refresh-failed'); showDiagnostic('runtimeWorkspaceRefreshFailed','workspace-view-refresh-failed') }
         return true
       } finally {
         importing = false
@@ -702,7 +723,7 @@ function registerIpc(): void {
       }
     } catch {
       recordDiagnostic('workspace-import-failed')
-      dialog.showErrorBox('IdleProject', 'Workspace import failed. The current workspace was not replaced. Check the file format, version and disk permissions.')
+      showDiagnostic('runtimeWorkspaceImportFailed','workspace-import-failed')
       return false
     }
   })
@@ -716,6 +737,8 @@ function registerIpc(): void {
       await atomicWrite(filePath, JSON.stringify(exportGameList(snapshot)))
       return true
     } catch {
+      recordDiagnostic('workspace-export-failed')
+      showDiagnostic('runtimeWorkspaceExportFailed','workspace-export-failed')
       return false
     }
   })
@@ -734,7 +757,7 @@ function registerIpc(): void {
       return true
     } catch {
       recordDiagnostic('workspace-import-failed')
-      dialog.showErrorBox('IdleProject', 'Game list import failed. No invalid entries were imported.')
+      showDiagnostic('runtimeGameListImportFailed','workspace-import-failed')
       return false
     }
   })
@@ -809,7 +832,8 @@ async function startPrimary(): Promise<void> {
   const loaded = await loadSnapshot()
   snapshot = loaded.snapshot
   if (loaded.source === 'backup') {
-    dialog.showErrorBox('IdleProject', 'The main workspace could not be read. The last valid backup was recovered. The damaged file will be preserved.')
+    recordDiagnostic('workspace-backup-recovered')
+    showDiagnostic('runtimeWorkspaceRecovered','workspace-backup-recovered')
   }
   // Persist a validated legacy migration before running views; original files remain intact.
   if (loaded.source === 'legacy-encrypted' || loaded.source === 'legacy-plain' || loaded.source === 'legacy-empty' || loaded.source === 'backup') await saveSnapshot(snapshot)
@@ -898,7 +922,7 @@ if (!gotTheLock) {
     recordDiagnostic('main-fatal')
     // Unknown main-process state is not safe to persist. Keep the last valid disk snapshot.
     void Promise.race([flushDiagnostics(), new Promise(resolve => setTimeout(resolve, 1500))]).finally(() => {
-      if (!verifying) dialog.showErrorBox('IdleProject', 'An unexpected application error occurred. Restart IdleProject. The last saved workspace was preserved.')
+      if (!verifying) showDiagnostic('runtimeFatal','main-fatal')
       app.exit(1)
     })
   })
@@ -908,7 +932,7 @@ if (!gotTheLock) {
     void startPrimary().catch((error) => {
       recordDiagnostic('startup-failed')
       console.error('Startup failed', error instanceof Error ? error.name : 'Unknown error')
-      dialog.showErrorBox('IdleProject', 'Could not open the workspace or its backup. Existing data was not overwritten. Check the profile directory, file version and encryption availability.')
+      showDiagnostic('runtimeStartupFailed','startup-failed')
       void flushDiagnostics().finally(() => app.exit(1))
     })
   })
@@ -948,7 +972,7 @@ if (!gotTheLock) {
     })().catch(() => {
       recordDiagnostic('shutdown-failed')
       quitPending = false
-      dialog.showErrorBox('IdleProject', 'Unable to complete shutdown. Please retry.')
+      showDiagnostic('runtimeShutdownFailed','shutdown-failed')
     })
   })
   app.on('window-all-closed', () => {

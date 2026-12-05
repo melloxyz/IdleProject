@@ -1,4 +1,8 @@
-import { BrowserWindow, type WebContents } from 'electron'
+import { app, BrowserWindow, type WebContents } from 'electron'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { diagnosticDefinition } from '@shared/diagnosticCodes'
+import { flushDiagnostics } from './diagnostics'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { applyStage, liveViews } from './views'
@@ -54,6 +58,8 @@ export async function verifyCoreSecurity(chrome: BrowserWindow, preload: string)
     await foreign.loadURL(url)
     assert(await foreign.webContents.executeJavaScript('typeof window.idleproject === "object"'), 'foreign preload probe unavailable')
     assert(await rejected(foreign.webContents, 'window.idleproject.getState()'), 'foreign renderer received state')
+    assert(await rejected(foreign.webContents, 'window.idleproject.reportRuntimeIssue("renderer-operation")'), 'foreign renderer could write diagnostics')
+    assert(await rejected(contents, 'window.idleproject.reportRuntimeIssue("https://private.invalid/secret")'), 'arbitrary diagnostic payload accepted')
     assert(await contents.executeJavaScript('window.idleproject.marketplaceCommand({kind:"inspect"}).then(s=>s.status==="unconfigured"&&s.catalog===null&&!s.fresh)'), 'Marketplace verification root gate failed')
     assert(await rejected(contents, 'window.idleproject.marketplaceCommand({kind:"refresh",url:"https://evil.invalid"})'), 'Marketplace arbitrary URL accepted')
     assert(await rejected(contents, 'window.idleproject.marketplaceCommand({kind:"install"})'), 'Marketplace mutation accepted')
@@ -161,6 +167,21 @@ export async function verifyCoreSecurity(chrome: BrowserWindow, preload: string)
     await waitFor(() => !contents.isCrashed() && !contents.isLoadingMainFrame(), 'shell renderer recovery')
     assert(await contents.executeJavaScript('window.idleproject.getState().then(s=>s.accounts[' + JSON.stringify(accountId) + '].status==="closed")'), 'shell recovery lost workspace state')
     console.log('Verified shell renderer recovery and retained workspace state')
+    await flushDiagnostics()
+    const raw = await readFile(join(app.getPath('userData'), 'diagnostics', 'events.jsonl'), 'utf8')
+    const entries = raw.trim().split('\n').map(line => JSON.parse(line))
+    for (const entry of entries) {
+      const definition = diagnosticDefinition(entry.event)
+      assert(definition && entry.diagnosticId === definition.id && entry.severity === definition.severity, 'invalid diagnostic metadata')
+      assert(Object.keys(entry).every(key => ['at','event','diagnosticId','severity','code'].includes(key)), 'unexpected diagnostic field')
+      assert(typeof entry.at === 'string' && Number.isFinite(Date.parse(entry.at)), 'invalid timestamp')
+      assert(entry.code === undefined || (Number.isInteger(entry.code) && Math.abs(entry.code) <= 65536), 'invalid diagnostic code')
+    }
+    for (const event of ['startup','ipc-rejected','marketplace-install-failed','game-crash','game-retry','game-recovered','game-retry-exhausted','shell-crash']) {
+      assert(entries.some(entry => entry.event === event), 'missing diagnostic: '+event)
+    }
+    assert(!raw.includes(accountId) && !raw.includes(url) && !raw.includes('private.invalid') && !raw.includes('file:///secret'), 'private context in diagnostic file')
+    console.log('Verified F1 real IPC rejection, safe structured diagnostics, Marketplace failure, game/shell crash recovery')
     console.log('Verified core security: trusted IPC, malformed payloads, foreign sender, remote bridge isolation, permissions, popup partition and recursive policy, shell navigation')
   } finally {
     if (foreign && !foreign.isDestroyed()) foreign.destroy()
