@@ -4,6 +4,9 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+### Added
+- Implement the main-process authenticated Marketplace catalog service, signed key delegation, bounded transport and durable trust history. Production access remains disabled until trust-root provisioning.
+
 ## [0.4.19] - 2026-12-05
 
 ### Added
