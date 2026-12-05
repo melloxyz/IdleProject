@@ -1,14 +1,13 @@
 import type { KeyObject } from 'node:crypto'
-import type { MarketplaceCatalog } from '@shared/marketplace/catalog'
+import type { MarketplaceStatus, MarketplaceView } from '@shared/marketplace/view'
+export type { MarketplaceStatus, MarketplaceView } from '@shared/marketplace/view'
 import { MarketplaceDisk, type StoredMarketplace } from './disk'
 import { advanceMarketplaceHistory, emptyMarketplaceHistory } from './history'
 import { authenticateMarketplaceBundle } from './trust'
 import { MarketplaceTransportError, requestMarketplaceBundle } from './transport'
 
 export const marketplaceRefreshSeconds=6*3600
-export type MarketplaceStatus='unconfigured'|'unavailable'|'fresh'|'offline-fresh'|'expired'|'clock-rollback'|'rejected'|'storage-error'
-export type MarketplaceView=Readonly<{status:MarketplaceStatus;catalog:MarketplaceCatalog|null;catalogDigest:string|null;revokedDigests:readonly string[];checkedAt:number|null;fresh:boolean}>
-// No IPC, package access or authorization here. CM3 will schedule refresh and expose
+// No package access or authorization here. CM3 schedules refresh and exposes
 // read-only results; CM4 must recheck the exact trusted digest before install/update.
 export class MarketplaceCatalogService{
   private readonly disk:MarketplaceDisk|null

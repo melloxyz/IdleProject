@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react'
 import { Button } from '@heroui/react'
 import { Gamepad2, Search, Plus, RefreshCw, ArrowLeft, X, Globe, Star, Library, Handshake, HeartHandshake, Play, Info, Leaf, Swords, Castle, Compass, Sprout, Timer, ArrowUpRight } from 'lucide-react'
+import { marketplaceText } from '@shared/marketplace/text'
 import { COMMUNITY_LINKS } from '@shared/catalog/community'
 import { coverTheme } from '@shared/catalog/coverTheme'
 import { ArtworkQueue } from '@shared/catalog/artworkQueue'
@@ -204,6 +205,7 @@ export function GamesHub() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => refresh('manual')} aria-label={h('refresh')}><RefreshCw className="size-4" />{h('refresh')}</Button>
+          <Button size="sm" variant="secondary" data-marketplace-open onPress={()=>useAppStore.getState().setDialog({id:'settings',tab:'extensions'})}>{marketplaceText(locale,'open')}</Button>
           <Button size="sm" onPress={manual}><Plus className="size-4" />{h('manual')}</Button>
         </div>
       </header>

@@ -213,6 +213,13 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       }
       await extClick('title')
       await until(()=>run('Boolean(document.querySelector("[data-testid=extension-center]"))'),'extension center')
+      await until(()=>run('(()=>{const b=document.querySelector("[data-marketplace-section=marketplace]");if(!b)return false;b.click();return true})()'),'open Marketplace section')
+      await until(()=>run('Boolean(document.querySelector("[data-marketplace-status=unconfigured]"))'),'Marketplace production disabled state')
+      await until(()=>run('(()=>{const b=document.querySelector("[data-marketplace-section=updates]");if(!b)return false;b.click();return true})()'),'open Marketplace updates')
+      await until(()=>run('Boolean(document.querySelector("[data-testid=marketplace-panel]"))'),'Marketplace updates mounted')
+      await until(()=>run('(()=>{const b=document.querySelector("[data-marketplace-section=developer]");if(!b)return false;b.click();return true})()'),'open Marketplace developer resources')
+      await until(()=>run('document.querySelector("[data-testid=marketplace-panel]")?.textContent.includes("melloxyz/IdleProject-Marketplace")'),'Marketplace developer contract')
+      await until(()=>run('(()=>{const b=document.querySelector("[data-marketplace-section=installed]");if(!b)return false;b.click();return true})()'),'return to installed extensions')
       dialog.showOpenDialog=async()=>({canceled:false,filePaths:[packageFile]})
       dialog.showMessageBox=async()=>({response:0,checkboxChecked:false})
       await extClick('install')
