@@ -43,7 +43,8 @@ function fields(value: unknown, required: readonly string[], optional: readonly 
 
 // Parse only bounded JSON text; reject ambiguous keys and excessive nesting before
 // returning data. JSON.parse alone silently accepts duplicate object keys.
-export function parseExtensionJson(text: string, maxBytes: number): unknown {
+export function parseExtensionJson(text: string, maxBytes: number, maxTokens: number = extensionLimits.jsonTokens): unknown {
+  if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 250_000) rejectExtension('limit')
   if (typeof text !== 'string' || text.length > maxBytes || new TextEncoder().encode(text).length > maxBytes) rejectExtension('limit')
   let value: unknown
   try { value = JSON.parse(text) } catch { rejectExtension('invalid-json') }
@@ -59,7 +60,7 @@ export function parseExtensionJson(text: string, maxBytes: number): unknown {
         pos += text[pos] === '\\' ? 2 : 1
       }
     } else if (!'{}[]:,'.includes(char)) continue
-    if (++count > extensionLimits.jsonTokens) rejectExtension('limit')
+    if (++count > maxTokens) rejectExtension('limit')
     const raw = text.slice(start, pos + 1)
     if (raw === '{' || raw === '[') {
       stack.push(raw === '{' ? new Set<string>() : null)

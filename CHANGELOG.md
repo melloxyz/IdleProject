@@ -4,6 +4,9 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+### Added
+- Define and validate the Community Marketplace catalog contract, including compatibility, freshness, identity and revocation rules. No runtime marketplace is enabled yet.
+
 ## [0.4.18] - 2026-12-04
 
 ### Changed
