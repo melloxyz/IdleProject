@@ -7,6 +7,7 @@ import type { CatalogLaunchRequest } from './catalog/launch'
 import type { MetricsPayload, NavigationState, StageReport, WorkspaceSnapshot } from './types'
 import type { UpdateCommand, UpdateStatus } from './updateStatus'
 import type { RuntimeIssue } from './resilience'
+import type { SupportMetadata } from './support'
 import type { CatalogSnapshot, CatalogRefreshMode } from './catalog/status'
 
 export type NavCommand =
@@ -41,6 +42,7 @@ export type IdleProjectAPI = {
   importGameList: () => Promise<boolean>
   getVersion: () => Promise<string>
   getPlatform: () => Promise<NodeJS.Platform>
+  getSupportMetadata: () => Promise<SupportMetadata>
   isPortable: () => Promise<boolean>
   openDiagnostics: () => Promise<boolean>
   reportRuntimeIssue: (issue: 'renderer-boundary' | 'renderer-operation') => Promise<void>

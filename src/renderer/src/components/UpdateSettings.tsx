@@ -1,4 +1,5 @@
 import { diagnosticDefinition, updateDiagnostic } from '@shared/diagnosticCodes'
+import { createSupportContext } from '@shared/support'
 import { Button } from '@heroui/react'
 import { t, type MessageKey } from '@shared/i18n'
 import { updateActions, type UpdateCommand, type UpdateStatus } from '@shared/updateStatus'
@@ -32,7 +33,7 @@ export function UpdateSettings() {
     <section className="flex flex-col gap-3 text-sm" aria-label={t(locale, 'updates')}>
       <p className="text-muted">{t(locale, 'updateInstalledVersion')} {version ?? '-'}</p>
       <p role="status">{t(locale, updateLabel(status))}{'version' in status && status.version ? ' · v' + status.version : ''}</p>
-      {status.phase === 'error' ? <p className="text-xs text-muted font-mono">{diagnosticDefinition(updateDiagnostic(status))?.id}</p> : null}
+      {status.phase === 'error' ? <p className="text-xs text-muted font-mono">{diagnosticDefinition(updateDiagnostic(status))?.id} <button type="button" className="font-sans text-signal" onClick={() => {const context=createSupportContext(updateDiagnostic(status));if(context)useAppStore.getState().setDialog({id:'support',context})}}>{t(locale,'supportBug')}</button></p> : null}
       {status.phase === 'downloading' ? <progress aria-label={t(locale, 'updateGetting')} className="w-full" max={100} value={status.percent}>{status.percent}%</progress> : null}
       {'notes' in status && status.notes ? (
         <div className="rounded-md border border-hairline p-3">

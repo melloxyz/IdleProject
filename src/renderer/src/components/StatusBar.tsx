@@ -1,4 +1,5 @@
 import { diagnosticDefinition } from '@shared/diagnosticCodes'
+import { createSupportContext } from '@shared/support'
 import { hubText } from '@shared/catalog/hubView'
 import { updateLabel } from './UpdateSettings'
 import { useShallow } from 'zustand/react/shallow'
@@ -50,6 +51,7 @@ export function StatusBar() {
   return (
     <footer className="flex h-8 items-center gap-3 border-t border-hairline bg-canvas px-4 font-mono text-xs tabular-nums text-muted">
       {issue ? <button className="max-w-64 truncate text-signal" role="status" title={t(locale, issueLabel[issue]) + (diagnostic && diagnostic.severity !== 'info' ? ' (' + diagnostic.id + ')' : '')} onClick={() => useAppStore.getState().setRuntimeIssue(null)}>{t(locale, issueLabel[issue])}</button> : <span className="text-signal">{t(locale, 'statusReady')}</span>}
+      {diagnostic && diagnostic.severity !== 'info' ? <button type="button" className="max-w-32 truncate text-signal hover:text-foreground" title={t(locale,'supportBug')} onClick={() => {const context=createSupportContext(issue);if(context)useAppStore.getState().setDialog({id:'support',context})}}>{t(locale,'supportBug')}</button>:null}
       <span>{hubOpen ? hubText(locale,'title') : tab?.name ?? '-'}</span>
       <span>{tab ? t(locale, layoutLabel[tab.layout]) : '-'}</span>
       <span>{account?.name ?? '-'}</span>
