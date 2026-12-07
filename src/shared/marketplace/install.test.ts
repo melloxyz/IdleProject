@@ -77,12 +77,15 @@ describe('CM4 serialized install and runtime policy',()=>{
     })
     expect(registry.list()[0].provenance).toBe('marketplace-community')
     expect(registry.list()[0].consents).toEqual([])
+    expect(registry.supportPublicExtensions()).toEqual([{id:manifest.id,version:manifest.version}])
     registry=await ExtensionRegistry.open(dir,'0.4.21',()=> 'https://example.test',policy)
     expect(registry.list()[0].provenance).toBe('marketplace-community')
     const account='a0b1c2d3-e4f5-4678-9abc-0123456789ab'
     await registry.enable(manifest.id,account,'https://example.test',['panel.render'],pkg.digest)
     expect(registry.authority(manifest.id,account)).not.toBeNull()
+    expect(registry.supportPublicExtensions()).toEqual([{id:manifest.id,version:manifest.version}])
     time=now+1000
+    expect(registry.supportPublicExtensions()).toEqual([])
     expect(registry.authority(manifest.id,account)).not.toBeNull()
     await expect(service.withFreshCatalog(req.catalogDigest,async()=>true)).rejects.toThrow()
     time=now+1001

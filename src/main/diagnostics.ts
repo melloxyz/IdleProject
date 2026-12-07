@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { DiagnosticLog } from '@shared/diagnosticLog'
 import { DiagnosticThrottle } from '@shared/diagnosticCodes'
 import type { DiagnosticEvent } from '@shared/resilience'
+import { readSupportDiagnostics, type SupportDiagnosticsResult } from './supportDiagnostics'
 
 let log: DiagnosticLog | undefined
 let warned = false
@@ -18,6 +19,25 @@ export function recordDiagnostic(event: DiagnosticEvent, code?: unknown): void {
   })
 }
 export function flushDiagnostics(): Promise<void> { return log?.flush() ?? Promise.resolve() }
+let collection:Promise<SupportDiagnosticsResult>|undefined
+/** Only call after explicit opt-in from a trusted support request. Coalesce concurrent reads. */
+export function collectSupportDiagnostics():Promise<SupportDiagnosticsResult>{
+  if(collection)return collection
+  const task=(async():Promise<SupportDiagnosticsResult>=>{
+    let timer:ReturnType<typeof setTimeout>|undefined
+    try{
+      const flushed=await Promise.race([
+        flushDiagnostics().then(()=>true),
+        new Promise<boolean>(resolve=>{timer=setTimeout(()=>resolve(false),1500)})
+      ])
+      if(!flushed)return {status:'unavailable',events:[]}
+      return await readSupportDiagnostics(app.getPath('userData'))
+    }catch{return {status:'unavailable',events:[]}}
+    finally{if(timer!==undefined)clearTimeout(timer)}
+  })()
+  collection=task.finally(()=>{collection=undefined})
+  return collection
+}
 export async function openDiagnostics(): Promise<boolean> {
   try {
     await mkdir(directory(), { recursive: true })

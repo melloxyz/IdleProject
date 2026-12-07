@@ -8,7 +8,7 @@ import { CatalogImages } from './catalog/images'
 import { planCatalogLaunch, validateCatalogLaunch } from '@shared/catalog/launch'
 import { LaunchReceipts, validLaunchId } from '@shared/catalog/launchReceipts'
 import { newId } from '@shared/ids'
-import { BrowserWindow, Menu, app, dialog, ipcMain, nativeImage, protocol, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { BrowserWindow, Menu, app, clipboard, dialog, ipcMain, nativeImage, protocol, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { realpath, writeFile } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
 import { canLaunchAtStartup, portableDataPath } from '@shared/portable'
@@ -17,7 +17,10 @@ import { fileURLToPath } from 'node:url'
 import { isTrustedShell, isWebUrl } from '@shared/security'
 import { validateAccountId, validateAction, validateCommand, validateNavigation, validateStage } from '@shared/ipcValidation'
 import { configureSessionPolicy } from './securityPolicy'
-import { recordDiagnostic, flushDiagnostics, openDiagnostics } from './diagnostics'
+import { recordDiagnostic, flushDiagnostics, openDiagnostics, collectSupportDiagnostics } from './diagnostics'
+import { SupportReviewSession } from './supportReview'
+import { saveReviewedSupportFile } from './supportExport'
+import { validateSupportReviewRequest,validateSupportExportRequest } from '@shared/supportReview'
 import { supportMetadata } from '@shared/support'
 import { t, type MessageKey } from '@shared/i18n'
 import { diagnosticDefinition, extensionDiagnostic, marketplaceDiagnostic } from '@shared/diagnosticCodes'
@@ -127,6 +130,22 @@ const preloadPath = fileURLToPath(new URL('../preload/index.cjs', import.meta.ur
 const gotTheLock = app.requestSingleInstanceLock()
 
 let mainWindow: BrowserWindow | null = null
+const supportReview=new SupportReviewSession({
+  metadata:()=>supportMetadata({version:app.getVersion(),platform:process.platform,arch:process.arch}),
+  diagnostics:collectSupportDiagnostics,
+  extensions:()=>extensionCenter?.supportPublicExtensions()??null,
+  copy:async text=>{await clipboard.writeText(text);return true},
+  save:async(text,format,allowed)=>{
+    const window=mainWindow
+    if(!window||window.isDestroyed())return 'cancelled'
+    const active=()=>allowed()&&mainWindow===window&&!window.isDestroyed()&&!importing&&!quitPending&&!updatePreparing
+    if(!active())return 'cancelled'
+    const extension=format==='json'?'json':'txt'
+    const result=await dialog.showSaveDialog(window,{title:t(snapshot.locale,'supportReview'),defaultPath:'idleproject-support-report.'+extension,filters:[{name:extension.toUpperCase(),extensions:[extension]}]})
+    if(result.canceled||!result.filePath||!active())return 'cancelled'
+    return saveReviewedSupportFile(result.filePath,app.getPath('userData'),text,format,active)
+  }
+})
 const shellFile = new URL('../renderer/index.html', import.meta.url).href
 const shellUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL ? process.env.ELECTRON_RENDERER_URL : shellFile
 
@@ -438,12 +457,14 @@ function createWindow(reveal = true): void {
       recoverShell()
     }
   })
+  contents.on('did-start-navigation',details=>{if(details.isMainFrame)supportReview.invalidate()})
   contents.on('render-process-gone', (_event, details) => {
+    supportReview.invalidate()
     extensionCenter?.cancelPending()
     recordDiagnostic('shell-crash', details.exitCode)
     recoverShell()
   })
-  contents.on('destroyed', () => { extensionCenter?.cancelPending(); if (shellTimer) clearTimeout(shellTimer) })
+  contents.on('destroyed', () => { supportReview.invalidate(); extensionCenter?.cancelPending(); if (shellTimer) clearTimeout(shellTimer) })
   loadShell()
 }
 
@@ -705,6 +726,7 @@ function registerIpc(): void {
         buttons: ['Cancel', 'Import'], defaultId: 0, cancelId: 0
       })
       if (response.response !== 1 || importing || quitPending || pendingRemovals.size) return false
+      supportReview.invalidate()
       importing = true
       try {
         await extensionCenter?.revokeAll()
@@ -765,6 +787,17 @@ function registerIpc(): void {
   trustedHandle('idleproject:version', () => app.getVersion())
   trustedHandle('idleproject:platform', () => process.platform)
   trustedHandle('idleproject:supportMetadata', () => supportMetadata({version:app.getVersion(),platform:process.platform,arch:process.arch}))
+  trustedHandle('idleproject:prepareSupportReport',request=>{
+    if(!validateSupportReviewRequest(request))rejectPayload()
+    if(updatePreparing)return null
+    return supportReview.prepare(request)
+  },1)
+  trustedHandle('idleproject:exportSupportReport',request=>{
+    if(!validateSupportExportRequest(request))rejectPayload()
+    if(updatePreparing)return 'busy'
+    return supportReview.export(request)
+  },1)
+  trustedHandle('idleproject:invalidateSupportReport',()=>supportReview.invalidate())
   trustedHandle('idleproject:portable', () => portable)
   trustedHandle('idleproject:getUpdateStatus', getUpdateStatus)
   trustedHandle('idleproject:updateCommand', (command) => {
@@ -878,6 +911,7 @@ async function startPrimary(): Promise<void> {
       persist: async () => {
         if (quitPending || importing || !workspaceReady || pendingRemovals.size) throw new Error('Workspace busy')
         updatePreparing = true
+        supportReview.invalidate()
         quitPending = true
         extensionCenter?.invalidateAll()
         cancelRecovery()
@@ -917,6 +951,7 @@ if (!gotTheLock) {
   process.on('uncaughtException', () => {
     if (fatalPending) return
     fatalPending = true
+    supportReview.invalidate()
     quitPending = true
     extensionCenter?.invalidateAll()
     cancelRecovery()
@@ -943,6 +978,7 @@ if (!gotTheLock) {
     event.preventDefault()
     if (importing) { quitAfterImport = true; return }
     if (quitPending) return
+    supportReview.invalidate()
     quitPending = true
     extensionCenter?.invalidateAll()
     cancelRecovery()

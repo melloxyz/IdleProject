@@ -4,6 +4,12 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.28] - 2026-12-07
+
+### Added
+- Prepare local support reports with optional bounded diagnostics, verified public extension versions and minimal app metadata. Optional data is off by default.
+- Review sanitized plain text or JSON reports before copying or saving the exact reviewed content locally. No automatic submission or screenshot capture.
+
 ## [0.4.27] - 2026-12-07
 
 ### Added

@@ -1,11 +1,12 @@
-import { app, dialog, BrowserWindow, type Session, type WebContents } from 'electron'
+import { app, clipboard, dialog, BrowserWindow, type Session, type WebContents } from 'electron'
 import { companionText } from '@shared/extensions/companion'
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import { extensionText } from '@shared/extensions/centerText'
 import { once } from 'node:events'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { t, type MessageKey } from '@shared/i18n'
 import { hubText, type HubKey } from '@shared/catalog/hubView'
 import { LOCALES } from '@shared/types'
@@ -745,14 +746,51 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     await click('supportReview','[role=dialog]')
     await until(()=>run('!!document.querySelector("#support-validation")'),'support required validation')
     const setSupportField=async(id:string,value:string)=>run('(()=>{const e=document.getElementById('+JSON.stringify(id)+');if(!e)throw Error("missing support field");const proto=e.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,"value").set.call(e,'+JSON.stringify(value)+');e.dispatchEvent(new Event("input",{bubbles:true}))})()')
-    await setSupportField('support-summary','Synthetic F2 title')
-    await setSupportField('support-description','Synthetic report text')
-    await until(()=>run('document.querySelector("#support-description").value==="Synthetic report text"'),'support draft input')
-    await until(()=>run('document.querySelectorAll("[data-support-page=form] input[type=checkbox]")[0]?.checked===true'),'support metadata loaded')
-    await run('document.querySelectorAll("[data-support-page=form] input[type=checkbox]")[0].click()')
+    await setSupportField('support-summary','Synthetic F3 title')
+    await setSupportField('support-description','Synthetic report text token=privateFixtureToken')
+    await until(()=>run('document.querySelector("#support-description").value==="Synthetic report text token=privateFixtureToken"'),'support draft input')
+    assert(await run('Array.from(document.querySelectorAll("[data-support-opt]")).every(el=>!el.checked)'),'support optional data selected by default')
     await click('supportReview','[role=dialog]')
     await until(()=>run('!!document.querySelector("[data-support-review]")'),'support preview')
-    assert(await run('(()=>{const el=document.querySelector("[data-support-review]");return el.textContent.includes("Synthetic F2 title")&&el.textContent.includes("Synthetic report text")&&!el.textContent.includes('+JSON.stringify(app.getVersion())+')&&!el.textContent.includes("E2E Player")})()'),'support opt-out and minimal preview')
+    assert(await run('(()=>{const el=document.querySelector("[data-support-review]");return el.textContent.includes("Synthetic F3 title")&&el.textContent.includes("Synthetic report text")&&!el.textContent.includes("privateFixtureToken")&&!el.textContent.includes('+JSON.stringify(app.getVersion())+')&&!el.textContent.includes("E2E Player")})()'),'support sanitized opt-out preview')
+    assert(await run('!document.querySelector("[data-support-confirm]").checked'),'support explicit review')
+    const supportOutput=await mkdtemp(join(tmpdir(),'idleproject-e2e-support-'))
+    try {
+      const reviewedContent=await run('document.querySelector("[data-support-review]").textContent') as string
+      const reportPath=join(supportOutput,'report.txt')
+      dialog.showSaveDialog=async()=>({canceled:false,filePath:reportPath})
+      await run('document.querySelector("[data-support-confirm]").click()')
+      await click('supportBundleSave','[role=dialog]')
+      await until(()=>run('!!document.querySelector("[data-support-export-result=saved]")'),'F3 saved result')
+      assert(await readFile(reportPath,'utf8')===reviewedContent,'F3 file differs from reviewed content')
+      await click('supportBundleAgain','[role=dialog]')
+      await until(()=>run('!!document.querySelector("[data-support-confirm]")&&!document.querySelector("[data-support-confirm]").disabled'),'F3 new review')
+      dialog.showSaveDialog=async()=>({canceled:true,filePath:''})
+      await run('document.querySelector("[data-support-confirm]").click()')
+      await click('supportBundleSave','[role=dialog]')
+      await until(()=>run('!!document.querySelector("[data-support-export-result=cancelled]")'),'F3 cancellation')
+      await click('supportEdit','[role=dialog]')
+      await until(()=>run('!!document.querySelector("[data-support-page=form]")'),'F3 edit after review')
+      await run('document.querySelector("[data-support-opt=metadata]").click();document.querySelector("[data-support-opt=events]").click();document.querySelector("[data-support-opt=extensions]").click()')
+      await run('(()=>{const el=document.querySelector("#support-format");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(el,"json");el.dispatchEvent(new Event("change",{bubbles:true}))})()')
+      await click('supportReview','[role=dialog]')
+      await until(()=>run('!!document.querySelector("[data-support-review]")'),'F3 JSON preview')
+      const jsonContent=await run('document.querySelector("[data-support-review]").textContent') as string
+      const json=JSON.parse(jsonContent)
+      assert(json.schemaVersion===1&&json.metadata.version===app.getVersion()&&Array.isArray(json.events)&&json.events.length<=50&&!jsonContent.includes('privateFixtureToken')&&!jsonContent.includes('E2E Player'),'F3 selected sanitized context')
+      const originalClipboard=clipboard.writeText
+      let copied=''
+      try{
+        clipboard.writeText=async(text:string)=>{copied=text}
+        await run('document.querySelector("[data-support-confirm]").click()')
+        await click('supportBundleCopy','[role=dialog]')
+        await until(()=>run('!!document.querySelector("[data-support-export-result=copied]")'),'F3 copied result')
+        assert(copied===jsonContent,'F3 clipboard adapter bytes differ from reviewed content')
+      }finally{clipboard.writeText=originalClipboard}
+    }finally{
+      dialog.showSaveDialog=originalSave
+      await rm(supportOutput,{recursive:true,force:true})
+    }
     await click('supportClose','[role=dialog]')
     await until(()=>run('!!document.querySelector("[data-support-page=discard]")'),'support discard confirmation')
     await click('supportKeep','[role=dialog]')
@@ -774,7 +812,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await until(()=>run('!document.querySelector("[role=dialog]")'),'support localized close')
     }
     await run('window.idleproject.dispatch('+JSON.stringify({type:'prefs/locale',locale:supportLocale})+')')
-    console.log('Verified F2 local support form, metadata opt-out, discard, four locales and native session retention')
+    console.log('Verified F3 local support form, default opt-out, sanitized exact previews, saved file equality, clipboard adapter equality, cancellation, discard, four locales and native session retention')
     await click('layoutSingle','header')
     await until(async()=> (await state()).tabs.find(tab=>tab.id===tabId)?.layout==='single','change layout')
     await click('settings','header')
