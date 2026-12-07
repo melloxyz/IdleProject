@@ -113,6 +113,12 @@ export class ExtensionRegistry {
       provenance:source, blocked:!this.policy(pkg,source,'runtime'), consents: structuredClone(consents)
     }))
   }
+  /** Only known public package identities, without inspecting or copying account consents. */
+  supportPublicExtensions():{id:string;version:string}[]{
+    return this.entries.filter(({pkg,source})=>source!=='local-unverified'&&this.policy(pkg,source,'enable'))
+      .map(({pkg})=>({id:pkg.manifest.id,version:pkg.manifest.version}))
+      .sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0).slice(0,20)
+  }
   private reviewPackage(pkg: LocalPackage) {
     const previous = this.find(pkg.manifest.id)?.pkg
     if (previous && compareUpdateVersions(pkg.manifest.version, previous.manifest.version) <= 0) throw new Error('duplicate-or-downgrade')

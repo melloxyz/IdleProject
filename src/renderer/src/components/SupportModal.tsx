@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@heroui/react'
 import { Bug, LifeBuoy, Lightbulb, MessageSquare } from 'lucide-react'
 import { t, type MessageKey } from '@shared/i18n'
-import { emptySupportDraft, hasSupportDraft, reviewSupportDraft, SUPPORT_LIMITS, supportMetadata, type SupportContext, type SupportDraft, type SupportKind, type SupportMetadata } from '@shared/support'
+import { emptySupportDraft, hasSupportDraft, reviewSupportDraft, SUPPORT_LIMITS, type SupportContext, type SupportDraft, type SupportKind } from '@shared/support'
+import type { SupportPreview,SupportFormat,SupportSelection,SupportExportResult } from '@shared/supportReview'
 import { useAppStore } from '../store'
 import { ShellModal } from './ShellModal'
 
@@ -22,18 +23,21 @@ export function SupportModal({onClose,context}:{onClose:()=>void;context?:Suppor
   const tr=(key:MessageKey)=>t(locale,key)
   const [page,setPage]=useState<Page>(context?'form':'home')
   const [draft,setDraft]=useState(()=>emptySupportDraft('bug'))
-  const [metadata,setMetadata]=useState<SupportMetadata>({})
-  const [include,setInclude]=useState({version:true,platform:true,code:true})
+  const [include,setInclude]=useState<SupportSelection>({metadata:false,events:false,extensions:false,context:false})
+  const [format,setFormat]=useState<SupportFormat>('text')
+  const [report,setReport]=useState<SupportPreview|null>(null)
+  const [confirmed,setConfirmed]=useState(false)
+  const [busy,setBusy]=useState(false)
+  const busyRef=useRef(false)
+  const generation=useRef(0)
+  const [prepareFailed,setPrepareFailed]=useState(false)
+  const [result,setResult]=useState<SupportExportResult|null>(null)
   const [attempted,setAttempted]=useState(false)
   const [discard,setDiscard]=useState(false)
   const [diagnosticFailed,setDiagnosticFailed]=useState(false)
   const heading=useRef<HTMLHeadingElement>(null)
   const mounted=useRef(false)
-  useEffect(()=>{
-    let active=true
-    void window.idleproject.getSupportMetadata().then(value=>{if(active)setMetadata(supportMetadata(value))}).catch(()=>undefined)
-    return()=>{active=false}
-  },[])
+  useEffect(()=>()=>{generation.current++;void window.idleproject.invalidateSupportReport().catch(()=>undefined)},[])
   useEffect(()=>{
     if(mounted.current)heading.current?.focus()
     mounted.current=true
@@ -41,28 +45,55 @@ export function SupportModal({onClose,context}:{onClose:()=>void;context?:Suppor
   const reviewed=reviewSupportDraft(draft)
   const category=categories.find(item=>item.kind===draft.kind)!
   const fieldLabel=draft.kind==='bug'?'supportActual':draft.kind==='suggestion'?'supportDesired':'supportDescription'
-  const change=(field:Exclude<keyof SupportDraft,'kind'>,value:string)=>setDraft(old=>({...old,[field]:value}))
-  const close=()=>{if(hasSupportDraft(draft))setDiscard(true);else onClose()}
-  const choose=(kind:SupportKind)=>{setDraft(emptySupportDraft(kind));setAttempted(false);setPage('form')}
-  const back=()=>{if(page==='review')setPage('form');else if(hasSupportDraft(draft))setDiscard(true);else setPage('home')}
-  const check=(key:keyof typeof include,label:MessageKey,value:string|undefined)=>(
+  const invalidate=()=>{
+    generation.current++
+    setReport(null);setConfirmed(false);setResult(null);setPrepareFailed(false)
+    void window.idleproject.invalidateSupportReport().catch(()=>undefined)
+  }
+  const change=(field:Exclude<keyof SupportDraft,'kind'>,value:string)=>{setPrepareFailed(false);setDraft(old=>({...old,[field]:value}))}
+  const close=()=>{if(busyRef.current)return;if(hasSupportDraft(draft))setDiscard(true);else{invalidate();onClose()}}
+  const discardDraft=()=>{invalidate();onClose()}
+  const choose=(kind:SupportKind)=>{invalidate();setDraft(emptySupportDraft(kind));setAttempted(false);setInclude({metadata:false,events:false,extensions:false,context:false});setPage('form')}
+  const back=()=>{if(busyRef.current)return;if(page==='review'){invalidate();setPage('form')}else if(hasSupportDraft(draft))setDiscard(true);else setPage('home')}
+  const prepare=async()=>{
+    setAttempted(true)
+    if(!reviewed||busyRef.current)return
+    busyRef.current=true;setBusy(true)
+    const current=++generation.current
+    setPrepareFailed(false);setConfirmed(false);setResult(null);setReport(null)
+    try{
+      const value=await window.idleproject.prepareSupportReport({draft,selection:include,format,...(include.context&&context?{context:{id:context.id,observedAt:context.observedAt}}:{})})
+      if(current!==generation.current)return
+      if(value){setReport(value);setPage('review')}else setPrepareFailed(true)
+    }catch{if(current===generation.current)setPrepareFailed(true)}
+    finally{busyRef.current=false;if(current===generation.current)setBusy(false)}
+  }
+  const exportReport=async(action:'copy'|'save')=>{
+    if(!report||!confirmed||result||busyRef.current)return
+    const current=generation.current
+    busyRef.current=true;setBusy(true)
+    try{
+      const value=await window.idleproject.exportSupportReport({id:report.id,action})
+      if(current===generation.current)setResult(value)
+    }catch{if(current===generation.current)setResult('failed')}
+    finally{busyRef.current=false;if(current===generation.current){setBusy(false);setConfirmed(false)}}
+  }
+  const check=(key:keyof SupportSelection,label:MessageKey,available=true)=>(
     <label className="flex items-start gap-2 text-sm">
-      <input type="checkbox" className="mt-1 shrink-0" checked={include[key]&&Boolean(value)} disabled={!value} onChange={e=>setInclude(old=>({...old,[key]:e.target.checked}))}/>
-      <span className="min-w-0 break-words">{tr(label)}<span className="block text-xs text-muted">{value??tr('supportUnavailable')}</span></span>
+      <input type="checkbox" data-support-opt={key} className="mt-1 shrink-0" checked={include[key]===true} disabled={busy||!available} onChange={e=>setInclude(old=>({...old,[key]:e.target.checked}))}/>
+      <span className="min-w-0 break-words">{tr(label)}{key==='context'&&context?<span className="block text-xs text-muted">{context.id} · {context.observedAt}</span>:null}</span>
     </label>
   )
-  const platform=[metadata.platform==='win32'?'Windows':metadata.platform==='darwin'?'macOS':metadata.platform==='linux'?'Linux':undefined,metadata.arch].filter(Boolean).join(' ')||undefined
-  const code=context?context.id+' · '+context.observedAt:undefined
   const field=(key:'summary'|'description'|'expected'|'steps',label:MessageKey,required=false)=>{
     const invalid=attempted&&required&&!draft[key].trim()
-    const props={id:'support-'+key,value:draft[key],maxLength:SUPPORT_LIMITS[key],required,'aria-invalid':invalid,'aria-describedby':invalid?'support-validation':undefined,className:'w-full min-w-0 rounded-lg border border-hairline bg-field px-3 py-2 text-sm text-foreground focus-visible:outline focus-visible:outline-2'}
+    const props={id:'support-'+key,value:draft[key],maxLength:SUPPORT_LIMITS[key],disabled:busy,required,'aria-invalid':invalid,'aria-describedby':invalid?'support-validation':undefined,className:'w-full min-w-0 rounded-lg border border-hairline bg-field px-3 py-2 text-sm text-foreground focus-visible:outline focus-visible:outline-2'}
     return <div className="space-y-1"><label htmlFor={props.id} className="block text-sm font-medium">{tr(label)}</label>
       {key==='summary'?<input {...props} onChange={e=>change(key,e.target.value)}/>:<textarea {...props} rows={key==='description'?4:2} onChange={e=>change(key,e.target.value)}/>}
     </div>
   }
-  const preview=(label:MessageKey,value:string|undefined)=>value?<div><dt className="text-xs text-muted">{tr(label)}</dt><dd className="whitespace-pre-wrap break-words text-sm">{value}</dd></div>:null
   const title=discard?'supportDiscardTitle':page==='home'?'supportQuestion':page==='help'?'supportHelp':page==='review'?'supportReview':category.label
-  return <ShellModal title={tr('supportTitle')} onClose={close} className="sm:max-w-[600px]" footer={discard?<><Button variant="secondary" onPress={()=>setDiscard(false)}>{tr('supportKeep')}</Button><Button variant="danger" onPress={onClose}>{tr('supportDiscard')}</Button></>:page==='form'?<><Button variant="secondary" onPress={back}>{tr('supportBack')}</Button><Button onPress={()=>{setAttempted(true);if(reviewed)setPage('review')}}>{tr('supportReview')}</Button></>:page==='review'?<><Button variant="secondary" onPress={back}>{tr('supportEdit')}</Button><Button onPress={close}>{tr('supportClose')}</Button></>:<><Button variant="secondary" onPress={page==='help'?back:close}>{tr(page==='help'?'supportBack':'supportClose')}</Button></>}>
+  const statusKey:MessageKey|undefined=result==='copied'?'supportBundleCopied':result==='saved'?'supportBundleSaved':result==='cancelled'?'supportBundleCancelled':result?'supportBundleExportFailed':undefined
+  return <ShellModal title={tr('supportTitle')} onClose={close} keyboardDismissDisabled={busy} className="sm:max-w-[640px]" footer={discard?<><Button variant="secondary" onPress={()=>setDiscard(false)}>{tr('supportKeep')}</Button><Button variant="danger" onPress={discardDraft}>{tr('supportDiscard')}</Button></>:page==='form'?<><Button variant="secondary" isDisabled={busy} onPress={back}>{tr('supportBack')}</Button><Button isDisabled={busy} onPress={()=>{void prepare()}}>{tr(busy?'supportBundlePreparing':'supportReview')}</Button></>:page==='review'?<><Button variant="secondary" isDisabled={busy} onPress={back}>{tr('supportEdit')}</Button><Button variant="secondary" isDisabled={busy} onPress={close}>{tr('supportClose')}</Button></>:<><Button variant="secondary" onPress={page==='help'?back:close}>{tr(page==='help'?'supportBack':'supportClose')}</Button></>}>
     <section data-support-page={discard?'discard':page} className="max-h-[60vh] min-w-0 space-y-4 overflow-y-auto p-1">
       <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">{tr(title)}</h3>
       {discard?<p className="text-sm text-muted">{tr('supportDiscardBody')}</p>:page==='home'?<>
@@ -79,8 +110,27 @@ export function SupportModal({onClose,context}:{onClose:()=>void;context?:Suppor
         {field('description',fieldLabel,true)}
         {draft.kind==='bug'?<>{field('expected','supportExpected')}{field('steps','supportSteps')}</>:null}
         {attempted&&!reviewed?<p id="support-validation" role="alert" className="text-sm text-signal">{tr('supportRequired')}</p>:null}
-        <fieldset className="space-y-2 rounded-lg border border-hairline p-3"><legend className="px-1 text-sm font-medium">{tr('supportExtra')}</legend>{check('version','supportVersion',metadata.version)}{check('platform','supportPlatform',platform)}{check('code','supportCode',code)}</fieldset>
-      </>:reviewed?<><p className="rounded-lg bg-canvas-soft p-3 text-sm text-muted">{tr('supportLocalOnly')}</p><dl className="space-y-3" data-support-review>{preview('supportSummary',reviewed.summary)}{preview(fieldLabel,reviewed.description)}{preview('supportExpected',reviewed.expected)}{preview('supportSteps',reviewed.steps)}{include.version&&preview('supportVersion',metadata.version)}{include.platform&&preview('supportPlatform',platform)}{include.code&&preview('supportCode',code)}</dl></>:null}
+        <fieldset className="space-y-2 rounded-lg border border-hairline p-3"><legend className="px-1 text-sm font-medium">{tr('supportExtra')}</legend>
+          {check('metadata','supportBundleMetadata')}{check('events','supportBundleEvents')}{check('extensions','supportBundleExtensions')}{context?check('context','supportCode'):null}
+        </fieldset>
+        <div className="space-y-1"><label htmlFor="support-format" className="text-sm font-medium">{tr('supportBundleFormat')}</label>
+          <select id="support-format" disabled={busy} className="w-full rounded-lg border border-hairline bg-field px-3 py-2 text-sm text-foreground" value={format} onChange={e=>setFormat(e.target.value==='json'?'json':'text')}><option value="text">{tr('supportBundleText')}</option><option value="json">{tr('supportBundleJson')}</option></select>
+        </div>
+        {prepareFailed?<p role="alert" className="text-sm text-signal">{tr('supportBundleFailed')}</p>:null}
+      </>:<>
+        <p className="rounded-lg bg-canvas-soft p-3 text-sm text-muted">{tr('supportLocalOnly')}</p>
+        {report?<><p className="text-xs text-muted">{tr('supportBundleRedaction')} {tr('supportBundleRedactions')} {report.redactions}</p>
+          {report.diagnosticsStatus&&report.diagnosticsStatus!=='ready'?<p role="status" className="text-xs text-muted">{tr(report.diagnosticsStatus==='partial'?'supportBundlePartial':report.diagnosticsStatus==='empty'?'supportBundleEmpty':'supportBundleUnavailable')}</p>:null}
+          {report.extensionsStatus==='unavailable'?<p role="status" className="text-xs text-muted">{tr('supportBundleExtensionsUnavailable')}</p>:null}
+          <p className="text-xs text-muted">{tr('supportBundleSchema')}</p>
+          <pre tabIndex={0} data-support-review className="max-h-[36vh] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-hairline bg-field p-3 font-mono text-xs text-foreground">{report.content}</pre>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" data-support-confirm className="mt-1 shrink-0" checked={confirmed} disabled={busy||result!==null} onChange={e=>setConfirmed(e.target.checked)}/>{tr('supportBundleConfirm')}</label>
+          <p className="text-xs text-muted">{tr('supportBundleNoOverwrite')}</p>
+          <div className="flex flex-wrap gap-2">{result?<Button onPress={()=>{void prepare()}} isDisabled={busy}>{tr('supportBundleAgain')}</Button>:<><Button variant="secondary" isDisabled={!confirmed||busy} onPress={()=>{void exportReport('copy')}}>{tr('supportBundleCopy')}</Button><Button isDisabled={!confirmed||busy} onPress={()=>{void exportReport('save')}}>{tr('supportBundleSave')}</Button></>}</div>
+          {statusKey?<p data-support-export-result={result} role="status" className="text-sm">{tr(statusKey)}</p>:null}
+        </>:<>{prepareFailed?<p role="alert" className="text-sm text-signal">{tr('supportBundleFailed')}</p>:null}<Button isDisabled={busy} onPress={()=>{void prepare()}}>{tr(busy?'supportBundlePreparing':'supportBundleAgain')}</Button></>}
+      </>}
+
     </section>
   </ShellModal>
 }

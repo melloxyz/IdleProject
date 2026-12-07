@@ -38,6 +38,7 @@ async function install(registry: ExtensionRegistry, content?: string) {
   if (content !== undefined) await writeFile(file, content)
   const review = await registry.review(file)
   await registry.install(file, { digest: review.digest, previousDigest: review.previousDigest })
+  expect(registry.supportPublicExtensions()).toEqual([])
   return review
 }
 

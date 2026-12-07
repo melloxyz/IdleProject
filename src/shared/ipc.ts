@@ -8,6 +8,7 @@ import type { MetricsPayload, NavigationState, StageReport, WorkspaceSnapshot } 
 import type { UpdateCommand, UpdateStatus } from './updateStatus'
 import type { RuntimeIssue } from './resilience'
 import type { SupportMetadata } from './support'
+import type { SupportReviewRequest,SupportPreview,SupportExportRequest,SupportExportResult } from './supportReview'
 import type { CatalogSnapshot, CatalogRefreshMode } from './catalog/status'
 
 export type NavCommand =
@@ -43,6 +44,9 @@ export type IdleProjectAPI = {
   getVersion: () => Promise<string>
   getPlatform: () => Promise<NodeJS.Platform>
   getSupportMetadata: () => Promise<SupportMetadata>
+  prepareSupportReport: (request:SupportReviewRequest) => Promise<SupportPreview|null>
+  exportSupportReport: (request:SupportExportRequest) => Promise<SupportExportResult>
+  invalidateSupportReport: () => Promise<void>
   isPortable: () => Promise<boolean>
   openDiagnostics: () => Promise<boolean>
   reportRuntimeIssue: (issue: 'renderer-boundary' | 'renderer-operation') => Promise<void>

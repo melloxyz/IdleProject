@@ -60,6 +60,7 @@ export class ExtensionCenter {
     try { return new ExtensionCenter(await ExtensionRegistry.open(root,version,id=>accountOrigin(snapshot(),id),policy),snapshot,saved) }
     catch { return new ExtensionCenter(null,snapshot,saved) }
   }
+  supportPublicExtensions(){return this.registry?.supportPublicExtensions()??null}
   result(status:CenterResult['status']='ok'):CenterResult {
     const registry=this.registry
     if(!registry) return {status:'unavailable',entries:[]}
