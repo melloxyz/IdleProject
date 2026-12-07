@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { compareVersions, parseVersion } from './release-policy.mjs'
+import { releaseNotes } from './release-metadata.mjs'
 
 const [mode, value] = process.argv.slice(2)
 const pkgText = readFileSync('package.json', 'utf8')
@@ -22,6 +23,7 @@ const currentNotes = notes.slice(headings[1].index + headings[1][0].length, head
 if (!currentNotes) throw new Error('Current version has no changelog notes')
 if (mode === 'check') {
   if (value !== undefined && compareVersions(pkg.version, value) < 0) throw new Error('Version downgrade')
+  releaseNotes(notes, pkg.version)
   console.log('Version and changelog verified: ' + pkg.version)
 } else if (mode === 'prepare') {
   if (compareVersions(value, pkg.version) <= 0 || seen.has(value)) throw new Error('Choose an explicit higher, unused version')
@@ -30,6 +32,9 @@ if (mode === 'check') {
   const nextNotes = notes.slice(0, headings[0].index) + '## [Unreleased]\n\n## [' + value + '] - ' + date + '\n\n' + pending + '\n\n' + notes.slice(headings[1].index)
   const nextPkg = pkgText.replace(/^(\s*"version"\s*:\s*)"[^"]+"/m, '$1"' + value + '"')
   if (JSON.parse(nextPkg).version !== value) throw new Error('Cannot update package version')
+  // Use the exact distribution parser before either write. Historical notes may
+  // include a rejected unpublished version; only the proposed release is distributed.
+  releaseNotes(nextNotes, value)
   // Validate everything before touching either file. Roll back the first write on failure.
   writeFileSync('CHANGELOG.md', rawNotes.includes('\r\n') ? nextNotes.replace(/\n/g, '\r\n') : nextNotes)
   try { writeFileSync('package.json', nextPkg) } catch (error) {

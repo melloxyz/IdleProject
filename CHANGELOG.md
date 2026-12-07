@@ -4,6 +4,14 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.27] - 2026-12-07
+
+### Added
+- Add a localized Help and Support center, contextual recovery guidance and guided local feedback drafts with optional minimal diagnostic context and review. No automatic submission, persistent drafts or telemetry.
+
+### Fixed
+- Validate release notes with the distribution parser before version preparation writes files and during CI, preventing invalid release metadata from reaching publication.
+
 ## [0.4.26] - 2026-12-06
 
 ### Added
