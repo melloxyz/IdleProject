@@ -10,6 +10,7 @@ import { tabById } from '@shared/workspace'
 import { tabRemovalAction } from '@shared/tabRemoval'
 import { dispatch, runDialogCommand, useAppStore } from '../store'
 import { SettingsModal } from './Settings'
+import { SupportModal } from './SupportModal'
 import { ShellModal } from './ShellModal'
 
 export function Dialogs() {
@@ -51,6 +52,8 @@ export function Dialogs() {
   if (dialog.id === 'settings') {
     return <SettingsModal onClose={close} tab={dialog.tab} />
   }
+
+  if (dialog.id === 'support') return <SupportModal onClose={close} context={dialog.context} />
 
   if (dialog.id === 'tab-create') {
     return <TabModal onClose={close} />

@@ -34,6 +34,7 @@ const api: IdleProjectAPI = {
   importGameList: () => ipcRenderer.invoke('idleproject:importGames'),
   getVersion: () => ipcRenderer.invoke('idleproject:version'),
   getPlatform: () => ipcRenderer.invoke('idleproject:platform'),
+  getSupportMetadata: () => ipcRenderer.invoke('idleproject:supportMetadata'),
   isPortable: () => ipcRenderer.invoke('idleproject:portable'),
   openDiagnostics: () => ipcRenderer.invoke('idleproject:openDiagnostics'),
   reportRuntimeIssue: issue => ipcRenderer.invoke('idleproject:reportRuntimeIssue', issue),

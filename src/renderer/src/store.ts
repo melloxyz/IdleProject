@@ -5,6 +5,7 @@ import type { ShortcutCommand } from '@shared/shortcuts'
 import type { MetricsPayload, NavigationState, WorkspaceSnapshot } from '@shared/types'
 import type { UpdateStatus } from '@shared/updateStatus'
 import type { RuntimeIssue } from '@shared/resilience'
+import type { SupportContext } from '@shared/support'
 import { activeAccount, emptySnapshot, type WorkspaceAction } from '@shared/workspace'
 
 export type DialogCommand =
@@ -21,6 +22,7 @@ export type DialogKind =
   | { id: 'catalog-open'; entry: CatalogEntry; revision: number }
   | { id: 'account-rename'; accountId: string }
   | { id: 'settings'; tab?: 'updates' | 'extensions' }
+  | { id: 'support'; context?: SupportContext }
   | {
       id: 'confirm'
       title: string

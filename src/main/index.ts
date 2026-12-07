@@ -18,6 +18,7 @@ import { isTrustedShell, isWebUrl } from '@shared/security'
 import { validateAccountId, validateAction, validateCommand, validateNavigation, validateStage } from '@shared/ipcValidation'
 import { configureSessionPolicy } from './securityPolicy'
 import { recordDiagnostic, flushDiagnostics, openDiagnostics } from './diagnostics'
+import { supportMetadata } from '@shared/support'
 import { t, type MessageKey } from '@shared/i18n'
 import { diagnosticDefinition, extensionDiagnostic, marketplaceDiagnostic } from '@shared/diagnosticCodes'
 import { RecoveryBudget, isNavigationFailure, type RuntimeIssue, type DiagnosticEvent } from '@shared/resilience'
@@ -763,6 +764,7 @@ function registerIpc(): void {
   })
   trustedHandle('idleproject:version', () => app.getVersion())
   trustedHandle('idleproject:platform', () => process.platform)
+  trustedHandle('idleproject:supportMetadata', () => supportMetadata({version:app.getVersion(),platform:process.platform,arch:process.arch}))
   trustedHandle('idleproject:portable', () => portable)
   trustedHandle('idleproject:getUpdateStatus', getUpdateStatus)
   trustedHandle('idleproject:updateCommand', (command) => {

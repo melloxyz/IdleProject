@@ -15,6 +15,7 @@ import {
   Plus,
   RotateCw,
   Settings,
+  LifeBuoy,
   Volume2,
   VolumeX,
   X
@@ -154,6 +155,9 @@ export function Chrome() {
         <div className="min-w-2 flex-1" />
         </div>
         <div className="app-no-drag flex shrink-0 items-center gap-1 pr-2">
+          <IconButton label={t(locale, 'supportTitle')} onPress={() => useAppStore.getState().setDialog({ id: 'support' })}>
+            <LifeBuoy className="size-4" />
+          </IconButton>
           <IconButton label={t(locale, 'settings')} onPress={() => useAppStore.getState().setDialog({ id: 'settings' })}>
             <Settings className="size-4" />
           </IconButton>
