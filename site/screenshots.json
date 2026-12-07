@@ -1,0 +1,32 @@
+{
+  "workspace-dual": {
+    "path": "media/workspace-dual.webp",
+    "version": "v0.4.27",
+    "width": 1306,
+    "height": 666,
+    "alt": {
+      "en": "IdleProject shows the fictional Orbital Foundry game in two columns. Atlas runs the Iron refinery and Vega runs the Alloy foundry.",
+      "pt-BR": "IdleProject mostra o jogo fictício Orbital Foundry em duas colunas. Atlas opera a refinaria de ferro e Vega opera a fundição de ligas."
+    }
+  },
+  "session-detail": {
+    "path": "media/session-detail.webp",
+    "version": "v0.4.27",
+    "width": 380,
+    "height": 570,
+    "alt": {
+      "en": "Detail of Atlas’s fictional session in IdleProject, with an orange session header and the Orbital Foundry Iron refinery.",
+      "pt-BR": "Detalhe da sessão fictícia de Atlas no IdleProject, com cabeçalho laranja e a refinaria de ferro de Orbital Foundry."
+    }
+  },
+  "tab-switch": {
+    "path": "media/tab-switch.webp",
+    "version": "v0.4.27",
+    "width": 1306,
+    "height": 666,
+    "alt": {
+      "en": "IdleProject with Tidal Terrarium selected beside the Orbital Foundry tab. Nova’s fictional kelp nursery is visible.",
+      "pt-BR": "IdleProject com Tidal Terrarium selecionado ao lado da aba Orbital Foundry. O viveiro fictício de algas de Nova está visível."
+    }
+  }
+}

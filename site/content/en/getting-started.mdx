@@ -1,0 +1,41 @@
+import { CodeBlock } from '../../src/CodeBlock'
+import { Screenshot } from '../../src/Screenshots'
+import { download, latestRelease } from '../../src/site'
+
+# Getting started
+
+Choose your installer, open IdleProject, and start your first idle game session.
+
+<h2 id="choose-installer">Choose an installer</h2>
+
+Use the <a href={download}>download selector</a> or open the <a href={latestRelease}>latest public release</a> on GitHub. Pick a package for your system and processor.
+
+- **Windows x64.** Use **Setup** to install IdleProject, or **Portable** to keep the executable and its data together.
+- **macOS.** Choose the **Apple Silicon** DMG for an M-series chip, or the **Intel** DMG for an Intel Mac. Check **Apple menu → About This Mac** if you’re unsure.
+- **Linux x86_64.** Download the **AppImage**. Your distribution may require FUSE.
+
+<h2 id="open-the-app">Open the app</h2>
+
+- **Windows Setup.** Run the installer and open IdleProject from Start.
+- **Windows Portable.** Open the executable from a folder you can write to. IdleProject creates an `IdleProject-data/` folder next to it.
+- **macOS.** Open the DMG and move IdleProject to Applications. Then open it from Applications.
+- **Linux.** Allow the AppImage to run as a program in your file manager, then open it.
+
+The published binaries are unsigned. You can [verify the package’s provenance and checksum](#verify-a-download) before opening it. Keep your operating system’s security protections enabled.
+
+<h2 id="first-session">Start your first session</h2>
+
+1. Select **New tab** and choose **Add by URL**. Enter a name and the address of the browser game you want to use.
+2. Select **Add account** and give the account a display name.
+3. Select **Start**. Sign in on the game’s own page if it requires an account.
+4. To put two accounts side by side, add another account in the same tab, start it, and select **Columns**.
+
+<Screenshot id="workspace-dual" />
+
+<h2 id="verify-a-download">Verify a download</h2>
+
+For verification from a checkout, keep the exact package filename and download `SHA256SUMS.txt` from the same release. Install Node.js and the GitHub CLI, then use the verifier from the repository root. Replace the placeholders with your filenames, release tag, and the full commit SHA that tag points to.
+
+<CodeBlock language="bash" file="scripts/release-trust.mjs" code={'node scripts/release-trust.mjs verify "<downloaded-artifact>" "<path-to-SHA256SUMS.txt>" "<vVERSION>" "<40-character-commit-sha>"'} />
+
+See the [distribution guide](https://github.com/melloxyz/IdleProject/blob/main/docs/distribution.md#verify-a-download) for prerequisites and expected output.

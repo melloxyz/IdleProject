@@ -1,0 +1,12 @@
+{
+  "experiment": "pc7-short-c",
+  "date": "2026-12-04",
+  "run": "https://github.com/melloxyz/IdleProject/actions/runs/47428744836",
+  "evidence": "https://github.com/melloxyz/IdleProject/blob/ffc70a48e2ebb1201b8cbaf7c0b8111b75e1d7f6/docs/performance",
+  "rows": [
+    { "count": 1, "cpu": 0.33428050758613254, "workingSetMiB": 430.30859375 },
+    { "count": 2, "cpu": 0.30325764605163674, "workingSetMiB": 524.23046875 },
+    { "count": 4, "cpu": 0.42928851508791394, "workingSetMiB": 705.765625 },
+    { "count": 8, "cpu": 0.38446058605160105, "workingSetMiB": 1077.9765625 }
+  ]
+}

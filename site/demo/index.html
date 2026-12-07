@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>IdleProject fictional demo</title>
+  <link rel="stylesheet" href="demo.css">
+  <script type="module" src="demo.js"></script>
+</head>
+<body>
+  <main class="console">
+    <header class="masthead">
+      <div class="mark" aria-hidden="true"></div>
+      <h1 id="game"></h1>
+      <label class="pilot">Pilot <select id="pilot" aria-label="Pilot"></select></label>
+    </header>
+    <section class="scene" aria-labelledby="operation">
+      <div class="orbit" aria-hidden="true"><div class="planet"></div></div>
+      <div class="scene-text">
+        <p class="eyebrow" id="station"></p>
+        <h2 id="operation"></h2>
+        <p id="description"></p>
+      </div>
+    </section>
+    <dl class="telemetry" id="telemetry"></dl>
+    <section class="queue" aria-labelledby="queue-title">
+      <h2 id="queue-title">Production queue</h2>
+      <div class="job"><span id="job"></span><span id="completion"></span></div>
+      <progress id="progress" max="100" aria-label="Job progress"></progress>
+    </section>
+  </main>
+</body>
+</html>
