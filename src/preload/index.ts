@@ -40,6 +40,7 @@ const api: IdleProjectAPI = {
   preparePublicSupportReport: request => ipcRenderer.invoke('idleproject:preparePublicSupportReport',request),
   handoffPublicSupportReport: request => ipcRenderer.invoke('idleproject:handoffPublicSupportReport',request),
   retryPublicSupportReport: request => ipcRenderer.invoke('idleproject:retryPublicSupportReport',request),
+  openSecurityPolicy: (...args:[]) => ipcRenderer.invoke('idleproject:openSecurityPolicy',...args),
   invalidateSupportReport: () => ipcRenderer.invoke('idleproject:invalidateSupportReport'),
   isPortable: () => ipcRenderer.invoke('idleproject:portable'),
   openDiagnostics: () => ipcRenderer.invoke('idleproject:openDiagnostics'),

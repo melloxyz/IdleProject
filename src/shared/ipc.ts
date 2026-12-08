@@ -8,6 +8,7 @@ import type { MetricsPayload, NavigationState, StageReport, WorkspaceSnapshot } 
 import type { UpdateCommand, UpdateStatus } from './updateStatus'
 import type { RuntimeIssue } from './resilience'
 import type { SupportMetadata } from './support'
+import type { SecurityPolicyResult } from './securityPolicy'
 import type { SupportReviewRequest,SupportPreview,SupportExportRequest,SupportExportResult } from './supportReview'
 import type { PublicReviewRequest,PublicPreview,PublicHandoffRequest,PublicHandoffResult } from './supportPublic'
 import type { CatalogSnapshot, CatalogRefreshMode } from './catalog/status'
@@ -50,6 +51,7 @@ export type IdleProjectAPI = {
   preparePublicSupportReport: (request:PublicReviewRequest) => Promise<PublicPreview|null>
   handoffPublicSupportReport: (request:PublicHandoffRequest) => Promise<PublicHandoffResult>
   retryPublicSupportReport: (request:PublicHandoffRequest) => Promise<PublicHandoffResult>
+  openSecurityPolicy: () => Promise<SecurityPolicyResult>
   invalidateSupportReport: () => Promise<void>
   isPortable: () => Promise<boolean>
   openDiagnostics: () => Promise<boolean>

@@ -741,6 +741,29 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     await until(()=>run('!!document.querySelector("[data-support-page=help]")'),'support help')
     await click('supportBack','[role=dialog]')
     await until(()=>run('!!document.querySelector("[data-support-page=home]")'),'support home return')
+    const securityOpen=shell.openExternal,securityCopy=clipboard.writeText
+    const securityUrls:string[]=[]
+    let securityCopies=0
+    const securityCounts=()=>({opens:securityUrls.length,copies:securityCopies})
+    try{
+      shell.openExternal=async(url:string)=>{securityUrls.push(url);if(securityUrls.length===1)throw Error('synthetic browser failure')}
+      clipboard.writeText=async()=>{securityCopies++}
+      await run('document.querySelector("[data-support-choice=security]").click()')
+      await until(()=>run('!!document.querySelector("[data-support-page=security]")'),'F5 security instructions')
+      assert(await run('document.querySelector("[data-support-security-url]").textContent')==='https://github.com/melloxyz/IdleProject/security','F5 fixed displayed URL')
+      assert(securityCounts().opens===0&&securityCounts().copies===0,'F5 instructions caused external action')
+      assert(await run('!document.querySelector("#support-summary")&&!document.querySelector("[data-support-review]")'),'F5 route exposed report form')
+      await click('supportSecurityOpen','[role=dialog]')
+      await until(()=>run('!!document.querySelector("[data-support-security-result=failed]")'),'F5 browser failure')
+      assert(securityCounts().opens===1&&securityCounts().copies===0,'F5 failed open side effects')
+      await click('supportSecurityOpen','[role=dialog]')
+      await until(()=>run('!!document.querySelector("[data-support-security-result=opened]")'),'F5 explicit retry')
+      assert(securityCounts().opens===2&&securityCounts().copies===0&&securityUrls.every(url=>url==='https://github.com/melloxyz/IdleProject/security'),'F5 fixed security destination and no clipboard')
+      await click('supportBack','[role=dialog]')
+      await until(()=>run('!!document.querySelector("[data-support-page=home]")'),'F5 return home')
+    }finally{shell.openExternal=securityOpen;clipboard.writeText=securityCopy}
+    console.log('Verified F5 dedicated security route, explicit browser launch, failure/retry, fixed URL and no clipboard')
+
     await run('document.querySelector("[data-support-choice=bug]").click()')
     await until(()=>run('!!document.querySelector("[data-support-page=form]")'),'support form')
     await click('supportReview','[role=dialog]')
@@ -840,6 +863,12 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await run('window.idleproject.dispatch('+JSON.stringify({type:'prefs/locale',locale})+')')
       await click('supportTitle','header')
       await until(()=>run('!!document.querySelector("[data-support-page=home]")'),'localized support '+locale)
+      await run('document.querySelector("[data-support-choice=security]").click()')
+      await until(()=>run('!!document.querySelector("[data-support-page=security]")'),'localized security '+locale)
+      assert(await run('document.querySelector("[data-support-page=security] h3").textContent')===t(locale,'supportSecurity'),'F5 localized security heading '+locale)
+      assert(await run('document.querySelector("[data-support-security-url]").textContent')==='https://github.com/melloxyz/IdleProject/security','F5 localized fixed URL '+locale)
+      await click('supportBack','[role=dialog]')
+      await until(()=>run('!!document.querySelector("[data-support-page=home]")'),'localized security return '+locale)
       await run('document.querySelector("[data-support-choice=suggestion]").click()')
       await until(()=>run('document.querySelector("#support-summary")?.value===""'),'support draft not persisted')
       await click('supportBack','[role=dialog]')
