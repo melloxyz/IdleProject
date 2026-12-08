@@ -4,6 +4,15 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.31] - 2026-12-08
+
+### Fixed
+- Improve best-effort support report redaction for quoted credentials, cookie headers, IPv6 addresses, paths containing spaces and invisible control characters. Reports still require manual review.
+- Restore keyboard focus to the originating control after closing the Help and Support dialog.
+
+### Changed
+- Expand synthetic support acceptance coverage for public report categories, clipboard failure, explicit consent, keyboard navigation and contextual diagnostics. Add failure-only diagnostics to existing native reliability checks without weakening assertions.
+
 ## [0.4.30] - 2026-12-08
 
 ### Added
