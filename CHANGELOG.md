@@ -4,6 +4,12 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.29] - 2026-12-08
+
+### Added
+- Offer an optional public GitHub issue handoff with an exact reviewed Markdown report, explicit public acknowledgment and fixed official form destinations. Local reports remain the default.
+- Add public forms for bug reports, feature requests and general feedback. Copy reviewed content before opening the browser, with explicit retry and local fallback. Issue submission remains manual.
+
 ## [0.4.28] - 2026-12-07
 
 ### Added

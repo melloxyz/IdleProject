@@ -9,6 +9,7 @@ import type { UpdateCommand, UpdateStatus } from './updateStatus'
 import type { RuntimeIssue } from './resilience'
 import type { SupportMetadata } from './support'
 import type { SupportReviewRequest,SupportPreview,SupportExportRequest,SupportExportResult } from './supportReview'
+import type { PublicReviewRequest,PublicPreview,PublicHandoffRequest,PublicHandoffResult } from './supportPublic'
 import type { CatalogSnapshot, CatalogRefreshMode } from './catalog/status'
 
 export type NavCommand =
@@ -46,6 +47,9 @@ export type IdleProjectAPI = {
   getSupportMetadata: () => Promise<SupportMetadata>
   prepareSupportReport: (request:SupportReviewRequest) => Promise<SupportPreview|null>
   exportSupportReport: (request:SupportExportRequest) => Promise<SupportExportResult>
+  preparePublicSupportReport: (request:PublicReviewRequest) => Promise<PublicPreview|null>
+  handoffPublicSupportReport: (request:PublicHandoffRequest) => Promise<PublicHandoffResult>
+  retryPublicSupportReport: (request:PublicHandoffRequest) => Promise<PublicHandoffResult>
   invalidateSupportReport: () => Promise<void>
   isPortable: () => Promise<boolean>
   openDiagnostics: () => Promise<boolean>

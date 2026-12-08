@@ -1,4 +1,4 @@
-import { app, clipboard, dialog, BrowserWindow, type Session, type WebContents } from 'electron'
+import { app, clipboard, dialog, shell, BrowserWindow, type Session, type WebContents } from 'electron'
 import { companionText } from '@shared/extensions/companion'
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
@@ -791,6 +791,41 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       dialog.showSaveDialog=originalSave
       await rm(supportOutput,{recursive:true,force:true})
     }
+    await click('supportEdit','[role=dialog]')
+    await until(()=>run('!!document.querySelector("[data-support-page=form]")'),'F4 return to draft')
+    assert(await run('document.querySelector("[data-support-destination=local]").checked'),'F4 local default')
+    await run('document.querySelector("[data-support-destination=public]").click()')
+    const publicClipboard=clipboard.writeText,publicOpen=shell.openExternal
+    let copiedPublic='',copyCount=0
+    const opens:string[]=[]
+    const counts=()=>({copies:copyCount,opens:opens.length})
+    try{
+      clipboard.writeText=async(text:string)=>{copiedPublic=text;copyCount++}
+      shell.openExternal=async(url:string)=>{opens.push(url);if(opens.length===1)throw Error('synthetic browser failure')}
+      await click('supportReview','[role=dialog]')
+      await until(()=>run('!!document.querySelector("[data-support-public-confirm]")'),'F4 public preview')
+      assert(await run('!document.querySelector("[data-support-public-confirm]").checked'),'F4 default public consent')
+      const markdown=await run('document.querySelector("[data-support-review]").textContent') as string
+      const destination=await run('document.querySelector("[data-support-public-url]").textContent') as string
+      assert(destination==='https://github.com/melloxyz/IdleProject/issues/new?template=bug-report.yml','F4 destination')
+      assert(markdown.includes('# IdleProject support report')&&!markdown.includes('privateFixtureToken')&&!markdown.includes('E2E Player'),'F4 public safe preview')
+      assert(counts().copies===0&&counts().opens===0,'F4 preview caused external action')
+      await run('document.querySelector("[data-support-public-confirm]").click()')
+      await click('supportPublicHandoff','[role=dialog]')
+      await until(()=>run('!!document.querySelector("[data-support-public-result=copied-open-failed]")'),'F4 partial success')
+      assert(copiedPublic===markdown&&counts().copies===1&&counts().opens===1&&opens[0]===destination,'F4 reviewed clipboard and fixed browser destination')
+      assert(await run('!document.querySelector("[data-support-public-confirm]").checked'),'F4 retry requires explicit acknowledgment')
+      await run('document.querySelector("[data-support-public-confirm]").click()')
+      await click('supportPublicRetry','[role=dialog]')
+      await until(()=>run('!!document.querySelector("[data-support-public-result=opened]")'),'F4 retry result')
+      assert(counts().copies===1&&counts().opens===2&&opens[1]===destination,'F4 retry copied again or changed destination')
+      await click('supportPublicLocalFallback','[role=dialog]')
+      await until(()=>run('document.querySelector("[data-support-destination=local]")?.checked'),'F4 local fallback')
+      await click('supportReview','[role=dialog]')
+      await until(()=>run('!!document.querySelector("[data-support-confirm]")'),'F4 local review restored')
+      assert(counts().copies===1&&counts().opens===2,'F4 fallback caused external action')
+    }finally{clipboard.writeText=publicClipboard;shell.openExternal=publicOpen}
+    console.log('Verified F4 public review, exact clipboard adapter bytes, fixed browser destination, explicit retry and local fallback')
     await click('supportClose','[role=dialog]')
     await until(()=>run('!!document.querySelector("[data-support-page=discard]")'),'support discard confirmation')
     await click('supportKeep','[role=dialog]')
