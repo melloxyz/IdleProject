@@ -1,0 +1,25 @@
+name: "General feedback / Outros feedbacks"
+description: "Share other feedback about IdleProject."
+title: "[Feedback] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Do not include passwords, tokens, private account information or security vulnerabilities. Review all content, including the title, before submitting. You may write in English or Portuguese.
+
+        Esta issue é pública. Não inclua senhas, tokens, informações privadas de contas ou vulnerabilidades de segurança. Revise todo o conteúdo, inclusive o título, antes de publicar. Você pode escrever em português ou inglês.
+  - type: textarea
+    id: report
+    attributes:
+      label: Report / Relatório
+      description: Paste your reviewed IdleProject report, or describe your feedback manually. Use a concise, safe issue title.
+      placeholder: Cole o relatório revisado ou descreva seu feedback.
+    validations:
+      required: true
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Public submission / Publicação pública
+      options:
+        - label: I reviewed the report and understand it is public. / Revisei o relatório e compreendo que ele é público.
+          required: true

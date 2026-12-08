@@ -21,6 +21,7 @@ import { recordDiagnostic, flushDiagnostics, openDiagnostics, collectSupportDiag
 import { SupportReviewSession } from './supportReview'
 import { saveReviewedSupportFile } from './supportExport'
 import { validateSupportReviewRequest,validateSupportExportRequest } from '@shared/supportReview'
+import { validatePublicReviewRequest,validatePublicHandoffRequest } from '@shared/supportPublic'
 import { supportMetadata } from '@shared/support'
 import { t, type MessageKey } from '@shared/i18n'
 import { diagnosticDefinition, extensionDiagnostic, marketplaceDiagnostic } from '@shared/diagnosticCodes'
@@ -135,6 +136,11 @@ const supportReview=new SupportReviewSession({
   diagnostics:collectSupportDiagnostics,
   extensions:()=>extensionCenter?.supportPublicExtensions()??null,
   copy:async text=>{await clipboard.writeText(text);return true},
+  open:async url=>{
+    if(!mainWindow||mainWindow.isDestroyed()||importing||quitPending||updatePreparing)return false
+    await shell.openExternal(url)
+    return true
+  },
   save:async(text,format,allowed)=>{
     const window=mainWindow
     if(!window||window.isDestroyed())return 'cancelled'
@@ -796,6 +802,21 @@ function registerIpc(): void {
     if(!validateSupportExportRequest(request))rejectPayload()
     if(updatePreparing)return 'busy'
     return supportReview.export(request)
+  },1)
+  trustedHandle('idleproject:preparePublicSupportReport',request=>{
+    if(!validatePublicReviewRequest(request))rejectPayload()
+    if(updatePreparing)return null
+    return supportReview.preparePublic(request)
+  },1)
+  trustedHandle('idleproject:handoffPublicSupportReport',request=>{
+    if(!validatePublicHandoffRequest(request))rejectPayload()
+    if(updatePreparing)return 'busy'
+    return supportReview.handoff(request)
+  },1)
+  trustedHandle('idleproject:retryPublicSupportReport',request=>{
+    if(!validatePublicHandoffRequest(request))rejectPayload()
+    if(updatePreparing)return 'busy'
+    return supportReview.retryPublic(request)
   },1)
   trustedHandle('idleproject:invalidateSupportReport',()=>supportReview.invalidate())
   trustedHandle('idleproject:portable', () => portable)

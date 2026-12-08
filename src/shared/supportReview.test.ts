@@ -10,7 +10,7 @@ const fixture=()=>{
   const extensions=vi.fn(()=>[{id:'idleproject.hello',version:'1.0.0'}])
   const copy=vi.fn(async(text:string)=>text.length>0)
   const save=vi.fn(async(_text:string,_format:'json'|'text',allowed:()=>boolean)=>allowed()?'saved' as const:'cancelled' as const)
-  const session=new SupportReviewSession({metadata,diagnostics,extensions,copy,save})
+  const session=new SupportReviewSession({metadata,diagnostics,extensions,copy,save,open:async()=>false})
   return {session,metadata,diagnostics,extensions,copy,save}
 }
 describe('F3 reviewed report capability',()=>{
