@@ -1,13 +1,14 @@
 name: "General feedback / Outros feedbacks"
 description: "Share other feedback about IdleProject."
 title: "[Feedback] "
+labels: ["feedback", "status:triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        This issue is public. Do not include passwords, tokens, private account information or security vulnerabilities. Review all content, including the title, before submitting. You may write in English or Portuguese.
+        This issue is public. Do not include passwords, tokens, private account information or security vulnerabilities. For vulnerabilities, use the private reporting instructions at https://github.com/melloxyz/IdleProject/security. Review all content, including the title, before submitting. You may write in English or Portuguese. Search existing issues first. Include the app version, behavior and steps only if known; diagnostics are optional.
 
-        Esta issue é pública. Não inclua senhas, tokens, informações privadas de contas ou vulnerabilidades de segurança. Revise todo o conteúdo, inclusive o título, antes de publicar. Você pode escrever em português ou inglês.
+        Esta issue é pública. Não inclua senhas, tokens, informações privadas de contas ou vulnerabilidades de segurança. Para vulnerabilidades, siga as instruções de reporte privado em https://github.com/melloxyz/IdleProject/security. Revise todo o conteúdo, inclusive o título, antes de publicar. Você pode escrever em português ou inglês. Consulte as issues existentes antes de publicar. Informe a versão, o comportamento e os passos se souber; diagnósticos são opcionais.
   - type: textarea
     id: report
     attributes:

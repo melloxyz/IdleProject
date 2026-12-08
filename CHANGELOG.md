@@ -4,6 +4,12 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.30] - 2026-12-08
+
+### Added
+- Add a separate security reporting action in the Help and Support center. Open the official repository Security page only on request, with no automatic report collection, copying or submission.
+- Document confidential vulnerability reporting and maintainer triage. Classify public feedback forms by category and initial triage status, and track release-bound fixes until publication.
+
 ## [0.4.29] - 2026-12-08
 
 ### Added

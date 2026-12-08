@@ -1,0 +1,6 @@
+# Preserve GitHub's existing blank issue option.
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability / Vulnerabilidade de segurança
+    url: https://github.com/melloxyz/IdleProject/security
+    about: Report vulnerabilities privately through Security Advisories. / Reporte vulnerabilidades em privado, sem publicar detalhes sensíveis.

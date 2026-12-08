@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@heroui/react'
-import { Bug, LifeBuoy, Lightbulb, MessageSquare } from 'lucide-react'
+import { Bug, LifeBuoy, Lightbulb, MessageSquare, ShieldCheck } from 'lucide-react'
 import { t, type MessageKey } from '@shared/i18n'
 import { emptySupportDraft, hasSupportDraft, reviewSupportDraft, SUPPORT_LIMITS, type SupportContext, type SupportDraft, type SupportKind } from '@shared/support'
 import type { SupportPreview,SupportFormat,SupportSelection,SupportExportResult } from '@shared/supportReview'
 import { PUBLIC_ISSUE_CHOOSER, type PublicPreview,type PublicHandoffResult } from '@shared/supportPublic'
+import { SECURITY_POLICY_URL,type SecurityPolicyResult } from '@shared/securityPolicy'
 import { useAppStore } from '../store'
 import { ShellModal } from './ShellModal'
 
@@ -18,7 +19,7 @@ const recovery:Record<SupportContext['recovery'],MessageKey> = {
   'check-storage':'supportRecoveryStorage','check-diagnostics':'supportRecoveryGeneric','retry-update':'supportRecoveryUpdate',
   'refresh-catalog':'supportRecoveryCatalog','check-clock':'supportRecoveryClock','review-extension':'supportRecoveryExtension'
 }
-type Page = 'home'|'help'|'form'|'review'
+type Page = 'home'|'help'|'form'|'review'|'security'
 export function SupportModal({onClose,context}:{onClose:()=>void;context?:SupportContext}) {
   const locale=useAppStore(s=>s.snapshot.locale)
   const tr=(key:MessageKey)=>t(locale,key)
@@ -38,6 +39,7 @@ export function SupportModal({onClose,context}:{onClose:()=>void;context?:Suppor
   const [attempted,setAttempted]=useState(false)
   const [discard,setDiscard]=useState(false)
   const [diagnosticFailed,setDiagnosticFailed]=useState(false)
+  const [securityResult,setSecurityResult]=useState<SecurityPolicyResult|null>(null)
   const heading=useRef<HTMLHeadingElement>(null)
   const mounted=useRef(false)
   useEffect(()=>()=>{generation.current++;void window.idleproject.invalidateSupportReport().catch(()=>undefined)},[])
@@ -94,6 +96,16 @@ export function SupportModal({onClose,context}:{onClose:()=>void;context?:Suppor
     }catch{if(current===generation.current)setPublicResult('invalid')}
     finally{busyRef.current=false;if(current===generation.current){setBusy(false);setConfirmed(false)}}
   }
+  const openSecurity=async()=>{
+    if(page!=='security'||busyRef.current)return
+    const current=generation.current
+    busyRef.current=true;setBusy(true);setSecurityResult(null)
+    try{
+      const value=await window.idleproject.openSecurityPolicy()
+      if(current===generation.current)setSecurityResult(value)
+    }catch{if(current===generation.current)setSecurityResult('failed')}
+    finally{busyRef.current=false;if(current===generation.current)setBusy(false)}
+  }
   const check=(key:keyof SupportSelection,label:MessageKey,available=true)=>(
     <label className="flex items-start gap-2 text-sm">
       <input type="checkbox" data-support-opt={key} className="mt-1 shrink-0" checked={include[key]===true} disabled={busy||!available} onChange={e=>setInclude(old=>({...old,[key]:e.target.checked}))}/>
@@ -107,15 +119,21 @@ export function SupportModal({onClose,context}:{onClose:()=>void;context?:Suppor
       {key==='summary'?<input {...props} onChange={e=>change(key,e.target.value)}/>:<textarea {...props} rows={key==='description'?4:2} onChange={e=>change(key,e.target.value)}/>}
     </div>
   }
-  const title=discard?'supportDiscardTitle':page==='home'?'supportQuestion':page==='help'?'supportHelp':page==='review'?'supportReview':category.label
+  const title=discard?'supportDiscardTitle':page==='home'?'supportQuestion':page==='help'?'supportHelp':page==='security'?'supportSecurity':page==='review'?'supportReview':category.label
   const statusKey:MessageKey|undefined=result==='copied'?'supportBundleCopied':result==='saved'?'supportBundleSaved':result==='cancelled'?'supportBundleCancelled':result?'supportBundleExportFailed':undefined
   const publicStatus:MessageKey|undefined=publicResult==='opened'?'supportPublicOpened':publicResult==='copy-failed'?'supportPublicCopyFailed':publicResult==='copied-open-failed'?'supportPublicOpenFailed':publicResult==='copied-cancelled'?'supportPublicCancelled':publicResult?'supportPublicStale':undefined
-  return <ShellModal title={tr('supportTitle')} onClose={close} keyboardDismissDisabled={busy} className="sm:max-w-[640px]" footer={discard?<><Button variant="secondary" onPress={()=>setDiscard(false)}>{tr('supportKeep')}</Button><Button variant="danger" onPress={discardDraft}>{tr('supportDiscard')}</Button></>:page==='form'?<><Button variant="secondary" isDisabled={busy} onPress={back}>{tr('supportBack')}</Button><Button isDisabled={busy} onPress={()=>{void prepare()}}>{tr(busy?'supportBundlePreparing':'supportReview')}</Button></>:page==='review'?<><Button variant="secondary" isDisabled={busy} onPress={back}>{tr('supportEdit')}</Button><Button variant="secondary" isDisabled={busy} onPress={close}>{tr('supportClose')}</Button></>:<><Button variant="secondary" onPress={page==='help'?back:close}>{tr(page==='help'?'supportBack':'supportClose')}</Button></>}>
+  return <ShellModal title={tr('supportTitle')} onClose={close} keyboardDismissDisabled={busy} className="sm:max-w-[640px]" footer={discard?<><Button variant="secondary" onPress={()=>setDiscard(false)}>{tr('supportKeep')}</Button><Button variant="danger" onPress={discardDraft}>{tr('supportDiscard')}</Button></>:page==='form'?<><Button variant="secondary" isDisabled={busy} onPress={back}>{tr('supportBack')}</Button><Button isDisabled={busy} onPress={()=>{void prepare()}}>{tr(busy?'supportBundlePreparing':'supportReview')}</Button></>:page==='review'?<><Button variant="secondary" isDisabled={busy} onPress={back}>{tr('supportEdit')}</Button><Button variant="secondary" isDisabled={busy} onPress={close}>{tr('supportClose')}</Button></>:<><Button variant="secondary" isDisabled={busy} onPress={page==='help'||page==='security'?back:close}>{tr(page==='help'||page==='security'?'supportBack':'supportClose')}</Button></>}>
     <section data-support-page={discard?'discard':page} className="max-h-[60vh] min-w-0 space-y-4 overflow-y-auto p-1">
       <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">{tr(title)}</h3>
       {discard?<p className="text-sm text-muted">{tr('supportDiscardBody')}</p>:page==='home'?<>
         <button type="button" data-support-choice="help" onClick={()=>setPage('help')} className="flex w-full items-start gap-3 rounded-xl border border-hairline p-3 text-left hover:bg-canvas-soft focus-visible:outline focus-visible:outline-2"><LifeBuoy className="mt-1 size-5 shrink-0 text-muted" aria-hidden="true"/><span><span className="block font-medium">{tr('supportHelp')}</span><span className="block text-sm text-muted">{tr('supportHelpDesc')}</span></span></button>
         {categories.map(item=><button key={item.kind} type="button" data-support-choice={item.kind} onClick={()=>choose(item.kind)} className="flex w-full items-start gap-3 rounded-xl border border-hairline p-3 text-left hover:bg-canvas-soft focus-visible:outline focus-visible:outline-2"><item.icon className="mt-1 size-5 shrink-0 text-muted" aria-hidden="true"/><span><span className="block font-medium">{tr(item.label)}</span><span className="block text-sm text-muted">{tr(item.description)}</span></span></button>)}
+        <button type="button" data-support-choice="security" onClick={()=>{setSecurityResult(null);setPage('security')}} className="flex w-full items-start gap-3 rounded-xl border border-hairline p-3 text-left hover:bg-canvas-soft focus-visible:outline focus-visible:outline-2"><ShieldCheck className="mt-1 size-5 shrink-0 text-muted" aria-hidden="true"/><span><span className="block font-medium">{tr('supportSecurity')}</span><span className="block text-sm text-muted">{tr('supportSecurityDesc')}</span></span></button>
+      </>:page==='security'?<>
+        <p className="text-sm text-muted">{tr('supportSecurityInstructions')}</p>
+        <p data-support-security-url className="select-text break-all rounded-lg border border-hairline p-3 font-mono text-xs">{SECURITY_POLICY_URL}</p>
+        <Button isDisabled={busy} onPress={()=>{void openSecurity()}}>{tr(busy?'supportSecurityBusy':'supportSecurityOpen')}</Button>
+        {securityResult?<p data-support-security-result={securityResult} role="status" className="text-sm">{tr(securityResult==='opened'?'supportSecurityOpened':'supportSecurityFailed')}</p>:null}
       </>:page==='help'?<>
         <p className="text-sm">{tr(context?recovery[context.recovery]:'supportRecoveryGeneric')}</p>
         <Button variant="secondary" onPress={()=>{void window.idleproject.openDiagnostics().then(ok=>setDiagnosticFailed(!ok)).catch(()=>setDiagnosticFailed(true))}}>{tr('runtimeDiagnostics')}</Button>

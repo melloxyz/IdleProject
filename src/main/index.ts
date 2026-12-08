@@ -19,6 +19,7 @@ import { validateAccountId, validateAction, validateCommand, validateNavigation,
 import { configureSessionPolicy } from './securityPolicy'
 import { recordDiagnostic, flushDiagnostics, openDiagnostics, collectSupportDiagnostics } from './diagnostics'
 import { SupportReviewSession } from './supportReview'
+import { createSecurityPolicyOpener } from './supportSecurityPolicy'
 import { saveReviewedSupportFile } from './supportExport'
 import { validateSupportReviewRequest,validateSupportExportRequest } from '@shared/supportReview'
 import { validatePublicReviewRequest,validatePublicHandoffRequest } from '@shared/supportPublic'
@@ -131,6 +132,10 @@ const preloadPath = fileURLToPath(new URL('../preload/index.cjs', import.meta.ur
 const gotTheLock = app.requestSingleInstanceLock()
 
 let mainWindow: BrowserWindow | null = null
+const openSecurityPolicy=createSecurityPolicyOpener({
+  allowed:()=>!!mainWindow&&!mainWindow.isDestroyed()&&!importing&&!quitPending&&!updatePreparing,
+  open:url=>shell.openExternal(url)
+})
 const supportReview=new SupportReviewSession({
   metadata:()=>supportMetadata({version:app.getVersion(),platform:process.platform,arch:process.arch}),
   diagnostics:collectSupportDiagnostics,
@@ -818,6 +823,7 @@ function registerIpc(): void {
     if(updatePreparing)return 'busy'
     return supportReview.retryPublic(request)
   },1)
+  trustedHandle('idleproject:openSecurityPolicy',openSecurityPolicy)
   trustedHandle('idleproject:invalidateSupportReport',()=>supportReview.invalidate())
   trustedHandle('idleproject:portable', () => portable)
   trustedHandle('idleproject:getUpdateStatus', getUpdateStatus)
