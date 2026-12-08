@@ -58,24 +58,55 @@ export function scanReportEvents(lines:Iterable<unknown>,now=new Date()):{events
   }
   return {events,discarded}
 }
+function looksLikeIPv6(candidate:string):boolean {
+  // Accept IPv6-shaped literals, not ordinary clock times or short colon-separated codes.
+  let address=candidate.split('%',1)[0]!
+  if(address.includes('.')){
+    const last=address.lastIndexOf(':')
+    const octets=address.slice(last+1).split('.')
+    if(last<0||octets.length!==4||octets.some(part=>!/^\d{1,3}$/.test(part)||Number(part)>255))return false
+    address=address.slice(0,last+1)+'0:0'
+  }
+  const sides=address.split('::')
+  if(sides.length>2)return false
+  const groups=sides.flatMap(side=>side?side.split(':'):[])
+  if(groups.some(group=>!/^[\da-f]{1,4}$/i.test(group)))return false
+  return sides.length===2?groups.length<8:groups.length===8
+}
+
 /** Best-effort free-text redaction, not a guarantee of anonymity. */
 export function redactReportText(value:string):{text:string;replacements:number} {
-  let text=value
   let replacements=0
+  // Remove invisible controls before matching, so they cannot split credential keys.
+  let text=Array.from(value,char=>{
+    const n=char.codePointAt(0)!
+    if(n<32&&n!==9&&n!==10&&n!==13||n>=127&&n<=159||n===0x200b||n>=0x202a&&n<=0x202e||n===0x2060||n>=0x2066&&n<=0x2069||n===0xfeff){replacements++;return ''}
+    return char
+  }).join('')
   const rules:[RegExp,string][]=[
     [/\b(?:https?|wss?|ftp):\/\/[^\s<>"']+/gi,'[redacted URL]'],
-    [/\bauthorization\s*[:=]\s*(?:(?:bearer|basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,'[redacted authorization]'],
+    // Quoted values (including JSON-style keys) before unquoted header/assignment rules.
+    [/\b(?:authorization|token|api[-_ ]?key|password|passwd|secret|(?:set[-_ ]?)?cookie|session(?:id)?|account[-_ ]?id|username)\b["']?\s*[:=]\s*(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')/gi,'[redacted credential]'],
+    // Cookie headers can carry multiple arbitrary names; mask the entire header value.
+    [/\b(?:set-cookie|cookie)\b["']?\s*:\s*[^\r\n\u2028\u2029]+/gi,'[redacted cookie]'],
+    [/\bauthorization\b["']?\s*[:=]\s*(?:(?:bearer|basic)\s+)?(?:[^\s,;]+)/gi,'[redacted authorization]'],
     [/\bbearer\s+[^\s,;]+/gi,'[redacted authorization]'],
-    [/\b(?:token|api[-_ ]?key|password|passwd|secret|cookie|session(?:id)?|account[-_ ]?id|username)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,'[redacted credential]'],
+    [/\b(?:token|api[-_ ]?key|password|passwd|secret|cookie|session(?:id)?|account[-_ ]?id|username)\b["']?\s*[:=]\s*[^\s,;]+/gi,'[redacted credential]'],
     [/\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b/g,'[redacted email]'],
-    [/\b(?:\d{1,3}\.){3}\d{1,3}\b/g,'[redacted IP]'],
-    [/\b[A-Za-z]:\\[^\s<>"|?*;]+/g,'[redacted path]'],
-    [/(?:\\\\[^\\\s]+\\[^\s<>"|?*;]+|\/(?:home|Users|var|tmp|etc|mnt)\/[^\s<>"';]+)/g,'[redacted path]'],
-    [/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,'[redacted token]'],
-
   ]
-  for(const [pattern,replacement] of rules)text=text.replace(pattern,()=>{replacements++;return replacement})
-  text=Array.from(text,char=>{const n=char.codePointAt(0)!;if(n<32&&n!==9&&n!==10&&n!==13||n>=127&&n<=159||n>=0x202a&&n<=0x202e||n>=0x2066&&n<=0x2069){replacements++;return '[redacted control]'}return char}).join('')
+  const mask=(pattern:RegExp,replacement:string)=>{text=text.replace(pattern,()=>{replacements++;return replacement})}
+  for(const [pattern,replacement] of rules)mask(pattern,replacement)
+  text=text.replace(/(?<![\w:])[\da-f:][\da-f:.]*(?:%[\w.-]+)?(?![\w:])/gi,candidate=>{
+    // A trailing sentence period is not part of an address.
+    const literal=candidate.replace(/\.$/,'')
+    if(!looksLikeIPv6(literal))return candidate
+    replacements++;return '[redacted IP]'+candidate.slice(literal.length)
+  })
+  mask(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g,'[redacted IP]')
+  // Conservatively mask paths through spaces until an explicit delimiter or line end.
+  mask(/\b[A-Za-z]:\\[^\r\n\u2028\u2029<>"'|?*;,]+/g,'[redacted path]')
+  mask(/(?:\\\\[^\\\s]+\\[^\r\n\u2028\u2029<>"'|?*;,]+|\/(?:home|Users|var|tmp|etc|mnt)\/[^\r\n\u2028\u2029<>"'|?*;,]+)/g,'[redacted path]')
+  mask(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,'[redacted token]')
   return {text,replacements}
 }
 function parseSelection(value:unknown):Selection|null {

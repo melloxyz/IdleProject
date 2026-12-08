@@ -22,7 +22,7 @@ export type DialogKind =
   | { id: 'catalog-open'; entry: CatalogEntry; revision: number }
   | { id: 'account-rename'; accountId: string }
   | { id: 'settings'; tab?: 'updates' | 'extensions' }
-  | { id: 'support'; context?: SupportContext }
+  | { id: 'support'; context?: SupportContext; returnFocus?: HTMLElement }
   | {
       id: 'confirm'
       title: string
@@ -92,7 +92,11 @@ export const useAppStore = create<AppStore>((set) => ({
     })),
   setUrlDraft: (urlDraft) => set({ urlDraft }),
   setUrlFocused: (urlFocused) => set({ urlFocused }),
-  setDialog: (dialog) => set({ dialog }),
+  setDialog: (dialog) => set(state => ({
+    dialog: dialog.id === 'support' && state.dialog.id !== 'support'
+      ? { ...dialog, returnFocus: document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : undefined }
+      : dialog
+  })),
   setMeta: (meta) => set(meta),
   setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
   setShortcutCapturing: (shortcutCapturing) => set({ shortcutCapturing }),
