@@ -36,7 +36,10 @@ export async function verifyPerformance(win: BrowserWindow): Promise<void> {
       }
       for(let i=0;i<100 && [...liveViews().values()].some(v=>v.view.webContents.isLoadingMainFrame() || v.view.webContents.getURL()!==url);i++) await wait(100)
       const items=[...liveViews().values()]
-      if(items.length!==count || items.some(v=>v.view.webContents.getURL()!==url))throw new Error('Fixture did not load')
+      if(items.length!==count || items.some(v=>v.view.webContents.getURL()!==url)){
+        console.error('Synthetic benchmark readiness',JSON.stringify({expected:count,actual:items.length,views:items.map(v=>({loading:v.view.webContents.isLoadingMainFrame(),expectedUrl:v.view.webContents.getURL()===url,crashed:v.view.webContents.isCrashed(),visible:v.visible}))}))
+        throw new Error('Fixture did not load')
+      }
       const current=await run('window.idleproject.getState()') as WorkspaceSnapshot
       const stage={x:250,y:100,width:1000,height:650}
       const report={stage,overlayOpen:false,chromeEditable:false,panels:layoutPanels(stage,current.tabs[0],current.accounts)}

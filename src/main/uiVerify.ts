@@ -403,7 +403,18 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await wait(5400)
       assert(await huntValue('profit')==='986','paused automatic refresh still reading')
       await pcClick('read')
-      await until(async()=>await huntValue('profit')==='654','manual refresh while paused')
+      // Only collect synthetic fixture state when a verification assertion fails.
+      const waitForHunt=async(expected:string,label:string,confirmations?:()=>number)=>{
+        try{await until(async()=>await huntValue('profit')===expected,label)}
+        catch(error){
+          const panel=await run('(()=>{const p=document.querySelector("[data-testid=companion-panel]");return {busy:p?.getAttribute("aria-busy"),status:p?.querySelector("footer [role=status]")?.textContent,actions:[...p?.querySelectorAll("[data-companion-action]")??[]].map(e=>({kind:e.dataset.companionAction,disabled:e.disabled,ariaDisabled:e.getAttribute("aria-disabled")})),profit:p?.querySelector("[data-hunt-value=profit]")?.textContent,visibility:document.visibilityState}})()')
+          const fixture=secondContents.isDestroyed()?{destroyed:true}:{loading:secondContents.isLoadingMainFrame(),crashed:secondContents.isCrashed(),visible:liveViews().get(pcB.id)?.visible,windowVisible:win.isVisible(),...(secondContents.isCrashed()?{}:await secondContents.executeJavaScript('({economy:document.documentElement.classList.contains("modo-economia"),profit:document.querySelector("[data-kpi=lucro] .eco-kpi-v")?.textContent})').catch(()=>({fixtureReadFailed:true})))}
+          console.error('Synthetic Companion readiness',JSON.stringify({label,panel,fixture,confirmations:confirmations?.()}))
+          throw error
+        }
+      }
+
+      await waitForHunt('654','manual refresh while paused')
       await pcClick('return')
       await until(()=>run('!document.querySelector("[data-testid=companion-panel]")'),'live panel closed')
       assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'live grant survived panel close')
@@ -419,8 +430,13 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await pcClick('return')
       await openCompanion('Companion B')
       await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'revocation survives reopening')
-      await pcClick('enable')
-      await until(async()=>await huntValue('profit')==='-123','re-enable before package update')
+      let reenableConfirmations=0
+      const reenableDialog=dialog.showMessageBox
+      try{
+        dialog.showMessageBox=async()=>{reenableConfirmations++;return {response:1,checkboxChecked:false}}
+        await pcClick('enable')
+        await waitForHunt('-123','re-enable before package update',()=>reenableConfirmations)
+      }finally{dialog.showMessageBox=reenableDialog}
       await pcClick('return')
       const reordered=Buffer.from(JSON.stringify({version:3,provider:'pokeidle.capture.v3',sections:['inventory','market'],metrics:['profit','captures','trainer','pokemon','kills'],intervals:[1000,5000],defaultInterval:5000}))
       const nextManifest={...pcManifest,version:'0.2.1',engine:'>=0.4.14 <1.0.0',files:[{path:'dashboard.json',size:reordered.length,sha256:createHash('sha256').update(reordered).digest('hex')}]}
@@ -877,6 +893,142 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     }
     await run('window.idleproject.dispatch('+JSON.stringify({type:'prefs/locale',locale:supportLocale})+')')
     console.log('Verified F3 local support form, default opt-out, sanitized exact previews, saved file equality, clipboard adapter equality, cancellation, discard, four locales and native session retention')
+    // F6: exercise the remaining public categories and copy failure through the native adapters.
+    for(const [kind,template] of [['suggestion','feature-request.yml'],['other','other-feedback.yml']] as const){
+      const originalCopy=clipboard.writeText,originalBrowser=shell.openExternal
+      const copied:string[]=[],opened:string[]=[]
+      let failCopy=kind==='suggestion'
+      try{
+        clipboard.writeText=async(text:string)=>{if(failCopy)throw Error('synthetic clipboard failure');copied.push(text)}
+        shell.openExternal=async(url:string)=>{opened.push(url)}
+        await click('supportTitle','header')
+        await until(()=>run('!!document.querySelector("[data-support-page=home]")'),'F6 support home '+kind)
+        await run('document.querySelector("[data-support-choice='+kind+']").click()')
+        await until(()=>run('!!document.querySelector("#support-summary")'),'F6 support form '+kind)
+        assert(await run('document.querySelector("[data-support-destination=local]").checked&&Array.from(document.querySelectorAll("[data-support-opt]")).every(el=>!el.checked)'),'F6 local and optional data defaults '+kind)
+        await setSupportField('support-summary','Synthetic F6 '+kind)
+        await setSupportField('support-description','Synthetic details password="FAKE_F6_PASSWORD"')
+        await run('document.querySelector("[data-support-destination=public]").click()')
+        await click('supportReview','[role=dialog]')
+        await until(()=>run('!!document.querySelector("[data-support-public-confirm]")'),'F6 public review '+kind)
+        const destination='https://github.com/melloxyz/IdleProject/issues/new?template='+template
+        const confirm=()=>run('document.querySelector("[data-support-public-confirm]").click()')
+        const preview=()=>run('document.querySelector("[data-support-review]").textContent') as Promise<string>
+        assert(await run('document.querySelector("[data-support-public-url]").textContent')===destination,'F6 fixed public destination '+kind)
+        assert(await run('!document.querySelector("[data-support-public-confirm]").checked'),'F6 consent default '+kind)
+        assert(copied.length===0&&opened.length===0,'F6 preview external side effects '+kind)
+        assert(!(await preview()).includes('FAKE_F6_PASSWORD'),'F6 sensitive marker in preview '+kind)
+        if(failCopy){
+          await confirm()
+          await click('supportPublicHandoff','[role=dialog]')
+          await until(()=>run('!!document.querySelector("[data-support-public-result=copy-failed]")'),'F6 clipboard failure')
+          assert(copied.length===0&&opened.length===0,'F6 copy failure opened browser')
+          assert(await run('document.querySelector("[data-support-public-confirm]").disabled&&!document.querySelector("[data-support-public-confirm]").checked'),'F6 failed copy consumes approval')
+          failCopy=false
+          await click('supportBundleAgain','[role=dialog]')
+          await until(()=>run('!!document.querySelector("[data-support-public-confirm]")&&!document.querySelector("[data-support-public-confirm]").disabled'),'F6 fresh public review')
+          assert(await run('!document.querySelector("[data-support-public-confirm]").checked'),'F6 fresh consent required')
+        }
+        const reviewed=await preview()
+        await confirm()
+        await click('supportPublicHandoff','[role=dialog]')
+        await until(()=>run('!!document.querySelector("[data-support-public-result=opened]")'),'F6 public handoff '+kind)
+        assert(copied.slice().length===1&&copied[0]===reviewed&&opened.slice().length===1&&opened[0]===destination,'F6 exact reviewed bytes and fixed destination '+kind)
+        await click('supportPublicLocalFallback','[role=dialog]')
+        await until(()=>run('document.querySelector("[data-support-destination=local]")?.checked'),'F6 local fallback '+kind)
+        assert(copied.slice().length===1&&opened.slice().length===1,'F6 fallback external side effects '+kind)
+        await click('supportBack','[role=dialog]')
+        await until(()=>run('!!document.querySelector("[data-support-page=discard]")'),'F6 discard confirmation '+kind)
+        await click('supportDiscard','[role=dialog]')
+        await until(()=>run('!document.querySelector("[role=dialog]")'),'F6 support closed '+kind)
+      }finally{clipboard.writeText=originalCopy;shell.openExternal=originalBrowser}
+      await until(async()=>native.getVisible(),'F6 native view restored '+kind)
+      assert(liveViews().get(accountId)?.view===native&&await native.webContents.executeJavaScript('localStorage.getItem("hub-session")')==='retained','F6 retained session '+kind)
+    }
+    console.log('Verified F6 remaining public categories, clipboard failure, renewed consent, local fallback and native session retention')
+
+    // F6: keyboard, accessible field/status contracts, minimum window and contextual report.
+    const supportBounds=win.getBounds(),supportTheme=(await state()).theme
+    const key=async(keyCode:string,modifiers:Electron.KeyboardInputEvent['modifiers']=[])=>{
+      wc.sendInputEvent({type:'keyDown',keyCode,modifiers})
+      wc.sendInputEvent({type:'keyUp',keyCode,modifiers})
+      await wait(100)
+    }
+    try{
+      if(!win.isVisible())win.show()
+      win.focus();wc.focus()
+      win.setSize(1024,700)
+      await until(()=>run('innerWidth<=1024&&innerHeight<=700'),'F6 minimum window')
+      for(const theme of ['dark','light'] as const){
+        await run('window.idleproject.dispatch('+JSON.stringify({type:'prefs/theme',theme})+')')
+        await until(async()=>(await state()).theme===theme&&await run('document.documentElement.classList.contains("light")==='+String(theme==='light')),'F6 support theme '+theme)
+        const label=JSON.stringify(t((await state()).locale,'supportTitle'))
+        const trigger='[...document.querySelectorAll("header button")].find(e=>e.getAttribute("aria-label")==='+label+')'
+        assert(await run('(()=>{const e='+trigger+';if(!e)return false;e.focus();return document.activeElement===e})()'),'F6 keyboard support trigger '+theme)
+        await key('Enter')
+        await until(()=>run('!!document.querySelector("[data-support-page=home]")'),'F6 keyboard opens support '+theme)
+        await until(()=>run('document.querySelector("[role=dialog]").contains(document.activeElement)'),'F6 modal initial focus '+theme)
+        const focusInDialog=()=>run('document.querySelector("[role=dialog]").contains(document.activeElement)')
+        for(let i=0;i<8;i++){await key('Tab');assert(await focusInDialog(),'F6 Tab escaped modal '+theme)}
+        for(let i=0;i<8;i++){await key('Tab',['shift']);assert(await focusInDialog(),'F6 Shift+Tab escaped modal '+theme)}
+        await run('document.querySelector("[data-support-choice=bug]").focus()')
+        await key('Space')
+        await until(()=>run('!!document.querySelector("[data-support-page=form]")'),'F6 keyboard opens bug form '+theme)
+        await until(()=>run('document.activeElement===document.querySelector("[data-support-page=form] h3")'),'F6 page heading focus '+theme)
+        assert(await run('(()=>{const s=document.querySelector("#support-summary"),d=document.querySelector("#support-description");return s.required&&d.required&&s.labels.length>0&&d.labels.length>0&&s.labels[0].textContent.trim()&&d.labels[0].textContent.trim()})()'),'F6 accessible required labels '+theme)
+        await click('supportReview','[role=dialog]')
+        await until(()=>run('!!document.querySelector("#support-validation[role=alert]")'),'F6 validation announcement '+theme)
+        assert(await run('["summary","description"].every(k=>{const e=document.getElementById("support-"+k);return e.getAttribute("aria-invalid")==="true"&&e.getAttribute("aria-describedby")==="support-validation"})'),'F6 field error association '+theme)
+        await setSupportField('support-summary','Synthetic accessibility '+theme)
+        await setSupportField('support-description','A'.repeat(1800)+' multilingual synthetic report')
+        await click('supportReview','[role=dialog]')
+        await until(()=>run('!!document.querySelector("[data-support-review]")'),'F6 long report review '+theme)
+        assert(await run('(()=>{const d=document.querySelector("[role=dialog]"),r=d.getBoundingClientRect(),p=d.querySelector("[data-support-review]"),s=d.querySelector("[data-support-page]");return r.width<=innerWidth+1&&r.height<=innerHeight+1&&p.scrollWidth<=p.clientWidth+1&&s.scrollWidth<=s.clientWidth+1&&p.tabIndex===0})()'),'F6 minimum-window layout and readable report '+theme)
+        await run('document.querySelector("[data-support-confirm]").focus()')
+        await key('Space')
+        await until(()=>run('document.querySelector("[data-support-confirm]").checked'),'F6 keyboard consent '+theme)
+        await key('Escape')
+        await until(()=>run('!!document.querySelector("[data-support-page=discard]")'),'F6 Escape prompts discard '+theme)
+        await click('supportDiscard','[role=dialog]')
+        await until(()=>run('!document.querySelector("[role=dialog]")'),'F6 keyboard flow closed '+theme)
+        await until(()=>run('document.activeElement==='+trigger),'F6 restores trigger focus '+theme)
+      }
+    }finally{
+      win.setBounds(supportBounds)
+      await run('window.idleproject.dispatch('+JSON.stringify({type:'prefs/theme',theme:supportTheme})+')')
+    }
+    await run('window.idleproject.reportRuntimeIssue("renderer-operation")')
+    await until(()=>run('!!document.querySelector("footer button[role=status]")'),'F6 synthetic contextual diagnostic')
+    await wait(100)
+    const observedAfter=Date.now()
+    const contextualTrigger='[...document.querySelectorAll("footer button")].find(e=>e.title==='+JSON.stringify(t((await state()).locale,'supportBug'))+')'
+    assert(await run('(()=>{const e='+contextualTrigger+';if(!e)return false;e.focus();return document.activeElement===e})()'),'F6 contextual trigger focus')
+    await click('supportBug','footer')
+    await until(()=>run('!!document.querySelector("[data-support-opt=context]")'),'F6 contextual form')
+    assert(await run('document.querySelector("[data-support-page=form]").textContent.includes("CORE-008")&&!document.querySelector("[data-support-opt=context]").checked'),'F6 context visible but opt-in')
+    await setSupportField('support-summary','Synthetic contextual issue')
+    await setSupportField('support-description','F6 contextual recovery')
+    await run('(()=>{const el=document.querySelector("#support-format");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(el,"json");el.dispatchEvent(new Event("change",{bubbles:true}))})()')
+    await click('supportReview','[role=dialog]')
+    await until(()=>run('!!document.querySelector("[data-support-review]")'),'F6 contextual opt-out preview')
+    assert(!('context' in JSON.parse(await run('document.querySelector("[data-support-review]").textContent'))),'F6 context leaked without opt-in')
+    await click('supportEdit','[role=dialog]')
+    await until(()=>run('!!document.querySelector("[data-support-opt=context]")'),'F6 edit contextual report')
+    await run('document.querySelector("[data-support-opt=context]").click()')
+    await click('supportReview','[role=dialog]')
+    await until(()=>run('!!document.querySelector("[data-support-review]")'),'F6 contextual opt-in preview')
+    const context=JSON.parse(await run('document.querySelector("[data-support-review]").textContent')).context
+    assert(context?.id==='CORE-008'&&Object.keys(context).length===2&&Date.parse(context.observedAt)>=observedAfter&&Date.parse(context.observedAt)<=Date.now(),'F6 contextual observation time and closed projection')
+    await click('supportClose','[role=dialog]')
+    await until(()=>run('!!document.querySelector("[data-support-page=discard]")'),'F6 contextual discard')
+    await click('supportDiscard','[role=dialog]')
+    await until(()=>run('!document.querySelector("[role=dialog]")'),'F6 contextual closed')
+    await until(()=>run('document.activeElement==='+contextualTrigger),'F6 restores contextual trigger focus')
+    await run('document.querySelector("footer button[role=status]")?.click()')
+    await until(async()=>native.getVisible(),'F6 native view restored after contextual report')
+    assert(liveViews().get(accountId)?.view===native&&await native.webContents.executeJavaScript('localStorage.getItem("hub-session")')==='retained','F6 contextual report retains session')
+    console.log('Verified F6 support keyboard, focus, required labels, error announcements, minimum window, light/dark and contextual opt-in projection')
+
     await click('layoutSingle','header')
     await until(async()=> (await state()).tabs.find(tab=>tab.id===tabId)?.layout==='single','change layout')
     await click('settings','header')

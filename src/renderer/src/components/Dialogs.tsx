@@ -53,7 +53,21 @@ export function Dialogs() {
     return <SettingsModal onClose={close} tab={dialog.tab} />
   }
 
-  if (dialog.id === 'support') return <SupportModal onClose={close} context={dialog.context} />
+  if (dialog.id === 'support') {
+    const returnFocus = dialog.returnFocus
+    const closeSupport = () => {
+      close()
+      // The controlled modal has no colocated trigger. Restore focus after its
+      // overlay/focus scope unmounts, without moving focus into another dialog.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (useAppStore.getState().dialog.id !== 'none') return
+        const fallback = document.getElementById('support-trigger')
+        const target = returnFocus?.isConnected && !returnFocus.closest('[role=dialog]') && !returnFocus.matches(':disabled,[aria-disabled=true]') ? returnFocus : fallback
+        target?.focus({ preventScroll: true })
+      }))
+    }
+    return <SupportModal onClose={closeSupport} context={dialog.context} />
+  }
 
   if (dialog.id === 'tab-create') {
     return <TabModal onClose={close} />

@@ -31,8 +31,10 @@ function IconButton({
   label,
   onPress,
   disabled,
+  id,
   children
 }: {
+  id?: string
   label: string
   onPress: () => void
   disabled?: boolean
@@ -40,6 +42,7 @@ function IconButton({
 }) {
   return (
     <Button
+      id={id}
       isIconOnly
       size="sm"
       variant="ghost"
@@ -155,7 +158,7 @@ export function Chrome() {
         <div className="min-w-2 flex-1" />
         </div>
         <div className="app-no-drag flex shrink-0 items-center gap-1 pr-2">
-          <IconButton label={t(locale, 'supportTitle')} onPress={() => useAppStore.getState().setDialog({ id: 'support' })}>
+          <IconButton id="support-trigger" label={t(locale, 'supportTitle')} onPress={() => useAppStore.getState().setDialog({ id: 'support' })}>
             <LifeBuoy className="size-4" />
           </IconButton>
           <IconButton label={t(locale, 'settings')} onPress={() => useAppStore.getState().setDialog({ id: 'settings' })}>
