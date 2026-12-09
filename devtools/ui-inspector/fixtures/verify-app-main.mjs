@@ -3,6 +3,13 @@ import assert from 'node:assert/strict'
 import {app} from 'electron'
 import {readFileSync} from 'node:fs'
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const mainNavigations=new WeakMap()
+export function observeFixtureNavigation(contents){
+  mainNavigations.set(contents,0)
+  contents.on('did-start-navigation',details=>{
+    if(details.isMainFrame&&!details.isSameDocument)mainNavigations.set(contents,mainNavigations.get(contents)+1)
+  })
+}
 export async function verifyAppInspector(win) {
   if(app.isPackaged||process.env.IDLEPROJECT_DI1_FIXTURE!=='1'||process.env.IDLEPROJECT_VERIFY_RESULT!=='1'||!app.getPath('userData').includes('idleproject-di1-'))throw Error('Not an isolated DI1 fixture')
   const wc=win.webContents
@@ -104,5 +111,7 @@ export async function verifyAppInspector(win) {
   key('Escape')
   await until(()=>run(()=>document.querySelector('.di2-panel').hidden&&document.querySelector('.di2-properties').childElementCount===0),'DI2 cleared')
   console.log('DI2 APP PASS: actual Chrome JSX anchor matches original source, selected metadata and build context')
+  assert.equal(mainNavigations.get(wc),1,'cold-start fixture must not reload the main shell')
+  console.log('DI2 COLD START PASS: one main-frame navigation; no optimizer-induced reload')
   console.log('DI1 APP PASS: real Hub, controls, modal, menu, shortcuts and no unintended workspace mutation in disposable fixture')
 }

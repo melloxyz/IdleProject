@@ -19,6 +19,12 @@ export default defineConfig(({command,mode})=>{
     renderer:{
       ...base.renderer,
       cacheDir:resolve('out/di1-vite-cache'),
+      // Prebundle the complete renderer entry set together; do not discover new chunks
+      // after Electron has started evaluating React. This is dedicated serve mode only.
+      optimizeDeps:{
+        noDiscovery:true,
+        include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime','@heroui/react','zustand','zustand/react/shallow','lucide-react']
+      },
       define:{...base.renderer.define,'import.meta.env.IDLEPROJECT_DI1':'true','import.meta.env.IDLEPROJECT_DI2_BUILD':JSON.stringify(buildContext(root))},
       server:{host:'127.0.0.1',port:5188,strictPort:false,hmr:false,fs:{allow:[resolve('.'),realpathSync(resolve('node_modules'))]}},
       plugins:[...(base.renderer.plugins??[]),{
