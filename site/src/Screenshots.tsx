@@ -21,7 +21,7 @@ function alt(capture: Capture) {
 }
 
 function CaptureImage({ capture, eager = false, priority, description = alt(capture) }: { capture: Capture; eager?: boolean; priority?: 'high'; description?: string }) {
-  return <img src={base + capture.path} width={capture.width} height={capture.height} alt={description} loading={eager ? 'eager' : 'lazy'} fetchPriority={priority} decoding="async" />
+  return <img className="capture-image" data-dialog-capture={capture === images['extension-center'] || undefined} src={base + capture.path} width={capture.width} height={capture.height} alt={description} loading={eager ? 'eager' : 'lazy'} fetchPriority={priority} decoding="async" />
 }
 
 function Viewer({ capture, label }: { capture: Capture; label: string }) {
@@ -65,7 +65,7 @@ export function HeroScreenshot() {
 
   return (
     <figure className="hero-capture">
-      <div className="product-image">
+      <div className="product-image" data-ui>
         <picture>
           <source media={mobileCapture.media} srcSet={base + detail.path} width={detail.width} height={detail.height} />
           <CaptureImage capture={dual} description={alt(narrow ? detail : dual)} eager priority="high" />
@@ -79,13 +79,13 @@ export function HeroScreenshot() {
   )
 }
 
-export function Screenshot({ id }: { id: ScreenshotId }) {
+export function Screenshot({ id, summary }: { id: ScreenshotId; summary?: string }) {
   const capture = images[id]
   return (
-    <figure className="article-capture">
-      <div className="product-image"><CaptureImage capture={capture} /></div>
+    <figure className="article-capture" data-capture={id}>
+      <div className="product-image" data-ui><CaptureImage capture={capture} /></div>
       <figcaption>
-        <span>{copy.fictional} <span className="figure-version">· {copy.captureVersion} {capture.version}</span></span>
+        <span>{summary ?? (id === 'extension-center' ? copy.captureVersion : copy.fictional + ' · ' + copy.captureVersion)}{!summary && ' ' + capture.version}</span>
         <Viewer capture={capture} label={copy.openImage} />
       </figcaption>
     </figure>

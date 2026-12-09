@@ -15,9 +15,9 @@ type Theme = keyof typeof copy.themes
 function loadTheme(): Theme {
   try {
     const value = localStorage.getItem(themeKey)
-    return value === 'light' || value === 'dark' ? value : 'system'
+    return value === 'light' || value === 'system' ? value : 'dark'
   } catch {
-    return 'system'
+    return 'dark'
   }
 }
 
@@ -50,11 +50,14 @@ export function Header() {
         <nav className="primary-nav" aria-label={copy.navigation}>
           <div className="nav-links">
             <a className="nav-docs" href={docs} aria-current={isDocs ? 'page' : undefined}>{copy.documentation}</a>
-            <a href={community}>{copy.community}</a>
+            {isDocs ? <a href={community}>{copy.community}</a> : <>
+              <a href={home + '#app'}>{copy.appNav}</a>
+              <a href={home + '#faq'}>FAQ</a>
+            </>}
           </div>
         </nav>
         <div className="header-actions">
-          <RepositoryStars />
+          {isDocs && <RepositoryStars />}
           <div className="nav-tools">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -88,7 +91,7 @@ export function Header() {
             </DropdownMenu>
           </div>
           <Button className="nav-download" asChild>
-            <a href={download}><Download data-icon="inline-start" aria-hidden="true" />{copy.download}</a>
+            <a href={download} aria-label={copy.download}><Download data-icon="inline-start" aria-hidden="true" />{copy.downloadShort}</a>
           </Button>
         </div>
       </div>

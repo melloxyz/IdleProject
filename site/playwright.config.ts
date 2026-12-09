@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test'
 
-const origin = 'http://127.0.0.1:4173'
+const port = Number(process.env.IDLEPROJECT_SITE_TEST_PORT ?? 4173)
+const origin = 'http://127.0.0.1:' + port
 
 export default defineConfig({
   testDir: './tests',
@@ -8,7 +9,7 @@ export default defineConfig({
   workers: 4,
   use: { baseURL: origin, screenshot: 'only-on-failure' },
   webServer: {
-    command: 'npm run preview -- --port 4173 --strictPort',
+    command: 'npm run preview -- --port ' + port + ' --strictPort',
     url: origin + '/IdleProject/',
     reuseExistingServer: true,
   },

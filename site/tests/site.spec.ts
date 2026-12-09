@@ -46,6 +46,7 @@ for (const width of [320, 390, 768, 1440]) {
       test(`${width}px ${theme} ${language} home and guide`, async ({ page }) => {
         await page.setViewportSize({ width, height: width < 500 ? 844 : 960 })
         await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+        await page.addInitScript(() => localStorage.setItem('idleproject-site-theme', 'system'))
         await mockRelease(page)
 
         const root = originPath + (language === 'pt-BR' ? 'pt-br/' : '')
@@ -93,13 +94,13 @@ test('keyboard, language, persistent theme, viewer zoom and copy', async ({ page
   await expect(dialog).toBeHidden()
   await expect(view).toBeFocused()
 
-  await page.getByRole('button', { name: 'Theme: System' }).click()
-  await page.getByRole('menuitemradio', { name: 'Dark' }).click()
+  await page.getByRole('button', { name: 'Theme: Dark' }).click()
+  await page.getByRole('menuitemradio', { name: 'Light' }).click()
   await page.getByRole('button', { name: 'Language: EN' }).click()
   await page.getByRole('menuitem', { name: 'Português (Brasil)' }).click()
   await expect(page).toHaveURL(/\/pt-br\/$/)
-  await expect(page.locator('html')).toHaveClass('dark')
-  await page.getByRole('link', { name: 'Documentação' }).first().click()
+  await expect(page.locator('html')).not.toHaveClass('dark')
+  await page.getByRole('link', { name: 'Documentação', exact: true }).click()
   await expect(page).toHaveURL(/\/pt-br\/docs\/$/)
   await page.getByRole('link', { name: 'Verifique um download' }).first().click()
   await expect(page).toHaveURL(/#verify-a-download$/)
@@ -124,7 +125,7 @@ test('home prioritizes its hero and waits until the download section is near', a
   await page.goto(originPath)
   const hero = page.locator('.hero-capture img')
   await expect(hero).toHaveAttribute('fetchpriority', 'high')
-  await expect(page.locator('.story-capture img')).toHaveAttribute('loading', 'lazy')
+  await expect(page.locator('.showcase-panel .article-capture img')).toHaveAttribute('loading', 'lazy')
   await expect(page.getByRole('link', { name: 'Star on GitHub', exact: true })).toHaveAttribute('href', 'https://github.com/melloxyz/IdleProject')
   expect(requests).not.toContain(latestApi)
 
@@ -133,20 +134,40 @@ test('home prioritizes its hero and waits until the download section is near', a
   expect(requests.filter(url => url === latestApi)).toHaveLength(1)
 })
 
-test('the home benchmark matches the recorded run', async ({ page }) => {
-  type Measurement = { count: number; cpu: number; workingSetMiB: number }
-  const benchmark = JSON.parse(readFileSync(new URL('../content/performance.json', import.meta.url), 'utf8'))
-  const history = JSON.parse(readFileSync(new URL('../../docs/performance-results.json', import.meta.url), 'utf8'))
-  const run = history.experiments.find((item: { id: string }) => item.id === benchmark.experiment)
-  expect(benchmark.run).toBe(run.source)
-  expect(benchmark.date).toBe(run.date)
-  expect(benchmark.rows).toEqual(run.rows.map(({ count, cpu, workingSetMiB }: Measurement) => ({ count, cpu, workingSetMiB })))
-  await page.goto(originPath + 'pt-br/')
-  const table = page.getByRole('table', { name: /Benchmark curto/ })
-  await expect(table.getByRole('row')).toHaveCount(5)
-  await expect(table.getByRole('cell', { name: /0,43/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Ver a execução do teste' })).toHaveAttribute('href', run.source)
-  await expect(page.getByRole('link', { name: 'Dar estrela no GitHub', exact: true })).toBeVisible()
+test.describe('touch viewport', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+
+  test('switches real product screenshots by keyboard and touch, with a stable stage', async ({ page }) => {
+    await page.goto(originPath + 'pt-br/#app')
+    const tabs = page.getByRole('tablist', { name: 'Veja o app por dentro' })
+    const overview = tabs.getByRole('tab', { name: 'Visão geral' })
+    await expect(overview).toHaveAttribute('aria-selected', 'true')
+    const panel = page.getByRole('tabpanel')
+    const initial = await panel.boundingBox()
+    await overview.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(tabs.getByRole('tab', { name: 'Lado a lado' })).toBeFocused()
+    await expect(panel).toContainText('Acompanhe Atlas e Vega')
+    await expect(panel.getByRole('img')).toHaveAttribute('src', /workspace-dual\.webp$/)
+    await tabs.getByRole('tab', { name: 'Abas de jogos' }).tap()
+    await expect(panel.getByRole('img')).toHaveAttribute('src', /tab-switch\.webp$/)
+    await page.keyboard.press('End')
+    await expect(tabs.getByRole('tab', { name: 'Extensões' })).toHaveAttribute('aria-selected', 'true')
+    await expect(panel.getByRole('img')).toHaveAttribute('src', /extension-center\.webp$/)
+    expect((await panel.boundingBox())!.height).toBeCloseTo(initial!.height)
+    await assertAccessible(page)
+  })
+})
+
+test('FAQ opens with the keyboard and keeps one answer open', async ({ page }) => {
+  await page.goto(originPath + '#faq')
+  const faq = page.getByRole('region', { name: 'Before you download' })
+  await expect(faq.getByText('Open the game in an account session', { exact: false })).toBeVisible()
+  const installer = faq.getByText('Which installer should I choose?', { exact: true })
+  await installer.focus()
+  await page.keyboard.press('Enter')
+  await expect(faq.getByText('On Windows x64, choose Setup', { exact: false })).toBeVisible()
+  await expect(faq.getByText('Open the game in an account session', { exact: false })).toBeHidden()
 })
 
 test('the capture entrance respects reduced motion', async ({ page }) => {
@@ -174,7 +195,7 @@ test('the header shows live stars and falls back to the dated snapshot', async (
 
   await page.unroute(repositoryApi)
   await page.route(repositoryApi, route => route.fulfill({ status: 403 }))
-  await page.reload()
+  await page.goto(originPath + 'docs/')
   const fallback = page.getByRole('banner').getByRole('link', { name: /\d.*Star on GitHub/ })
   await expect(fallback).toHaveAccessibleDescription(/Count checked on/)
 })

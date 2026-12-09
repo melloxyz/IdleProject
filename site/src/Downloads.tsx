@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Download, Laptop, PanelsTopLeft, Terminal } from 'lucide-react'
+import { ArrowUpRight, Download } from 'lucide-react'
 import { copy, docs, latestRelease } from './site'
 import { loadPublicRelease, type PublicRelease } from './releases'
 
-const platformIcons = [PanelsTopLeft, Laptop, Terminal]
 const numberFormat = new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 0 })
 
 export function Downloads() {
@@ -53,11 +52,10 @@ export function Downloads() {
       </div>
       <div className="download-options">
         {copy.packages.map(([name, description, optionLabels], platform) => {
-          const Icon = platformIcons[platform]
           const options = release?.packages[platform]
           return (
             <section className="download-platform" key={name} aria-labelledby={`platform-${platform}`}>
-              <div className="os-label"><Icon aria-hidden="true" /><h3 id={`platform-${platform}`}>{name}</h3></div>
+              <h3 id={`platform-${platform}`}>{name}</h3>
               <div>
                 <p>{description}</p>
                 {options?.some(Boolean) &&

@@ -1,32 +1,52 @@
 {
   "workspace-dual": {
     "path": "media/workspace-dual.webp",
-    "version": "v0.4.27",
-    "width": 1306,
+    "version": "v0.4.31",
+    "width": 1266,
     "height": 666,
     "alt": {
-      "en": "IdleProject shows the fictional Orbital Foundry game in two columns. Atlas runs the Iron refinery and Vega runs the Alloy foundry.",
-      "pt-BR": "IdleProject mostra o jogo fictício Orbital Foundry em duas colunas. Atlas opera a refinaria de ferro e Vega opera a fundição de ligas."
+      "en": "IdleProject shows the fictional Orbital Foundry game in two columns. Atlas runs the iron refinery and Vega runs the alloy foundry.",
+      "pt-BR": "O IdleProject mostra Orbital Foundry, um jogo fictício, em duas colunas. Atlas opera a refinaria de ferro e Vega, a fundição de ligas."
     }
   },
   "session-detail": {
     "path": "media/session-detail.webp",
-    "version": "v0.4.27",
-    "width": 380,
-    "height": 570,
+    "version": "v0.4.31",
+    "width": 478,
+    "height": 518,
     "alt": {
-      "en": "Detail of Atlas’s fictional session in IdleProject, with an orange session header and the Orbital Foundry Iron refinery.",
-      "pt-BR": "Detalhe da sessão fictícia de Atlas no IdleProject, com cabeçalho laranja e a refinaria de ferro de Orbital Foundry."
+      "en": "Detail of Atlas’s fictional session in IdleProject with its orange account bar and the Orbital Foundry iron refinery.",
+      "pt-BR": "Detalhe da sessão fictícia de Atlas no IdleProject, com a barra laranja da conta e a refinaria de ferro de Orbital Foundry."
     }
   },
   "tab-switch": {
     "path": "media/tab-switch.webp",
-    "version": "v0.4.27",
-    "width": 1306,
+    "version": "v0.4.31",
+    "width": 1266,
     "height": 666,
     "alt": {
-      "en": "IdleProject with Tidal Terrarium selected beside the Orbital Foundry tab. Nova’s fictional kelp nursery is visible.",
-      "pt-BR": "IdleProject com Tidal Terrarium selecionado ao lado da aba Orbital Foundry. O viveiro fictício de algas de Nova está visível."
+      "en": "IdleProject shows Nova’s fictional kelp nursery in Tidal Terrarium, selected next to the Orbital Foundry tab.",
+      "pt-BR": "O IdleProject mostra o viveiro fictício de algas de Nova em Tidal Terrarium, na aba ao lado de Orbital Foundry."
+    }
+  },
+  "overview": {
+    "path": "media/overview.webp",
+    "version": "v0.4.31",
+    "width": 1264,
+    "height": 666,
+    "alt": {
+      "en": "The Orbital Foundry tab in IdleProject shows Atlas’s iron refinery in single-panel mode, with Tidal Terrarium in the tab bar.",
+      "pt-BR": "A aba Orbital Foundry mostra a refinaria de Atlas em modo de painel único. Tidal Terrarium está na barra de abas."
+    }
+  },
+  "extension-center": {
+    "path": "media/extension-center.webp",
+    "version": "v0.4.31",
+    "width": 680,
+    "height": 388,
+    "alt": {
+      "en": "IdleProject’s Extensions settings in Portuguese, showing the empty Installed view, Marketplace, Updates and developer resources.",
+      "pt-BR": "Configurações de Extensões do IdleProject com a lista de instaladas vazia e acesso ao Marketplace, atualizações e recursos para desenvolvedores."
     }
   }
 }

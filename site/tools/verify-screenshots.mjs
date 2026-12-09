@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
 const manifest = JSON.parse(await readFile(new URL('../screenshots.json', import.meta.url), 'utf8'))
-assert.deepEqual(Object.keys(manifest).sort(), ['session-detail', 'tab-switch', 'workspace-dual'])
+assert.deepEqual(Object.keys(manifest).sort(), ['extension-center', 'overview', 'session-detail', 'tab-switch', 'workspace-dual'])
 
 for (const [id, capture] of Object.entries(manifest)) {
   assert.equal(capture.path, `media/${id}.webp`)
@@ -15,4 +15,4 @@ for (const [id, capture] of Object.entries(manifest)) {
   assert(Number.isInteger(capture.height) && capture.height > 0, `${id} needs a height in pixels`)
 }
 
-console.log('Verified three screenshot assets and bilingual metadata.')
+console.log("Verified " + Object.keys(manifest).length + " screenshot assets and bilingual metadata.")
