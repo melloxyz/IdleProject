@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { rect, intersects, areaBetween, canSelectRect, updateSelection } from './selection.mjs'
+import { rect, intersects, areaBetween, canSelectRect, updateSelection, nativeHole } from './selection.mjs'
 
 test('normalizes reverse drag and rejects invalid or empty geometry', () => {
   assert.deepEqual(areaBetween({x: 30,y: 40},{x: 10,y: 20}),rect(10,20,20,20))
@@ -27,4 +27,13 @@ test('single, additive, toggle and bounded selection', () => {
   assert.deepEqual(updateSelection([a,b],a,true),[b])
   assert.deepEqual(updateSelection([a,b],c,true,2),[a,b])
   assert.deepEqual(updateSelection([a],null,false),[a])
+})
+test('DI4 rejects malformed geometry and native header ambiguity',()=>{
+  const frame=rect(540,150,360,280),header=rect(540,150,360,30)
+  assert.deepEqual(nativeHole(frame,[header]),rect(540,180,360,250))
+  for(const headers of [[],[header,header],[rect(540,200,360,30)],[rect(539,150,20,30)],[rect(540,150,360,300)],[null]])assert.equal(nativeHole(frame,headers),null)
+  for(const bad of [undefined,null,{}, {x:0,y:0,width:NaN,height:1},{x:0,y:0,width:-1,height:1},{x:0,y:0,width:Infinity,height:1}]){
+    assert.equal(canSelectRect(bad,[]),false)
+    assert.equal(canSelectRect(frame,[bad]),false)
+  }
 })

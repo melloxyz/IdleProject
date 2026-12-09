@@ -1,3 +1,4 @@
+import './lifecycle-probe.mjs'
 import '../inspector.mjs'
 import {registerSources} from '../source-registry.mjs'
 const file='src/renderer/src/components/SyntheticFixture.tsx'

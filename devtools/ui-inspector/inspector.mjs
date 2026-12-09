@@ -1,5 +1,5 @@
 // DI1-DI3: own shell selection, safe metadata and reviewed annotations. No game access or privileged bridge.
-import { rect, areaBetween, canSelectRect, updateSelection } from './selection.mjs'
+import { rect, areaBetween, canSelectRect, updateSelection, nativeHole } from './selection.mjs'
 import './inspector.css'
 import {createMetadataPanel} from './metadata-panel.mjs'
 import {createNotesPanel} from './notes-panel.mjs'
@@ -35,12 +35,9 @@ function exclusions() {
   if(stages.length!==1) return null
   const holes=[]
   for(const frame of stages[0].querySelectorAll('[data-di1-native-frame]')) {
-    const header=frame.querySelector(':scope > [data-di1-stage-header]')
-    if(!header) return null
-    const f=box(frame),h=box(header)
-    if(!f||!h) return null
-    const bottom=Math.min(f.y+f.height,h.y+h.height)
-    if(bottom<f.y+f.height) holes.push(rect(f.x,bottom,f.width,f.y+f.height-bottom))
+    const hole=nativeHole(box(frame),Array.from(frame.querySelectorAll(':scope > [data-di1-stage-header]'),box))
+    if(!hole)return null
+    holes.push(hole)
   }
   for(const frame of document.querySelectorAll(foreignSelector)) {
     const b=clippedBox(frame)

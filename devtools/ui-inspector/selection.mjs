@@ -10,8 +10,20 @@ export function intersects(a,b) {
 export function areaBetween(a,b) {
   return rect(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.abs(a.x-b.x),Math.abs(a.y-b.y))
 }
+function validRect(value){
+  return !!value&&typeof value==='object'&&rect(value.x,value.y,value.width,value.height)!==null
+}
 export function canSelectRect(candidate,excluded) {
-  return candidate !== null && Array.isArray(excluded) && excluded.every(hole=>hole!==null&&!intersects(candidate,hole))
+  return validRect(candidate)&&Array.isArray(excluded)&&excluded.every(hole=>validRect(hole)&&!intersects(candidate,hole))
+}
+// Unknown/misaligned native geometry must not be interpreted as an empty exclusion.
+export function nativeHole(frame,headers){
+  if(!validRect(frame)||!Array.isArray(headers)||headers.length!==1||!validRect(headers[0]))return null
+  const header=headers[0],epsilon=0.01
+  if(Math.abs(frame.x-header.x)>epsilon||Math.abs(frame.y-header.y)>epsilon||Math.abs(frame.width-header.width)>epsilon)return null
+  const bottom=header.y+header.height
+  if(bottom>=frame.y+frame.height)return null
+  return rect(frame.x,bottom,frame.width,frame.y+frame.height-bottom)
 }
 export function updateSelection(current,target,additive,limit=32) {
   if (target===null) return current
