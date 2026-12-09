@@ -41,3 +41,26 @@
 .di2-properties dd {margin:0;overflow-wrap:anywhere;font-size:11px;font-variant-numeric:tabular-nums;color:var(--foreground,#141414)}
 .di2-hint {font-size:10px;color:var(--muted,#707070);margin:8px 0 10px}
 .di1-inspecting .app-drag {-webkit-app-region:no-drag}
+
+.di3-count {font-size:10px;color:var(--muted,#707070);white-space:nowrap}
+.di3-count[hidden],.di3-panel[hidden] {display:none}
+.di1-compact .di3-panel,.di1-auto-compact .di3-panel {display:none}
+.di3-panel {display:flex;flex-direction:column;min-height:0;max-height:min(55vh,450px);border-top:1px solid var(--hairline,#e0e0e0);overflow:hidden}
+.di3-header,.di3-row {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.di3-header {justify-content:space-between;padding:8px 10px;border-bottom:1px solid var(--hairline,#e0e0e0);background:var(--canvas-soft,#f3f3f3)}
+.di3-body {overflow:auto;overscroll-behavior:contain;min-height:0;padding:10px;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin}
+.di3-panel button {font:600 11px/1.3 var(--font-sans,system-ui,sans-serif);color:var(--foreground,#141414);background:var(--field,#f0f0f0);border:1px solid transparent;border-radius:999px;padding:6px 9px;cursor:pointer}
+.di3-panel button:hover {border-color:var(--hairline,#e0e0e0)}
+.di3-panel button:disabled {opacity:.45;cursor:default}
+.di3-panel :is(input,textarea,select) {box-sizing:border-box;min-width:0;max-width:100%;color:var(--foreground,#141414);background:var(--field,#f0f0f0);border:1px solid var(--hairline,#e0e0e0);border-radius:8px;padding:7px;font:inherit}
+.di3-panel textarea {resize:vertical;width:100%;min-height:70px}
+.di3-panel :is(button,input,textarea,select):focus-visible {outline:2px solid var(--signal,#0066ff);outline-offset:1px}
+.di3-note {border:1px solid var(--hairline,#e0e0e0);border-radius:10px;padding:9px;display:flex;flex-direction:column;gap:5px}
+.di3-note-text,.di3-hint,.di3-status {margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.di3-note-state,.di3-hint,.di3-status {font-size:10px;color:var(--muted,#707070)}
+.di3-status {padding:6px 10px;border-top:1px solid var(--hairline,#e0e0e0)}
+.di3-pin {position:fixed;width:18px;height:18px;border-radius:50%;background:var(--signal,#0066ff);border:1px solid white;color:white;display:grid;place-items:center;box-sizing:border-box;font:700 10px/1 var(--font-sans,system-ui,sans-serif);pointer-events:none}
+.di3-editor-open .di3-header {border-bottom-color:var(--signal,#0066ff)}
+.di3-editor-open .di3-body {gap:10px}
+.di3-editor-open textarea[aria-label="Requested change"] {min-height:100px}
+.di3-editor-open button:first-child {border-color:var(--hairline,#e0e0e0)}

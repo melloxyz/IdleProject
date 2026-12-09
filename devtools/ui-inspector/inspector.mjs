@@ -1,7 +1,9 @@
-// DI1/DI2: own shell DOM, local transient geometry and safe metadata. No bridge, game access or data export.
+// DI1-DI3: own shell selection, safe metadata and reviewed annotations. No game access or privileged bridge.
 import { rect, areaBetween, canSelectRect, updateSelection } from './selection.mjs'
 import './inspector.css'
 import {createMetadataPanel} from './metadata-panel.mjs'
+import {createNotesPanel} from './notes-panel.mjs'
+import {collectElementMetadata,collectRegionMetadata,matchesElementSnapshot} from './metadata.mjs'
 
 const toolSelector='[data-di1-tool]'
 const foreignSelector='iframe,webview,object,embed'
@@ -144,8 +146,9 @@ function mount() {
   bar.append(header,controls)
   dock.append(bar)
   host.append(overlay,dock)
-  const properties=createMetadataPanel(dock)
-  let detailsOpen=false,expanded=false,preferredCorner=0,childOptions=[],lastFit=''
+  const properties=createMetadataPanel(dock,target=>{detailsOpen=false;properties.setOpen(false);notes.begin([target])})
+  const notes=createNotesPanel(dock,{capture:captureTarget,changed:()=>schedule()})
+  let detailsOpen=false,expanded=false,preferredCorner=0,childOptions=[],lastFit='',autoNote=true,autoTarget=null,autoPending=null,focusNote=false
   const corners=['bottom-right','bottom-left','top-right','top-left']
   document.body.append(host)
   const status=document.createElement('span')
@@ -154,7 +157,9 @@ function mount() {
   const name=document.createElement('strong')
   name.className='di1-name'
   name.textContent='Inspector'
-  header.append(name,status)
+  const noteCount=document.createElement('span')
+  noteCount.className='di3-count';noteCount.hidden=true
+  header.append(name,status,noteCount)
   let initiatingFocus=null,pressed=null,tailGuard=null,active=false,mode='single',selected=[],regions=[],hover=null,drag=null,dragRect=null,raf=0,controller=null,previousFocus=null
   const btn=(label,fn,group= modes,accessibleLabel=label)=>{
     const el=document.createElement('button')
@@ -179,10 +184,16 @@ function mount() {
   const details=btn('Details',()=>{
     if(!active)return
     detailsOpen=!detailsOpen
+    if(detailsOpen)notes.setOpen(false)
     properties.setOpen(detailsOpen)
     schedule()
   })
   details.setAttribute('aria-pressed','false')
+  const notesButton=btn('Notes',()=>{if(!notes.isOpen()){detailsOpen=false;properties.setOpen(false)}notes.setOpen(!notes.isOpen());schedule()})
+  notesButton.setAttribute('aria-pressed','false')
+  const autoButton=btn('Auto note',()=>{autoNote=!autoNote;autoTarget=null;autoPending=null;schedule()})
+  autoButton.title='Open an annotation editor on a completed single selection; turn off for inspection only'
+  autoButton.setAttribute('aria-pressed','true')
   const previous=btn('Prev sibling',()=>navigate('previous'),navigation,'Previous sibling')
   const parent=btn('Parent',()=>navigate('parent'),navigation)
   const child=btn('Child',()=>navigate('child'),navigation)
@@ -194,7 +205,7 @@ function mount() {
   const childPicker=document.createElement('select')
   childPicker.id='di1-children'
   childPicker.setAttribute('aria-label','Select a specific child element')
-  childRow.append(childLabel,childPicker)
+  childRow.append(childLabel,childPicker,autoButton)
   childPicker.addEventListener('change',()=>{
     const index=Number(childPicker.value)-1
     const target=childOptions[index],last=selected.at(-1),holes=exclusions()
@@ -285,6 +296,18 @@ function mount() {
     }
     overlay.append(outline)
   }
+  function metadataOptions(holes){
+    return {document,eligible:node=>candidate(node,holes)!==null,clip:node=>candidate(node,holes),
+      style:node=>getComputedStyle(node),regionEligible:region=>canSelectRect(region,holes),build:import.meta.env.IDLEPROJECT_DI2_BUILD}
+  }
+  function captureTarget(item){
+    if(!active||!item.value)return null
+    const holes=exclusions(),options=metadataOptions(holes)
+    if(item.kind==='element')return collectElementMetadata(item.value,options)
+    if(item.kind==='region'&&canSelectRect(item.value,holes)&&item.value.x>=0&&item.value.y>=0&&item.value.x+item.value.width<=innerWidth&&item.value.y+item.value.height<=innerHeight)
+      return collectRegionMetadata(item.value,options)
+    return null
+  }
   function render() {
     raf=0
     overlay.replaceChildren()
@@ -297,6 +320,30 @@ function mount() {
       if(hover&&!selected.includes(hover))draw(candidate(hover,holes),'hover',hover)
       if(dragRect)draw(dragRect,canSelectRect(dragRect,holes)?'hover':'blocked')
     }
+    notes.updateSelection(active?[...selected.map(value=>({kind:'element',value})),...regions.map(value=>({kind:'region',value}))]:[])
+    if(active){
+      const pins=notes.pins((kind,value,snapshot)=>{
+        if(kind==='element'){
+          if(!matchesElementSnapshot(value,snapshot))return null
+          const bounds=candidate(value,holes)
+          return canSelectRect(bounds,holes)?bounds:null
+        }
+        if(kind==='region'&&snapshot.context.viewport.width===innerWidth&&snapshot.context.viewport.height===innerHeight&&canSelectRect(value,holes))return value
+        return null
+      })
+      for(const pin of pins){
+        const b=rect(Math.min(pin.rect.x,innerWidth-18),Math.min(pin.rect.y,innerHeight-18),18,18)
+        if(!canSelectRect(b,holes))continue
+        const badge=document.createElement('span');badge.className='di3-pin';badge.textContent=String(pin.number)
+        Object.assign(badge.style,{left:b.x+'px',top:b.y+'px'})
+        overlay.append(badge)
+      }
+    }
+    const n=notes.count(),countLabel=n+' notes'
+    noteCount.hidden=!n
+    if(noteCount.textContent!==countLabel)noteCount.textContent=countLabel
+    notesButton.setAttribute('aria-pressed',String(notes.isOpen()))
+    autoButton.setAttribute('aria-pressed',String(autoNote))
     const count=selected.length+regions.length
     const label=active?mode+' | '+count+' selected':'Off'
     if(status.textContent!==label)status.textContent=label
@@ -309,16 +356,27 @@ function mount() {
     details.disabled=!active
     details.setAttribute('aria-pressed',String(active&&detailsOpen))
     if(active){
-      properties.update(selected,regions,{
-        document,
-        eligible:node=>candidate(node)!==null,
-        clip:node=>candidate(node),
-        style:node=>getComputedStyle(node),
-        regionEligible:region=>canSelectRect(region,exclusions()),
-        build:import.meta.env.IDLEPROJECT_DI2_BUILD
-      })
+      properties.update(selected,regions,metadataOptions(holes))
     }else{detailsOpen=false;properties.clear()}
     fitDock(holes)
+    if(focusNote&&!dock.classList.contains('di1-auto-compact')&&expanded){
+      focusNote=false;notes.focusEditor()
+    }
+  }
+  function queueAnnotation(item){
+    if(!active||!autoNote||!notes.canAutoOpen())return
+    autoPending=item
+    // Wait for the completed gesture before changing the hit-test layout.
+    setTimeout(()=>{
+      if(autoPending!==item)return
+      autoPending=null
+      if(!active||!autoNote||!notes.canAutoOpen())return
+      if(item.kind==='element'?!selected.includes(item.value):!regions.includes(item.value))return
+      if(!captureTarget(item))return
+      detailsOpen=false;properties.setOpen(false)
+      setExpanded(true)
+      if(notes.begin([item])){focusNote=true;schedule()}
+    },0)
   }
   function schedule() {
     if(!raf) raf=requestAnimationFrame(render)
@@ -355,7 +413,8 @@ function mount() {
   function down(event) {
     if(own(event)) return
     consume(event)
-    if(event.button!==0||!event.isPrimary) return
+    autoPending=null;autoTarget=null
+    if(event.button!==0||!event.isPrimary||notes.isEditing()) return
     pressed=event.pointerId
     if(mode==='area') {
       drag={x:event.clientX,y:event.clientY,id:event.pointerId}
@@ -363,35 +422,40 @@ function mount() {
       hover=null
     } else {
       const el=hit(event)
-      if(el) selected=updateSelection(selected,el,mode==='multi'||event.shiftKey)
+      if(el){selected=updateSelection(selected,el,mode==='multi'||event.shiftKey)
+        if(mode==='single'&&!event.shiftKey&&autoNote)autoTarget={value:el,x:event.clientX,y:event.clientY,id:event.pointerId}
+      }
     }
     schedule()
   }
   function up(event) {
     if(event.pointerId===pressed) pressed=null
-    if(own(event)) {drag=null;dragRect=null;schedule();return}
+    if(own(event)) {autoTarget=null;drag=null;dragRect=null;schedule();return}
     consume(event)
+    const target=autoTarget;autoTarget=null
+    if(target&&event.pointerId===target.id&&Math.abs(target.x-event.clientX)<4&&Math.abs(target.y-event.clientY)<4&&hit(event)===target.value)queueAnnotation({kind:'element',value:target.value})
     if(drag&&event.pointerId===drag.id) {
       const b=areaBetween(drag,{x:event.clientX,y:event.clientY})
-      if(b&&b.width>=4&&b.height>=4&&canSelectRect(b,exclusions())) regions=event.shiftKey?[...regions,b].slice(-32):[b]
-      else if(Math.abs(drag.x-event.clientX)<4&&Math.abs(drag.y-event.clientY)<4){const el=hit(event);if(el)selected=updateSelection(selected,el,event.shiftKey)}
+      if(b&&b.width>=4&&b.height>=4&&canSelectRect(b,exclusions())){regions=event.shiftKey?[...regions,b].slice(-32):[b];if(!event.shiftKey)queueAnnotation({kind:'region',value:b})}
+      else if(Math.abs(drag.x-event.clientX)<4&&Math.abs(drag.y-event.clientY)<4){const el=hit(event);if(el){selected=updateSelection(selected,el,event.shiftKey);if(!event.shiftKey)queueAnnotation({kind:'element',value:el})}}
       drag=null;dragRect=null;schedule()
     }
   }
   function swallow(event) {if(!own(event)) consume(event)}
-  function cancelDrag() {drag=null;dragRect=null;hover=null;schedule()}
+  function cancelDrag() {autoTarget=null;autoPending=null;drag=null;dragRect=null;hover=null;schedule()}
   function key(event) {
-    if(event.key==='Escape') {consume(event);stop();return}
+    if(event.key==='Escape') {consume(event);if(!notes.escape(own(event)))stop();return}
     if(own(event)) return
     if(event.key==='Tab'&&!event.ctrlKey&&!event.altKey&&!event.metaKey) return
     // Prevent activation/typing and app shortcuts while the shell is in selection mode.
     consume(event)
+    if(notes.isEditing())return
     if(event.key==='ArrowUp') navigate('parent')
     if(event.key==='ArrowDown') navigate('child')
     if(event.key==='ArrowLeft') navigate('previous')
     if(event.key==='ArrowRight') navigate('next')
     if(event.key==='Enter'&&candidate(document.activeElement)) {
-      selected=updateSelection(selected,document.activeElement,mode==='multi'||event.shiftKey);schedule()
+      selected=updateSelection(selected,document.activeElement,mode==='multi'||event.shiftKey);if(mode==='single'&&!event.shiftKey)queueAnnotation({kind:'element',value:document.activeElement});schedule()
     }
   }
   function start() {
@@ -412,8 +476,9 @@ function mount() {
     window.addEventListener('keyup',swallow,options)
     window.addEventListener('pointercancel',event=>{if(event.pointerId===pressed)pressed=null;cancelDrag()},options)
     window.addEventListener('blur',cancelDrag,{signal:controller.signal})
-    window.addEventListener('scroll',schedule,options)
-    window.addEventListener('resize',schedule,options)
+    const regionChanged=event=>{if(!own(event))notes.invalidateRegions();schedule()}
+    window.addEventListener('scroll',regionChanged,options)
+    window.addEventListener('resize',regionChanged,options)
     document.addEventListener('pointerleave',cancelDrag,options)
     const observer=new ResizeObserver(schedule)
     observer.observe(document.documentElement)
@@ -443,11 +508,12 @@ function mount() {
   }
   function stop() {
     if(pressed!==null) guardTrailingClick(pressed)
-    pressed=null
+    pressed=null;autoTarget=null;autoPending=null;focusNote=false
     active=false
     setExpanded(false)
     document.documentElement.classList.remove('di1-inspecting')
     controller?.abort();controller=null
+    notes.invalidateRegions()
     selected=[];regions=[];hover=null;drag=null;dragRect=null;mode='single'
     if(raf) cancelAnimationFrame(raf)
     render()

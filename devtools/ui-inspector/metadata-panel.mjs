@@ -1,5 +1,5 @@
 import {collectElementMetadata,collectRegionMetadata} from './metadata.mjs'
-export function createMetadataPanel(host){
+export function createMetadataPanel(host,onAdd){
   const panel=document.createElement('section')
   panel.className='di2-panel'
   panel.setAttribute('aria-label','Selected element properties')
@@ -17,6 +17,7 @@ export function createMetadataPanel(host){
   const previous=control('Prev','Previous selected element',()=>change(-1))
   const next=control('Next','Next selected element',()=>change(1))
   control('Refresh','Refresh selected element properties',()=>capture())
+  const addNote=control('Add note','Annotate selected target',()=>{if(target&&metadata)onAdd?.(target)})
   panel.append(header,body);host.append(panel)
   function group(title,rows){
     const section=document.createElement('section')
@@ -34,7 +35,7 @@ export function createMetadataPanel(host){
     panel.hidden=!open
     if(!open){body.replaceChildren();return}
     counter.textContent=items.length?(index+1)+' / '+items.length:'0 selected'
-    previous.disabled=index<=0;next.disabled=index>=items.length-1
+    previous.disabled=index<=0;next.disabled=index>=items.length-1;addNote.disabled=!metadata
     body.replaceChildren()
     if(!metadata){const p=document.createElement('p');p.textContent='Select an application element or area.';body.append(p);return}
     const m=metadata
