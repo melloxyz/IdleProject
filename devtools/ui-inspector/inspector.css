@@ -1,0 +1,12 @@
+.di1-host {position:fixed;z-index:2147483647;inset:0;pointer-events:none;color-scheme:dark;font:12px system-ui,sans-serif}
+.di1-toolbar {-webkit-app-region:no-drag;position:fixed;top:4px;right:8px;display:flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:calc(100vw - 16px);padding:5px 8px;background:#171b24;color:#f3f6fc;border:1px solid #606e87;border-radius:8px;box-shadow:0 4px 16px #0006;pointer-events:auto}
+.di1-left .di1-toolbar {right:auto;left:8px}
+.di1-toolbar button {font:inherit;color:inherit;background:#283043;border:1px solid #68768c;padding:4px 7px;border-radius:4px;cursor:pointer}
+.di1-toolbar button[aria-pressed="true"] {background:#1747a6;border-color:#a8c5ff}
+.di1-toolbar button:focus-visible {outline:2px solid #dce8ff;outline-offset:2px}
+.di1-toolbar button:disabled {opacity:.45;cursor:default}
+.di1-status {min-width:70px;color:#dbe4f4}
+.di1-overlay {position:fixed;inset:0;pointer-events:none;z-index:-1}
+.di1-outline {position:fixed;box-sizing:border-box;border:2px solid #63a3ff;background:#63a3ff18;pointer-events:none}
+.di1-selected {border-color:#00d5b1;background:#00d5b11c}
+.di1-blocked {border-color:#ff657b;background:#ff657b1c}
