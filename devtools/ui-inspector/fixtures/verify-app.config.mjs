@@ -11,7 +11,13 @@ export default defineConfig(env=>{
     name:'di1-app-verification-only',enforce:'pre',transform(code,id){
       if(normalizePath(id.split('?')[0])!==entry)return
       if(code.split(anchor).length!==2)throw Error('DI1 fixture anchor changed')
-      return {code:code.replace(anchor,'        await verifyAppInspector(mainWindow)\n        beginQuit()\n        return;')+"\nimport {verifyAppInspector} from '../../devtools/ui-inspector/fixtures/verify-app-main.mjs'\n",map:null}
+      const shellAnchor='  const loadShell = () => {'
+      if(code.split(shellAnchor).length!==2)throw Error('DI2 diagnostic anchor changed')
+      const diagnostic=`  contents.on('console-message',(_event,details)=>{
+    if(details?.level==='error')console.error('DI2 isolated renderer error:',String(details.message).slice(0,500))
+  })
+`
+      return {code:code.replace(shellAnchor,diagnostic+shellAnchor).replace(anchor,'        await verifyAppInspector(mainWindow)\n        beginQuit()\n        return;')+"\nimport {verifyAppInspector} from '../../devtools/ui-inspector/fixtures/verify-app-main.mjs'\n",map:null}
     }
   }]}}
 })

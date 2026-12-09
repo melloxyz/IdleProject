@@ -15,9 +15,16 @@ body {margin:0;font:16px sans-serif;background:#eaeef3;color:#172032}
 #scroll {position:absolute;left:30px;top:290px;width:180px;height:100px;overflow:auto}
 #scroll-inner {height:220px;padding-top:25px}
 #svg-control {position:absolute;left:260px;top:220px;width:70px;height:50px}
-#resize-target {position:absolute;right:25px;bottom:25px;width:90px;height:40px}
+#resize-target {position:absolute;left:400px;bottom:25px;width:90px;height:40px}
+#precise {position:absolute;left:30px;top:415px;width:260px;height:80px;display:flex;gap:8px;align-items:center}
+#precise button {width:112px;height:60px;position:relative}
+#precise .passive {pointer-events:none;display:inline-block;width:34px;height:22px;background:#d1d5db}
+#precise .invisible {visibility:hidden;position:absolute;inset:0;pointer-events:none}
+#precise .contents {display:contents}
+.app-drag {-webkit-app-region:drag}
+#drag-target {position:absolute;left:30px;top:500px;width:120px;height:30px;background:#e0e0e0}
 </style></head><body>
 <div id="root"><div id="controls"><button id="first"><span id="nested">First</span></button><button id="second">Second</button><button id="open">Dialog</button></div><div id="clip"><button id="wide">Clipped control</button></div>
-<div id="scroll"><div id="scroll-inner"><button id="scroll-button">Scroll target</button></div></div><svg id="svg-control" viewBox="0 0 70 50"><rect id="svg-target" x="10" y="10" width="40" height="25" fill="blue"/></svg><button id="resize-target">Resize</button><section data-di1-stage><div data-di1-native-frame><div data-di1-stage-header><button id="native-header">Own header</button></div></div></section></div>
+<div id="scroll"><div id="scroll-inner"><button id="scroll-button">Scroll target</button></div></div><svg id="svg-control" viewBox="0 0 70 50"><rect id="svg-target" x="10" y="10" width="40" height="25" fill="blue"/></svg><button id="resize-target">Resize</button><div id="precise"><button id="precise-parent"><span class="contents"><span class="passive" id="precise-leaf">A</span></span><span class="invisible">hidden</span></button><button id="precise-other"><span class="passive" id="precise-other-leaf">B</span></button></div><div id="drag-target" class="app-drag">Drag header</div><section data-di1-stage><div data-di1-native-frame><div data-di1-stage-header><button id="native-header">Own header</button></div></div></section></div>
 <div id="portal" role="dialog" aria-label="Synthetic dialog" hidden><button id="dialog-button">Dialog action</button></div>
 <script type="module" src="./shell.mjs"></script></body></html>
