@@ -4,6 +4,8 @@ import {basename,join,resolve} from 'node:path'
 import {spawn} from 'node:child_process'
 import {launchEnvironment} from './launch-policy.mjs'
 if(process.platform!=='win32')throw Error('DI1 application test currently requires Windows isolated portable profile')
+// DI4: test actual ordinary dev and preview first, with fresh separate profiles.
+await import('./verify-ordinary.mjs')
 const profile=await mkdtemp(join(tmpdir(),'idleproject-di1-'))
 const outRoot=resolve('out')
 await mkdir(outRoot,{recursive:true})

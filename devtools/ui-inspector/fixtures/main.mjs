@@ -16,7 +16,8 @@ try {
   wc.session.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!details.url.startsWith('file:')}))
   await win.loadFile(join(root,'site','index.html'))
   game=new WebContentsView({webPreferences:{partition:'di1-fixture-'+randomUUID(),sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}})
-  game.webContents.session.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!details.url.startsWith('data:')}))
+  let gameRequests=0
+  game.webContents.session.webRequest.onBeforeRequest((details,callback)=>{gameRequests++;callback({cancel:!details.url.startsWith('data:')})})
   win.contentView.addChildView(game)
   game.setBounds({x:540,y:180,width:360,height:250})
   await game.webContents.loadURL('data:text/html,'+encodeURIComponent('<body><button id="sentinel">Synthetic native game</button><script>window.ticks=0;setInterval(()=>window.ticks++,50)</script></body>'))
@@ -33,6 +34,7 @@ try {
   const send=(type,p)=>wc.sendInputEvent({type,...p,button:'left',clickCount:1})
   const click=async selector=>{const p=await point(selector);send('mouseMove',p);send('mouseDown',p);send('mouseUp',p)}
   const key=(name,mods=[])=>{wc.sendInputEvent({type:'keyDown',keyCode:name,modifiers:mods});wc.sendInputEvent({type:'keyUp',keyCode:name,modifiers:mods})}
+  const initialGameRequests=gameRequests
   const ticks=await game.webContents.executeJavaScript('window.ticks')
   const bounds=game.getBounds(),url=game.webContents.getURL()
   await until(()=>run(()=>document.querySelector('.di1-status')?.textContent==='Off'),'toolbar initially off')
@@ -323,6 +325,65 @@ try {
   assert.deepEqual(game.getBounds(),bounds)
   assert.equal(game.webContents.getURL(),url)
   console.log('DI3 AUTO PASS: completed selection opens focused note, quick save/cancel, manual multi and blocked area')
+
+
+  // DI4: fail closed when the trusted stage or its native header becomes ambiguous.
+  await tool('Auto note')
+  await tool('Select')
+  await tool('Clear');await expectCount(0)
+  await run(()=>{const stage=document.querySelector('[data-di1-stage]');const duplicate=stage.cloneNode(false);duplicate.id='di4-duplicate-stage';document.body.append(duplicate)})
+  await click('#first');await wait(100);assert.equal(await selected(),0,'ambiguous stage must refuse selection')
+  await run(()=>document.querySelector('#di4-duplicate-stage').remove())
+  await run(()=>{const frame=document.querySelector('[data-di1-native-frame]');const h=frame.querySelector('[data-di1-stage-header]').cloneNode(false);h.id='di4-duplicate-header';frame.append(h)})
+  await click('#first');await wait(100);assert.equal(await selected(),0,'ambiguous header must refuse selection')
+  await run(()=>document.querySelector('#di4-duplicate-header').remove())
+  await click('#first');await expectCount(1)
+  key('Escape')
+  await until(()=>run(()=>document.querySelector('.di1-status').textContent==='Off'),'DI4 off after negative boundary checks')
+  console.log('DI4 BOUNDARY PASS: ambiguous stage/header refused; restored geometry selectable')
+  // Repeat lifecycle cycles and prove signal-bound callbacks/observers are released.
+  const snapshot=()=>run(()=>window.di4LifecycleSnapshot())
+  await until(async()=>{const s=await snapshot();return s.listeners===0&&s.observers===0&&s.frames===0},'DI4 initial idle lifecycle')
+  const idle=await snapshot()
+  let activeCounts
+  for(let i=0;i<12;i++){
+    await tool('Select')
+    await until(async()=>{const s=await snapshot();return s.listeners>0&&s.observers===2&&s.frames===0},'DI4 active lifecycle '+i)
+    const s=await snapshot()
+    if(!activeCounts)activeCounts={listeners:s.listeners,observers:s.observers}
+    else assert.deepEqual({listeners:s.listeners,observers:s.observers},activeCounts,'subscriptions grow across cycles')
+    key('Escape')
+    await until(async()=>{const s=await snapshot();return s.listeners===0&&s.observers===0&&s.frames===0},'DI4 released lifecycle '+i)
+  }
+  const beforeIdle=await snapshot()
+  await run(()=>{document.body.dataset.di4Idle='changed';window.dispatchEvent(new Event('resize'));window.dispatchEvent(new PointerEvent('pointermove',{clientX:15,clientY:15}))})
+  await wait(150)
+  assert.deepEqual(await snapshot(),beforeIdle,'inactive inspector scheduled work')
+  assert(beforeIdle.renders>idle.renders)
+  const actions=Number(await run(()=>document.body.dataset.actions))
+  await click('#second')
+  await until(()=>run(n=>Number(document.body.dataset.actions)===n+1,actions),'DI4 normal inactive click')
+  assert.equal(gameRequests,initialGameRequests,'Inspector caused additional synthetic native game requests')
+  assert.deepEqual(game.getBounds(),bounds)
+  assert.equal(game.webContents.getURL(),url)
+  console.log('DI4 LIFECYCLE PASS: 12 cycles; active '+activeCounts.listeners+' listeners/'+activeCounts.observers+' observers; idle zero tracked work; native requests unchanged')
+
+
+  // DI4: unsaved draft confirmation and focus restoration without deleting existing notes.
+  await tool('Auto note')
+  await run(()=>document.querySelector('#second').focus())
+  key('U',['control','shift']);key('Enter')
+  await until(()=>run(()=>document.activeElement?.getAttribute('aria-label')==='Requested change'),'DI4 dirty draft editor')
+  await noteValue('Requested change','Unsaved synthetic draft')
+  key('Escape')
+  await until(()=>run(()=>[...document.querySelectorAll('.di3-panel button')].some(b=>b.textContent==='Confirm')),'DI4 discard confirmation')
+  await noteTool('Cancel')
+  await until(()=>run(()=>document.querySelector('[aria-label="Requested change"]')?.value==='Unsaved synthetic draft'),'DI4 cancel preserves draft')
+  await noteTool('Cancel edit');await noteTool('Confirm')
+  await until(()=>run(()=>document.querySelectorAll('.di3-note').length===4&&!document.querySelector('.di3-panel[role=dialog]')),'DI4 discard preserves notes')
+  await noteTool('Close');key('Escape')
+  await until(()=>run(()=>document.querySelector('.di1-status').textContent==='Off'&&document.activeElement?.id==='second'),'DI4 previous shell focus restored')
+  console.log('DI4 DRAFT PASS: cancel retains draft; confirmed discard preserves notes and restores focus')
 
   console.log('DI3 NATIVE PASS: notes, real text input, metadata privacy, edit/delete/undo, Markdown/JSON review, import, historical targets, native isolation')
 
