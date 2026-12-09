@@ -77,6 +77,7 @@ test('keyboard, language, persistent theme, viewer zoom and copy', async ({ page
   await page.setViewportSize({ width: 390, height: 844 })
   await mockRelease(page)
   await page.goto(originPath)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
   await page.keyboard.press('Enter')
