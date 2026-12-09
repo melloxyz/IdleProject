@@ -1,6 +1,7 @@
-// DI1 only: own shell DOM, local transient geometry. No bridge, game access or data export.
+// DI1/DI2: own shell DOM, local transient geometry and safe metadata. No bridge, game access or data export.
 import { rect, areaBetween, canSelectRect, updateSelection } from './selection.mjs'
 import './inspector.css'
+import {createMetadataPanel} from './metadata-panel.mjs'
 
 const toolSelector='[data-di1-tool]'
 const foreignSelector='iframe,webview,object,embed'
@@ -17,8 +18,8 @@ function clippedBox(element) {
   let right=Math.min(v.width,b.x+b.width),bottom=Math.min(v.height,b.y+b.height)
   for(let ancestor=element.parentElement;ancestor;ancestor=ancestor.parentElement) {
     const style=getComputedStyle(ancestor)
+    if(style.visibility==='hidden'||style.visibility==='collapse'||style.display==='none'||Number(style.opacity)===0) return null
     if(style.display==='contents'||style.display==='inline') continue
-    if(style.visibility==='hidden'||style.visibility==='collapse'||style.display==='none') return null
     const clipX=style.overflowX!=='visible',clipY=style.overflowY!=='visible'
     if(!clipX&&!clipY) continue
     const bounds=ancestor.getBoundingClientRect()
@@ -49,12 +50,70 @@ function candidate(element,holes=exclusions()) {
   if(!(element instanceof Element)||element.ownerDocument!==document||!element.isConnected||
     element===document.body||element===document.documentElement||element.id==='root'||
     element.closest(blockedSelector)||element.querySelector(foreignSelector)) return null
+  const style=getComputedStyle(element)
+  if(style.display==='none'||style.visibility!=='visible'||Number(style.opacity)===0)return null
   const b=clippedBox(element)
   // A direct shell hit inside a rendered dialog/menu may overlap a dormant native view.
   // Never apply this exception to a drag region or a non-portal ancestor.
   const portal=element.closest('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]')
   if(portal&&!element.querySelector('[data-di1-native-frame]')&&holes!==null) return b
   return canSelectRect(b,holes)?b:null
+}
+
+function visibleWrapper(element){
+  if(element.closest(blockedSelector))return false
+  const style=getComputedStyle(element)
+  return style.display!=='none'&&style.visibility==='visible'&&Number(style.opacity)!==0
+}
+function ownChildren(element,holes){
+  const result=[]
+  let budget=256
+  function visit(parent,depth){
+    if(depth>8)return
+    for(const child of parent.children){
+      if(--budget<0)return
+      if(!visibleWrapper(child))continue
+      if(candidate(child,holes))result.push(child)
+      else if(getComputedStyle(child).display==='contents')visit(child,depth+1)
+    }
+  }
+  visit(element,0)
+  return result
+}
+function ownParent(element,holes){
+  let depth=0
+  for(let parent=element.parentElement;parent&&depth++<16;parent=parent.parentElement){
+    if(candidate(parent,holes))return parent
+    if(!visibleWrapper(parent)||getComputedStyle(parent).display!=='contents')break
+  }
+  return null
+}
+function preciseHit(x,y){
+  const holes=exclusions(),top=document.elementFromPoint(x,y)
+  if(!candidate(top,holes))return null
+  let budget=160
+  // Stay inside the real hit target. Never inspect elements behind it or a game view.
+  // Passive decorations and boxless wrappers may not participate in browser hit testing.
+  function descend(parent,depth){
+    if(depth>8)return null
+    for(let i=parent.children.length-1;i>=0;i--){
+      if(--budget<0)return null
+      const child=parent.children[i]
+      if(!visibleWrapper(child))continue
+      const style=getComputedStyle(child)
+      if(style.display==='contents'){
+        const nested=descend(child,depth+1)
+        if(nested)return nested
+        continue
+      }
+      if(style.pointerEvents!=='none')continue
+      const b=candidate(child,holes)
+      if(!b||x<b.x||y<b.y||x>=b.x+b.width||y>=b.y+b.height)continue
+      return descend(child,depth+1)??child
+    }
+    return null
+  }
+  return descend(top,0)??top
 }
 
 function mount() {
@@ -68,45 +127,162 @@ function mount() {
   const overlay=document.createElement('div')
   overlay.className='di1-overlay'
   overlay.setAttribute('aria-hidden','true')
-  host.append(bar,overlay)
+  const dock=document.createElement('div')
+  dock.className='di1-dock di1-compact'
+  dock.dataset.corner='bottom-right'
+  const header=document.createElement('div')
+  header.className='di1-header'
+  const controls=document.createElement('div')
+  controls.className='di1-controls'
+  const modes=document.createElement('div')
+  modes.className='di1-control-row'
+  const navigation=document.createElement('div')
+  navigation.className='di1-control-row'
+  const childRow=document.createElement('div')
+  childRow.className='di1-child-row'
+  controls.append(modes,navigation,childRow)
+  bar.append(header,controls)
+  dock.append(bar)
+  host.append(overlay,dock)
+  const properties=createMetadataPanel(dock)
+  let detailsOpen=false,expanded=false,preferredCorner=0,childOptions=[],lastFit=''
+  const corners=['bottom-right','bottom-left','top-right','top-left']
   document.body.append(host)
   const status=document.createElement('span')
   status.className='di1-status'
   status.setAttribute('role','status')
   const name=document.createElement('strong')
-  name.textContent='UI Inspector'
-  bar.append(name)
+  name.className='di1-name'
+  name.textContent='Inspector'
+  header.append(name,status)
   let initiatingFocus=null,pressed=null,tailGuard=null,active=false,mode='single',selected=[],regions=[],hover=null,drag=null,dragRect=null,raf=0,controller=null,previousFocus=null
-  const btn=(label,fn)=>{
+  const btn=(label,fn,group= modes,accessibleLabel=label)=>{
     const el=document.createElement('button')
     el.type='button'
     el.textContent=label
+    el.setAttribute('aria-label',accessibleLabel)
     el.addEventListener('click',fn)
-    bar.append(el)
+    group.append(el)
     return el
   }
-  const toggle=btn('Select',()=>active?stop():start())
+  const toggle=btn('Select',()=>active?stop():start(),header,'Toggle selection')
   toggle.setAttribute('aria-pressed','false')
   toggle.setAttribute('aria-keyshortcuts','Control+Shift+U')
   toggle.title='Ctrl+Shift+U'
+  const expand=btn('Expand',()=>{setExpanded(dock.classList.contains('di1-auto-compact')||!expanded);schedule()},header,'Expand inspector')
+  expand.setAttribute('aria-expanded','false')
   bar.addEventListener('pointerdown',()=>{if(!active) initiatingFocus=document.activeElement},true)
+  const elementMode=btn('Element',()=>{mode='single';if(!active)start();drag=null;dragRect=null;schedule()})
   const multi=btn('Multi',()=>setMode('multi'))
   const area=btn('Area',()=>setMode('area'))
-  const parent=btn('Parent',()=>navigate('parent'))
-  const child=btn('Child',()=>navigate('child'))
   btn('Clear',()=>{selected=[];regions=[];schedule()})
-  btn('Move',()=>{host.classList.toggle('di1-left')})
-  bar.append(status)
+  const details=btn('Details',()=>{
+    if(!active)return
+    detailsOpen=!detailsOpen
+    properties.setOpen(detailsOpen)
+    schedule()
+  })
+  details.setAttribute('aria-pressed','false')
+  const previous=btn('Prev sibling',()=>navigate('previous'),navigation,'Previous sibling')
+  const parent=btn('Parent',()=>navigate('parent'),navigation)
+  const child=btn('Child',()=>navigate('child'),navigation)
+  const next=btn('Next sibling',()=>navigate('next'),navigation)
+  btn('Move',()=>{preferredCorner=(preferredCorner+1)%corners.length;schedule()},header,'Move inspector to another corner')
+  const childLabel=document.createElement('label')
+  childLabel.textContent='Children'
+  childLabel.htmlFor='di1-children'
+  const childPicker=document.createElement('select')
+  childPicker.id='di1-children'
+  childPicker.setAttribute('aria-label','Select a specific child element')
+  childRow.append(childLabel,childPicker)
+  childPicker.addEventListener('change',()=>{
+    const index=Number(childPicker.value)-1
+    const target=childOptions[index],last=selected.at(-1),holes=exclusions()
+    if(active&&last&&target&&ownChildren(last,holes).includes(target)&&candidate(target,holes)){
+      selected=updateSelection(selected,target,false);hover=null;schedule()
+    }
+    childPicker.value='0'
+  })
+  function setExpanded(value){
+    expanded=value
+    lastFit=''
+    dock.classList.toggle('di1-compact',!value)
+    expand.textContent=value?'Collapse':'Expand'
+    expand.setAttribute('aria-expanded',String(value))
+    expand.setAttribute('aria-label',value?'Collapse inspector':'Expand inspector')
+  }
+  function fitDock(holes){
+    // Native views paint above the shell; never change their z-order or bounds.
+    const signature=()=>JSON.stringify([preferredCorner,expanded,detailsOpen,innerWidth,innerHeight,holes,dock.offsetWidth,dock.offsetHeight])
+    if(signature()===lastFit)return
+    const order=[preferredCorner,...corners.map((_,i)=>i).filter(i=>i!==preferredCorner)]
+    function corner(i){if(dock.dataset.corner!==corners[i])dock.dataset.corner=corners[i]}
+    function place(){
+      for(const i of order){
+        corner(i)
+        if(canSelectRect(box(dock),holes))return true
+      }
+      return false
+    }
+    dock.classList.remove('di1-auto-compact')
+    if(holes===null){
+      // Before Stage mounts, retain the requested corner. Selection remains fail-closed.
+      corner(preferredCorner)
+      if(expanded)dock.classList.add('di1-auto-compact')
+    }else if(!place()){
+      dock.classList.add('di1-auto-compact')
+      place()
+    }
+    const visibleExpanded=expanded&&!dock.classList.contains('di1-auto-compact')
+    expand.textContent=visibleExpanded?'Collapse':'Expand'
+    expand.setAttribute('aria-expanded',String(visibleExpanded))
+    expand.setAttribute('aria-label',visibleExpanded?'Collapse inspector':'Expand inspector')
+    expand.title=dock.classList.contains('di1-auto-compact')?'Expanded panel would overlap a native game view. Move to a free corner or use the app shell.':''
+    lastFit=signature()
+  }
+  function updateNavigation(holes){
+    const last=selected.at(-1)
+    const children=last?ownChildren(last,holes).slice(0,64):[]
+    const ancestor=last?ownParent(last,holes):null
+    const siblings=ancestor?ownChildren(ancestor,holes):[]
+    const position=siblings.indexOf(last)
+    parent.disabled=!active||!ancestor
+    child.disabled=!active||!children.length
+    previous.disabled=!active||position<=0
+    next.disabled=!active||position<0||position>=siblings.length-1
+    childPicker.disabled=!active||!children.length
+    if(childOptions.length!==children.length||childOptions.some((node,i)=>node!==children[i])||!childPicker.options.length){
+      childOptions=children
+      const placeholder=document.createElement('option')
+      placeholder.value='0';placeholder.textContent=children.length?'Choose a child ('+children.length+')':'No visible children'
+      childPicker.replaceChildren(placeholder)
+      children.forEach((node,i)=>{
+        const option=document.createElement('option')
+        option.value=String(i+1)
+        const tag=/^[a-zA-Z][a-zA-Z0-9-]{0,31}$/.test(node.localName)?node.localName:'element'
+        option.textContent=(i+1)+'. <'+tag+'>'
+        childPicker.append(option)
+      })
+    }
+  }
   function setMode(value) {
     mode=mode===value?'single':value
     if(!active) start()
     drag=null;dragRect=null;schedule()
   }
-  function draw(b,kind) {
-    if(!b) return
+  function draw(b,kind,element=null,index=null) {
+    if(!b)return
     const outline=document.createElement('div')
     outline.className='di1-outline di1-'+kind
     Object.assign(outline.style,{left:b.x+'px',top:b.y+'px',width:b.width+'px',height:b.height+'px'})
+    if(kind!=='blocked'){
+      const label=document.createElement('span')
+      label.className='di1-outline-label'
+      const tag=element&&/^[a-zA-Z][a-zA-Z0-9-]{0,31}$/.test(element.localName)?element.localName:'area'
+      label.textContent=(index===null?'':index+'. ')+tag+' · '+Math.round(b.width)+' × '+Math.round(b.height)
+      if(b.y<22)label.classList.add('di1-label-below')
+      outline.append(label)
+    }
     overlay.append(outline)
   }
   function render() {
@@ -115,20 +291,34 @@ function mount() {
     const holes=exclusions()
     selected=selected.filter(element=>candidate(element,holes)!==null)
     regions=regions.filter(region=>canSelectRect(region,holes))
-    if(active) {
-      for(const element of selected) draw(candidate(element,holes),'selected')
-      for(const region of regions) draw(region,'selected')
-      if(hover&&!selected.includes(hover)) draw(candidate(hover,holes),'hover')
-      if(dragRect) draw(dragRect,canSelectRect(dragRect,holes)?'hover':'blocked')
+    if(active){
+      selected.forEach((element,i)=>draw(candidate(element,holes),'selected',element,i+1))
+      regions.forEach((region,i)=>draw(region,'selected',null,selected.length+i+1))
+      if(hover&&!selected.includes(hover))draw(candidate(hover,holes),'hover',hover)
+      if(dragRect)draw(dragRect,canSelectRect(dragRect,holes)?'hover':'blocked')
     }
     const count=selected.length+regions.length
     const label=active?mode+' | '+count+' selected':'Off'
-    if(status.textContent!==label) status.textContent=label
+    if(status.textContent!==label)status.textContent=label
+    dock.classList.toggle('di1-active',active)
     toggle.setAttribute('aria-pressed',String(active))
+    elementMode.setAttribute('aria-pressed',String(active&&mode==='single'))
     multi.setAttribute('aria-pressed',String(active&&mode==='multi'))
     area.setAttribute('aria-pressed',String(active&&mode==='area'))
-    parent.disabled=!active||selected.length===0
-    child.disabled=!active||selected.length===0
+    updateNavigation(holes)
+    details.disabled=!active
+    details.setAttribute('aria-pressed',String(active&&detailsOpen))
+    if(active){
+      properties.update(selected,regions,{
+        document,
+        eligible:node=>candidate(node)!==null,
+        clip:node=>candidate(node),
+        style:node=>getComputedStyle(node),
+        regionEligible:region=>canSelectRect(region,exclusions()),
+        build:import.meta.env.IDLEPROJECT_DI2_BUILD
+      })
+    }else{detailsOpen=false;properties.clear()}
+    fitDock(holes)
   }
   function schedule() {
     if(!raf) raf=requestAnimationFrame(render)
@@ -140,20 +330,26 @@ function mount() {
     if(event.cancelable) event.preventDefault()
     event.stopImmediatePropagation()
   }
-  function hit(event) {
-    const el=document.elementFromPoint(event.clientX,event.clientY)
-    return candidate(el)?el:null
-  }
+  function hit(event) {return preciseHit(event.clientX,event.clientY)}
   function navigate(direction) {
     const last=selected.at(-1)
-    if(!last) return
-    const next=direction==='parent'?last.parentElement:[...last.children].find(el=>candidate(el))
-    if(candidate(next)) {selected=updateSelection(selected,next,false);schedule()}
+    if(!last)return
+    const holes=exclusions()
+    let next=null
+    if(direction==='parent')next=ownParent(last,holes)
+    else if(direction==='child')next=ownChildren(last,holes)[0]??null
+    else{
+      const parent=ownParent(last,holes)
+      const siblings=parent?ownChildren(parent,holes):[]
+      const index=siblings.indexOf(last)
+      if(index>=0)next=siblings[index+(direction==='previous'?-1:1)]??null
+    }
+    if(candidate(next,holes)){selected=updateSelection(selected,next,false);hover=null;schedule()}
   }
   function move(event) {
     if(own(event)) {hover=null;schedule();return}
     if(drag&&event.pointerId===drag.id) dragRect=areaBetween(drag,{x:event.clientX,y:event.clientY})
-    else hover=document.elementFromPoint(event.clientX,event.clientY)
+    else hover=hit(event)
     schedule()
   }
   function down(event) {
@@ -178,6 +374,7 @@ function mount() {
     if(drag&&event.pointerId===drag.id) {
       const b=areaBetween(drag,{x:event.clientX,y:event.clientY})
       if(b&&b.width>=4&&b.height>=4&&canSelectRect(b,exclusions())) regions=event.shiftKey?[...regions,b].slice(-32):[b]
+      else if(Math.abs(drag.x-event.clientX)<4&&Math.abs(drag.y-event.clientY)<4){const el=hit(event);if(el)selected=updateSelection(selected,el,event.shiftKey)}
       drag=null;dragRect=null;schedule()
     }
   }
@@ -186,11 +383,13 @@ function mount() {
   function key(event) {
     if(event.key==='Escape') {consume(event);stop();return}
     if(own(event)) return
-    if(event.key==='Tab') return
+    if(event.key==='Tab'&&!event.ctrlKey&&!event.altKey&&!event.metaKey) return
     // Prevent activation/typing and app shortcuts while the shell is in selection mode.
     consume(event)
     if(event.key==='ArrowUp') navigate('parent')
     if(event.key==='ArrowDown') navigate('child')
+    if(event.key==='ArrowLeft') navigate('previous')
+    if(event.key==='ArrowRight') navigate('next')
     if(event.key==='Enter'&&candidate(document.activeElement)) {
       selected=updateSelection(selected,document.activeElement,mode==='multi'||event.shiftKey);schedule()
     }
@@ -198,6 +397,8 @@ function mount() {
   function start() {
     if(active) return
     active=true
+    setExpanded(true)
+    document.documentElement.classList.add('di1-inspecting')
     tailGuard?.abort();tailGuard=null
     previousFocus=initiatingFocus??document.activeElement
     initiatingFocus=null
@@ -244,6 +445,8 @@ function mount() {
     if(pressed!==null) guardTrailingClick(pressed)
     pressed=null
     active=false
+    setExpanded(false)
+    document.documentElement.classList.remove('di1-inspecting')
     controller?.abort();controller=null
     selected=[];regions=[];hover=null;drag=null;dragRect=null;mode='single'
     if(raf) cancelAnimationFrame(raf)

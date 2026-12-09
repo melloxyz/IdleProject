@@ -1,7 +1,15 @@
 // Test-only harness: actual trusted application shell, synthetic isolated profile.
 import assert from 'node:assert/strict'
 import {app} from 'electron'
+import {readFileSync} from 'node:fs'
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const mainNavigations=new WeakMap()
+export function observeFixtureNavigation(contents){
+  mainNavigations.set(contents,0)
+  contents.on('did-start-navigation',details=>{
+    if(details.isMainFrame&&!details.isSameDocument)mainNavigations.set(contents,mainNavigations.get(contents)+1)
+  })
+}
 export async function verifyAppInspector(win) {
   if(app.isPackaged||process.env.IDLEPROJECT_DI1_FIXTURE!=='1'||process.env.IDLEPROJECT_VERIFY_RESULT!=='1'||!app.getPath('userData').includes('idleproject-di1-'))throw Error('Not an isolated DI1 fixture')
   const wc=win.webContents
@@ -17,9 +25,18 @@ export async function verifyAppInspector(win) {
     const p=await run(selector=>{const e=document.querySelector(selector);const b=e.getBoundingClientRect();return {x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)}},selector)
     for(const type of ['mouseMove','mouseDown','mouseUp'])wc.sendInputEvent({type,...p,button:'left',clickCount:1})
   }
-  await until(()=>run(()=>!!document.querySelector('#games-hub')&&document.querySelector('.di1-status')?.textContent==='Off'),'actual dev shell and inactive toolbar')
+  try{await until(()=>run(()=>!!document.querySelector('#games-hub')&&document.querySelector('.di1-status')?.textContent==='Off'),'actual dev shell and inactive toolbar')}catch(error){console.error('DI2 isolated shell state',await run(()=>({ready:document.readyState,rootChildren:document.getElementById('root')?.childElementCount??null,toolbar:!!document.querySelector('.di1-toolbar'),hub:!!document.querySelector('#games-hub'),runtimeBoundary:!!document.querySelector('main[role=alert]')})));throw error}
   win.showInactive()
   console.log('DI1 APP: real Games Hub and toolbar mounted')
+  for(const theme of ['light','dark']){
+    await run(theme=>window.idleproject.dispatch({type:'prefs/theme',theme}),theme)
+    await until(()=>run(theme=>{
+      const root=document.documentElement,dock=document.querySelector('.di1-dock')
+      const expected=theme==='light'?'rgb(255, 255, 255)':'rgb(26, 26, 26)'
+      return root.dataset.theme==='mobbin-'+theme&&getComputedStyle(dock).backgroundColor===expected
+    },theme),'DI2 dock inherits '+theme+' theme')
+  }
+  assert(await run(()=>document.querySelector('.di1-dock').dataset.corner==='bottom-right'))
   await tool('Select')
   await click('#games-hub input')
   await expectCount(1)
@@ -67,5 +84,34 @@ export async function verifyAppInspector(win) {
   assert(await run(()=>!!document.querySelector('[role=menuitem]')),'Escape closed menu while selecting')
   key('Escape')
   await until(()=>run(()=>!document.querySelector('[role=menuitem]')),'normal Escape closes menu')
+  // Verify a known intrinsic node against its original source, not React internals.
+  const marker=await run(()=>document.querySelector('button.hub-tab')?.getAttribute('data-di2-source'))
+  assert.match(marker,/^src\/renderer\/src\/components\/Chrome\.tsx:\d+:\d+$/)
+  const [file,line,column]=marker.split(':')
+  const sourceLine=readFileSync(file,'utf8').split(/\r?\n/)[Number(line)-1]
+  assert(sourceLine.slice(Number(column)-1).startsWith('<button')&&sourceLine.includes('hub-tab'))
+  await run(()=>document.querySelector('button.hub-tab').focus())
+  key('U',['control','shift'])
+  key('Enter')
+  await expectCount(1)
+  await tool('Details')
+  await until(()=>run(marker=>{
+    const panel=document.querySelector('.di2-panel')
+    return !panel.hidden&&panel.textContent.includes('Direct JSX')&&panel.textContent.includes(marker)&&panel.textContent.includes('0.4.31')
+  },marker),'DI2 actual source and build context')
+  const labelMarker=await run(()=>document.querySelector('button.hub-tab .chrome-tab-label')?.getAttribute('data-di2-source'))
+  assert.match(labelMarker,/^src\/renderer\/src\/components\/Chrome\.tsx:\d+:\d+$/)
+  await tool('Child')
+  await until(()=>run(()=>!document.querySelector('.di2-panel').hidden&&document.querySelector('.di2-panel').textContent.includes('Direct JSX')),'real nested tab surface')
+  await tool('Next sibling')
+  await until(()=>run(labelMarker=>document.querySelector('.di2-panel').textContent.includes(labelMarker),labelMarker),'specific nested Games Hub label source')
+  await tool('Child')
+  await until(()=>run(()=>document.querySelector('.di2-panel').textContent.includes('Ancestor context (not exact)')),'nested third-party icon source context')
+  console.log('DI2 DOCK APP PASS: light/dark theme tokens, default corner, real nested tab label and icon')
+  key('Escape')
+  await until(()=>run(()=>document.querySelector('.di2-panel').hidden&&document.querySelector('.di2-properties').childElementCount===0),'DI2 cleared')
+  console.log('DI2 APP PASS: actual Chrome JSX anchor matches original source, selected metadata and build context')
+  assert.equal(mainNavigations.get(wc),1,'cold-start fixture must not reload the main shell')
+  console.log('DI2 COLD START PASS: one main-frame navigation; no optimizer-induced reload')
   console.log('DI1 APP PASS: real Hub, controls, modal, menu, shortcuts and no unintended workspace mutation in disposable fixture')
 }

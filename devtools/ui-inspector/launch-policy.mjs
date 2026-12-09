@@ -17,13 +17,19 @@ export function launchEnvironment(source,profileDirectory) {
   }))
   return {...clean,IDLEPROJECT_UI_INSPECTOR:'1',PORTABLE_EXECUTABLE_DIR:profileDirectory}
 }
-function replaceOne(source,needle,replacement) {
+function uniquePosition(source,needle){
   const first=source.indexOf(needle)
-  if(first<0||source.indexOf(needle,first+needle.length)>=0) throw new Error('DI1 stage boundary changed; review the dev-only transform')
-  return source.replace(needle,replacement)
+  if(first<0||source.indexOf(needle,first+needle.length)>=0)throw new Error('DI1 stage boundary changed; review the dev-only transform')
+  return first
 }
-export function markStage(source) {
-  let result=replaceOne(source,'<section ref={ref}','<section ref={ref} data-di1-stage=""')
-  result=replaceOne(result,'key={account.id}', 'key={account.id} data-di1-native-frame={extension?.dashboard&&companionId===account.id&&companionGeometry?undefined:""}')
-  return replaceOne(result,'className="flex h-[30px] items-center gap-2 px-2"','data-di1-stage-header="" className="flex h-[30px] items-center gap-2 px-2"')
+export function stageEdits(source){
+  const stage='<section ref={ref}',frame='key={account.id}',header='className="flex h-[30px] items-center gap-2 px-2"'
+  return [
+    {position:uniquePosition(source,stage)+stage.length,text:' data-di1-stage=""'},
+    {position:uniquePosition(source,frame)+frame.length,text:' data-di1-native-frame={extension?.dashboard&&companionId===account.id&&companionGeometry?undefined:""}'},
+    {position:uniquePosition(source,header),text:'data-di1-stage-header="" '}
+  ]
+}
+export function markStage(source){
+  return stageEdits(source).sort((a,b)=>b.position-a.position).reduce((result,edit)=>result.slice(0,edit.position)+edit.text+result.slice(edit.position),source)
 }
