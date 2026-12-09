@@ -45,6 +45,10 @@ jobs:
 
       - run: pnpm check:private
       - run: pnpm lint
+      - name: Developer UI Inspector lint
+        run: pnpm exec eslint devtools/ui-inspector
+      - name: Developer UI Inspector config and selection tests
+        run: node --test --test-concurrency=1 devtools/ui-inspector/*.test.mjs
       - run: pnpm test
         env:
           CATALOG_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -70,6 +74,12 @@ jobs:
       - name: Real session isolation (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a pnpm verify:isolation
+      - name: Developer UI Inspector native fixture (Windows)
+        if: runner.os == 'Windows'
+        run: node devtools/ui-inspector/verify-native.mjs
+      - name: Developer UI Inspector real application fixture (Windows)
+        if: runner.os == 'Windows'
+        run: node devtools/ui-inspector/verify-app.mjs
       - name: Real session isolation (Windows)
         if: runner.os == 'Windows'
         run: pnpm verify:isolation
