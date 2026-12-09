@@ -1,0 +1,23 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';"><title>DI1 synthetic shell</title><style>
+body {margin:0;font:16px sans-serif;background:#eaeef3;color:#172032}
+#root {position:relative;height:100vh}
+#controls {position:absolute;left:30px;top:100px;display:flex;gap:20px}
+#controls button {width:120px;height:45px}
+[data-di1-stage] {position:absolute;top:150px;left:540px;width:360px;height:280px}
+[data-di1-native-frame] {position:absolute;inset:0;background:#bdc7d5}
+[data-di1-stage-header] {height:30px;background:#64748b;color:white}
+#portal {position:fixed;left:300px;top:180px;width:380px;height:220px;background:#fff;border:1px solid #000;z-index:100;padding:16px}
+#portal[hidden] {display:none}
+#portal button {width:150px;height:40px}
+#clip {position:absolute;left:30px;top:220px;width:120px;height:45px;overflow:hidden}
+#clip button {width:220px;height:42px}
+#scroll {position:absolute;left:30px;top:290px;width:180px;height:100px;overflow:auto}
+#scroll-inner {height:220px;padding-top:25px}
+#svg-control {position:absolute;left:260px;top:220px;width:70px;height:50px}
+#resize-target {position:absolute;right:25px;bottom:25px;width:90px;height:40px}
+</style></head><body>
+<div id="root"><div id="controls"><button id="first"><span id="nested">First</span></button><button id="second">Second</button><button id="open">Dialog</button></div><div id="clip"><button id="wide">Clipped control</button></div>
+<div id="scroll"><div id="scroll-inner"><button id="scroll-button">Scroll target</button></div></div><svg id="svg-control" viewBox="0 0 70 50"><rect id="svg-target" x="10" y="10" width="40" height="25" fill="blue"/></svg><button id="resize-target">Resize</button><section data-di1-stage><div data-di1-native-frame><div data-di1-stage-header><button id="native-header">Own header</button></div></div></section></div>
+<div id="portal" role="dialog" aria-label="Synthetic dialog" hidden><button id="dialog-button">Dialog action</button></div>
+<script type="module" src="./shell.mjs"></script></body></html>
