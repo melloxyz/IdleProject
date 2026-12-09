@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import {app} from 'electron'
 import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const mainNavigations=new WeakMap()
 export function observeFixtureNavigation(contents){
@@ -28,6 +29,7 @@ export async function verifyAppInspector(win) {
   try{await until(()=>run(()=>!!document.querySelector('#games-hub')&&document.querySelector('.di1-status')?.textContent==='Off'),'actual dev shell and inactive toolbar')}catch(error){console.error('DI2 isolated shell state',await run(()=>({ready:document.readyState,rootChildren:document.getElementById('root')?.childElementCount??null,toolbar:!!document.querySelector('.di1-toolbar'),hub:!!document.querySelector('#games-hub'),runtimeBoundary:!!document.querySelector('main[role=alert]')})));throw error}
   win.showInactive()
   console.log('DI1 APP: real Games Hub and toolbar mounted')
+  await tool('Auto note')
   for(const theme of ['light','dark']){
     await run(theme=>window.idleproject.dispatch({type:'prefs/theme',theme}),theme)
     await until(()=>run(theme=>{
@@ -111,6 +113,96 @@ export async function verifyAppInspector(win) {
   key('Escape')
   await until(()=>run(()=>document.querySelector('.di2-panel').hidden&&document.querySelector('.di2-properties').childElementCount===0),'DI2 cleared')
   console.log('DI2 APP PASS: actual Chrome JSX anchor matches original source, selected metadata and build context')
+
+  // Verify real app metadata is captured, not an invented selector or synthetic registry.
+  await run(()=>document.querySelector('button.hub-tab').focus())
+  key('U',['control','shift']);key('Enter')
+  await expectCount(1)
+  await tool('Details')
+  await until(()=>run(()=>!document.querySelector('.di2-panel').hidden&&!document.querySelector('[aria-label="Annotate selected target"]').disabled),'DI3 actual target')
+  await run(()=>document.querySelector('[aria-label="Annotate selected target"]').click())
+  await until(()=>run(()=>!!document.querySelector('[aria-label="Requested change"]')),'DI3 actual editor')
+  await run(()=>{const t=document.querySelector('[aria-label="Note title"]');t.value='Hub control';t.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[aria-label="Requested change"]').focus()})
+  await wc.insertText('Synthetic UI review note')
+  await until(()=>run(()=>document.querySelector('[aria-label="Requested change"]').value==='Synthetic UI review note'),'DI3 actual text')
+  const noteTool=label=>run(label=>[...document.querySelectorAll('.di3-panel button')].find(b=>b.textContent===label).click(),label)
+  await noteTool('Save note')
+  await until(()=>run(()=>document.querySelectorAll('.di3-note').length===1),'DI3 saved actual note')
+  await noteTool('Review export')
+
+  async function verifyReviewedDownload(expected,extension){
+    const destination=join(app.getPath('userData'),'di3-fixture-review.'+extension)
+    let listener,timer
+    const done=new Promise((resolve,reject)=>{
+      timer=setTimeout(()=>reject(Error('DI3 reviewed download not completed')),5000)
+      listener=(_event,item,contents)=>{
+        if(contents!==wc||!item.getURL().startsWith('blob:'))return
+        if(item.getFilename()!=='idleproject-ui-review.'+extension){item.cancel();reject(Error('DI3 unexpected download name'));return}
+        item.setSavePath(destination)
+        item.once('done',(_event,state)=>state==='completed'?resolve():reject(Error('DI3 download '+state)))
+      }
+      wc.session.on('will-download',listener)
+    })
+    try{await noteTool('Save reviewed file');await done;assert.equal(readFileSync(destination,'utf8'),expected)}
+    finally{clearTimeout(timer);wc.session.removeListener('will-download',listener)}
+  }
+  const md=await run(()=>document.querySelector('[aria-label="Reviewed export"]').value)
+  await verifyReviewedDownload(md,'md')
+
+  await run(()=>{const f=document.querySelector('[aria-label="Export format"]');f.value='json';f.dispatchEvent(new Event('change',{bubbles:true}))})
+  const json=await run(()=>document.querySelector('[aria-label="Reviewed export"]').value)
+  const session=JSON.parse(json)
+  assert.equal(session.notes[0].targets[0].source.descriptor.anchor,marker)
+  assert.equal(session.notes[0].targets[0].source.provenance,'direct')
+  assert.equal(session.notes[0].note,'Synthetic UI review note')
+
+  await verifyReviewedDownload(json,'json')
+  // Fixture adapter verifies exact copy and the fallback without touching the user's OS clipboard.
+  await run(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__di3FixtureCopy=text}}}))
+  try{
+    await noteTool('Copy reviewed')
+    await until(()=>run(json=>window.__di3FixtureCopy===json,json),'DI3 copy exact reviewed bytes')
+    await run(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('fixture denied')}}}))
+    await noteTool('Copy reviewed')
+    await until(()=>run(()=>{const p=document.querySelector('[aria-label="Reviewed export"]');return document.activeElement===p&&p.selectionStart===0&&p.selectionEnd===p.value.length}),'DI3 clipboard fallback')
+  }finally{await run(()=>{delete navigator.clipboard;delete window.__di3FixtureCopy})}
+  await noteTool('Back to notes')
+  await noteTool('Open session')
+  const saved=readFileSync(join(app.getPath('userData'),'di3-fixture-review.json'),'utf8')
+  await run(saved=>{
+    const file=new File([saved],'review.json',{type:'application/json'}),dt=new DataTransfer()
+    dt.items.add(file);const input=document.querySelector('[aria-label="Open session JSON"]');input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}))
+  },saved)
+  await until(()=>run(saved=>document.querySelector('[aria-label="Imported session preview"]')?.value===saved,saved),'DI3 reopen saved file')
+  await noteTool('Replace session');await noteTool('Confirm')
+  await until(()=>run(()=>document.querySelector('.di3-note-state')?.textContent==='Historical snapshot'),'DI3 historical reopened')
+  console.log('DI3 EXCHANGE PASS: actual saved Markdown/JSON byte equality, reopened JSON, exact-copy adapter and denied clipboard fallback')
+  await noteTool('Close')
+  key('Escape')
+  await until(()=>run(()=>document.querySelector('.di1-status').textContent==='Off'&&document.querySelector('.di3-count').textContent==='1 notes'),'DI3 preserved after exit')
+  console.log('DI3 APP PASS: actual JSX source snapshot, note editor, JSON review, retained notes')
+
+
+  // Quick note path on the real shell, with exact source locator in compact export.
+  await tool('Auto note')
+  await run(()=>document.querySelector('button.hub-tab').focus())
+  key('U',['control','shift']);key('Enter')
+  await until(()=>run(()=>!document.querySelector('.di3-panel').hidden&&document.querySelector('.di3-panel[role=dialog]')&&document.activeElement?.getAttribute('aria-label')==='Requested change'),'DI3 actual quick editor')
+  await wc.insertText('Compact synthetic note')
+  await noteTool('Save note')
+  await until(()=>run(()=>document.querySelectorAll('.di3-note').length===2),'DI3 actual quick saved')
+  await noteTool('Review export')
+  const compact=await run(()=>document.querySelector('[aria-label="Reviewed export"]').value)
+  assert.equal(await run(()=>document.querySelector('[aria-label="Export format"]').value),'compact')
+  assert(compact.includes(marker)&&compact.includes('Locator (relative, not unique):')&&compact.includes('Compact synthetic note'))
+  assert(!compact.includes('"styles"')&&!compact.includes('"hierarchy"'))
+  await run(()=>{const f=document.querySelector('[aria-label="Export format"]');f.value='markdown';f.dispatchEvent(new Event('change',{bubbles:true}))})
+  const detailed=await run(()=>document.querySelector('[aria-label="Reviewed export"]').value)
+  assert(detailed.includes('"styles"')&&detailed.includes(marker)&&compact.length<detailed.length/2)
+  await noteTool('Back to notes');await noteTool('Close');key('Escape')
+  await until(()=>run(()=>document.querySelector('.di1-status').textContent==='Off'),'DI3 quick actual exit')
+  console.log('DI3 COMPACT APP PASS: automatic note, exact JSX anchor and relative locator; compact/detailed bytes '+compact.length+'/'+detailed.length)
+
   assert.equal(mainNavigations.get(wc),1,'cold-start fixture must not reload the main shell')
   console.log('DI2 COLD START PASS: one main-frame navigation; no optimizer-induced reload')
   console.log('DI1 APP PASS: real Hub, controls, modal, menu, shortcuts and no unintended workspace mutation in disposable fixture')

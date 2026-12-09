@@ -93,3 +93,58 @@ export function collectRegionMetadata(region,options){
   const visible=safeRect(region)
   return visible?{kind:'region',rect:{visible},context:context(options)}:null
 }
+
+/** Validate imported snapshots against the same allowlists used for live collection. */
+export function validateMetadata(m){
+  const keys=(v,n)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===n.length&&n.every(k=>Object.hasOwn(v,k))
+  const numeric=v=>v===null||safeNumber(v)===v
+  const validRect=v=>keys(v,['x','y','width','height'])&&!!safeRect(v)&&Object.values(v).every(n=>n!==null&&safeNumber(n)===n)
+  const roleOk=v=>v===null||roles.has(v)
+  if(!m||!['element','region'].includes(m.kind))return false
+  const c=m.context
+  if(!keys(c,['viewport','devicePixelRatio','zoom','locale','theme','build'])||
+    !keys(c.viewport,['width','height'])||!Object.values(c.viewport).every(n=>numeric(n)&&(n===null||n>0))||
+    !numeric(c.devicePixelRatio)||(c.devicePixelRatio!==null&&c.devicePixelRatio<=0)||c.zoom!==null||
+    ![null,'en','en-US','pt-BR','pt','es','es-ES','zh','zh-CN','zh-Hans'].includes(c.locale)||
+    ![null,'mobbin-light','mobbin-dark'].includes(c.theme)||
+    !keys(c.build,['version','commit','dirty'])||Object.entries(safeBuildContext(c.build)).some(([k,v])=>v!==c.build[k]))return false
+  if(m.kind==='region')return keys(m,['kind','rect','context'])&&keys(m.rect,['visible'])&&validRect(m.rect.visible)
+  if(!keys(m,['kind','tag','role','source','selector','selectorScope','hierarchy','rect','styles','context'])||
+    !(m.tag===null||intrinsicTag(m.tag))||!roleOk(m.role)||
+    !keys(m.rect,['raw','visible'])||!validRect(m.rect.raw)||!validRect(m.rect.visible)||
+    m.selectorScope!=='relative hierarchy; not globally unique'||!Array.isArray(m.hierarchy)||m.hierarchy.length>maxDepth||
+    !m.hierarchy.every(h=>keys(h,['tag','role','ordinal'])&&intrinsicTag(h.tag)&&roleOk(h.role)&&Number.isSafeInteger(h.ordinal)&&h.ordinal>=1&&h.ordinal<=1001)||
+    (m.hierarchy.length&&m.hierarchy.at(-1).tag!==m.tag))return false
+  const expected=m.hierarchy.map(h=>h.tag+':nth-of-type('+h.ordinal+')').join(' > ')||null
+  if(m.selector!==expected)return false
+  const s=m.source
+  if(!keys(s,['provenance','depth','descriptor']))return false
+  if(s.provenance==='unknown'){if(s.depth!==null||s.descriptor!==null)return false}
+  else{
+    if(!keys(s.descriptor,['file','line','column','component','tag','anchor'])||!validDescriptor(s.descriptor))return false
+    if(s.provenance==='direct'){if(s.depth!==0||s.descriptor.tag!==m.tag)return false}
+    else if(s.provenance!=='ancestor'||!Number.isSafeInteger(s.depth)||s.depth<1||s.depth>=maxDepth)return false
+  }
+  if(!m.styles||typeof m.styles!=='object'||Array.isArray(m.styles))return false
+  const styles=safeStyles(m.styles)
+  return keys(m.styles,Object.keys(styles))&&Object.entries(styles).every(([k,v])=>m.styles[k]===v)
+}
+
+// Revalidate the original DOM instance structurally; never query an imported selector.
+export function matchesElementSnapshot(node,snapshot){
+  if(!node||snapshot.kind!=='element'||node.isConnected!==true||safeTag(node)!==snapshot.tag)return false
+  let current=node
+  for(const item of [...snapshot.hierarchy].reverse()){
+    if(!current)return false
+    const actual=pathEntry(current)
+    if(!actual||actual.tag!==item.tag||actual.ordinal!==item.ordinal||actual.role!==item.role)return false
+    current=current.parentElement
+  }
+  const source=snapshot.source
+  if(source.provenance!=='unknown'){
+    current=node
+    for(let i=0;i<source.depth;i++)current=current?.parentElement
+    if(!current||current.getAttribute(sourceAttribute)!==source.descriptor.anchor||current.localName!==source.descriptor.tag)return false
+  }
+  return true
+}
