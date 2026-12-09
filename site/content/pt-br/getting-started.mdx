@@ -1,0 +1,41 @@
+import { CodeBlock } from '../../src/CodeBlock'
+import { Screenshot } from '../../src/Screenshots'
+import { download, latestRelease } from '../../src/site'
+
+# Começar
+
+Escolha o instalador, abra o IdleProject e inicie sua primeira sessão de jogo idle.
+
+<h2 id="choose-installer">Escolha um instalador</h2>
+
+Use o <a href={download}>seletor de downloads</a> ou abra a <a href={latestRelease}>última release pública</a> no GitHub. Escolha o pacote para seu sistema e processador.
+
+- **Windows x64.** Use o **Setup** para instalar o IdleProject ou o **Portable** para manter o executável e os dados juntos.
+- **macOS.** Escolha o DMG de **Apple Silicon** para chips da série M ou o de **Intel** para Macs com processador Intel. Em caso de dúvida, consulte **Menu Apple → Sobre Este Mac**.
+- **Linux x86_64.** Baixe o **AppImage**. Sua distribuição pode exigir FUSE.
+
+<h2 id="open-the-app">Abra o app</h2>
+
+- **Windows Setup.** Execute o instalador e abra o IdleProject pelo menu Iniciar.
+- **Windows Portable.** Abra o executável em uma pasta gravável. O IdleProject cria a pasta `IdleProject-data/` ao lado dele.
+- **macOS.** Abra o DMG, mova o IdleProject para Aplicativos e execute-o por lá.
+- **Linux.** Use o gerenciador de arquivos para permitir a execução do AppImage como programa e abra o arquivo.
+
+Os binários publicados não têm assinatura de código. Você pode [verificar a procedência e a soma de verificação do pacote](#verify-a-download) antes de abri-lo. Mantenha ativas as proteções do seu sistema.
+
+<h2 id="first-session">Inicie sua primeira sessão</h2>
+
+1. Selecione **Nova aba** e escolha **Adicionar por URL**. Informe um nome e o endereço do jogo de navegador.
+2. Selecione **Adicionar conta** e dê um nome à conta.
+3. Selecione **Iniciar**. Se o jogo exigir login, entre na página do próprio jogo.
+4. Para ver duas contas lado a lado, adicione outra conta na mesma aba, inicie a sessão e selecione **Colunas**.
+
+<Screenshot id="workspace-dual" />
+
+<h2 id="verify-a-download">Verifique um download</h2>
+
+Para verificar o pacote a partir de uma cópia do repositório, preserve o nome do arquivo e baixe o `SHA256SUMS.txt` da mesma release. Instale o Node.js e o GitHub CLI. Na raiz do repositório, execute o verificador. Substitua os campos pelos nomes dos arquivos, a tag da release e o SHA completo do commit apontado pela tag.
+
+<CodeBlock language="bash" file="scripts/release-trust.mjs" code={'node scripts/release-trust.mjs verify "<downloaded-artifact>" "<path-to-SHA256SUMS.txt>" "<vVERSION>" "<40-character-commit-sha>"'} />
+
+Veja os pré-requisitos e a saída esperada no [guia de distribuição](https://github.com/melloxyz/IdleProject/blob/main/docs/distribution.md#verify-a-download).

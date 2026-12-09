@@ -1,0 +1,61 @@
+:root {
+  color-scheme: dark;
+  font: 16px/1.5 'Segoe UI', system-ui, sans-serif;
+  color: #f4eae0;
+  background: #161417;
+  --ink: #f4eae0;
+  --faint: #c5b8ad;
+  --line: #3c3437;
+  --accent: #f0b57d;
+  --scene: #392828;
+  --light: #ffd9a5;
+  --middle: #a4584b;
+  --shade: #552e42;
+}
+
+:root[data-pilot='Vega'] {
+  --accent: #e5bded;
+  --scene: #292437;
+  --light: #e8d5ff;
+  --middle: #86677e;
+  --shade: #422d60;
+}
+
+:root[data-game='terrarium'] {
+  --accent: #96debd;
+  --scene: #173332;
+  --light: #b8eac2;
+  --middle: #408b77;
+  --shade: #16424a;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, select { font: inherit; }
+.console { max-width: 880px; margin-inline: auto; padding: clamp(12px, 4vw, 30px); }
+.masthead { display: flex; align-items: center; gap: 10px; padding-bottom: 16px; }
+.masthead h1 { margin: 0; flex: 1; font-size: clamp(15px, 3.5vw, 21px); line-height: 1.2; }
+.mark { width: 17px; height: 17px; flex-shrink: 0; border: 3px solid var(--accent); border-radius: 50%; box-shadow: 0 0 0 2px #161417 inset; background: var(--accent); }
+.pilot { display: flex; align-items: center; gap: 6px; color: var(--faint); font-size: 12px; }
+select { color: var(--ink); background: #292429; border: 1px solid var(--line); border-radius: 5px; padding: 3px 5px; }
+select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.scene { min-height: 240px; position: relative; isolation: isolate; overflow: hidden; display: grid; align-items: end; border: 1px solid var(--line); border-radius: 8px; background: var(--scene); }
+.orbit { position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse at 76% 32%, transparent 26%, #17141b 80%), radial-gradient(1px 1px at 36% 19%, #ffeddc 98%, transparent), radial-gradient(1px 1px at 52% 38%, #ffeddc 98%, transparent), radial-gradient(1px 1px at 89% 24%, #ffeddc 98%, transparent), radial-gradient(1px 1px at 72% 12%, #ffeddc 98%, transparent), radial-gradient(1px 1px at 92% 62%, #ffeddc 98%, transparent), radial-gradient(2px 2px at 20% 32%, #ffeddc 98%, transparent); }
+.planet { position: absolute; top: 12%; right: 13%; width: clamp(122px, 38%, 220px); aspect-ratio: 1; border-radius: 50%; background: repeating-linear-gradient(164deg, #fff0 0 11%, #ffdab222 12% 15%, #fff0 17% 24%, #1a112b26 25% 27%), radial-gradient(ellipse at 31% 26%, var(--light), var(--middle) 43%, var(--shade) 61%, #171423 78%); box-shadow: 0 0 25px color-mix(in srgb, var(--light) 30%, transparent); }
+.planet::after { content: ''; position: absolute; inset: 33% -42%; border: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); border-radius: 50%; transform: rotate(-17deg); box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 16%, transparent); }
+.scene-text { padding: clamp(14px, 4vw, 24px); align-self: end; background: linear-gradient(transparent, #15131bea 76%); }
+.scene-text h2 { margin: 0; font-size: clamp(25px, 6vw, 38px); line-height: 1.1; letter-spacing: -.04em; }
+.scene-text p { margin: 6px 0 0; font-size: 13px; color: var(--faint); }
+.scene-text .eyebrow { color: var(--accent); margin: 0 0 5px; font-size: 12px; font-weight: 600; }
+.telemetry { display: grid; grid-template-columns: repeat(2, 1fr); gap: 22px; margin: 18px 0; }
+.telemetry div { padding: 0 0 12px 4px; border-bottom: 1px solid var(--line); }
+.telemetry dt { font-size: 13px; color: var(--faint); }
+.telemetry dd { margin: 2px 0 0; color: var(--accent); font-size: clamp(18px, 4vw, 27px); font-weight: 650; font-variant-numeric: tabular-nums; }
+.queue { padding: 2px 4px 12px; }
+.queue h2 { margin: 0 0 8px; font-size: 15px; }
+.job { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--faint); }
+progress { width: 100%; height: 8px; accent-color: var(--accent); }
+
+@media (max-width: 360px) {
+  .scene { min-height: 212px; }
+}
