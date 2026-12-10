@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { verifyPrivacyFixtureReport } from './privacy-output.mjs'
 const expected={platform:'win32',arch:'x64',version:'0.4.32'}
-const checks=['login','four-partitions','http-only','storage','service-worker','stale-worker','popup-frame','close-reopen','active-output-privacy','clear-session','delete-account','delete-tab','scanner-control','workspace-ipc-diagnostics']
+const checks=['login','four-partitions','http-only','storage','service-worker','stale-worker','popup-frame','reorder-navigation','close-reopen','active-output-privacy','clear-session','cleanup-failure-retry','delete-account','delete-tab','scanner-control','workspace-ipc-diagnostics']
 const fixture={schemaVersion:1,suite:'account-privacy-fixture',...expected,durationMs:1500,ok:true,checks}
 const output=value=>JSON.stringify(value)+'\n'
 test('accepts exactly one complete and matching fixture report',()=>{

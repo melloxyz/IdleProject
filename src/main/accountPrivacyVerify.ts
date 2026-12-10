@@ -1,4 +1,4 @@
-import { app, dialog, clipboard, shell, type BrowserWindow, type WebContents } from 'electron'
+import { app, dialog, clipboard, shell, BrowserWindow, type Session, type WebContents } from 'electron'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import { once } from 'node:events'
@@ -10,7 +10,7 @@ import type { WorkspaceSnapshot } from '@shared/types'
 import { scanPrivacyMarkers } from '@shared/privacyEvidence'
 import { liveViews } from './views'
 import { flushDiagnostics } from './diagnostics'
-import { saveSnapshot, checkpointSnapshot, workspaceCrypto } from './persistence'
+import { saveSnapshot, checkpointSnapshot, workspaceCrypto, pendingSessionClears } from './persistence'
 import { readBounded, STORE_FILE, BACKUP_FILE } from '@shared/workspaceStore'
 import { DiagnosticLog } from '@shared/diagnosticLog'
 import { requestCatalog } from './catalog/transport'
@@ -218,6 +218,13 @@ export async function verifyAccountPrivacyFixture(chrome: BrowserWindow): Promis
     await until(()=>{const wc=liveViews().get(id)?.view.webContents;return !!wc&&!wc.isDestroyed()&&wc.getURL()===url&&!wc.isLoadingMainFrame()},'native fixture view')
     return liveViews().get(id)!.view.webContents
   }
+  const inspectRemoved=async(ses:Session,url:string,value:Identity)=>{
+    const probe=new BrowserWindow({show:false,webPreferences:{session:ses,sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true}})
+    try{
+      await probe.loadURL(url)
+      check(await hasNoSession(probe.webContents,value),'removed partition retained authentication or storage')
+    }finally{probe.destroy()}
+  }
   const started=Date.now()
   let failure:Error|undefined
   let stage='startup'
@@ -282,6 +289,18 @@ export async function verifyAccountPrivacyFixture(chrome: BrowserWindow): Promis
     const frame=contents[0].mainFrame.frames.find(f=>f.url===origins[1]+'frame')
     check(frame&&await frame.executeJavaScript('(()=>{try{void parent.document;return false}catch(e){return e.name==="SecurityError"&&localStorage.getItem("as2-token")===null}})()'),'cross-origin storage boundary')
     await contents[0].executeJavaScript('document.getElementById("as2-frame").remove()')
+    stage='reorder-navigation'
+    await dispatch({type:'account/reorder',tabId:tabs[0],orderedIds:[accounts[1],accounts[0]]})
+    const reordered=await state()
+    check(reordered.tabs.find(t=>t.id===tabs[0])?.accountOrder.join(',')===[accounts[1],accounts[0]].join(','),'account order')
+    await dispatch({type:'tab/activate',id:tabs[1]})
+    await dispatch({type:'tab/activate',id:tabs[0]})
+    check(contents.every((wc,i)=>liveViews().get(accounts[i])?.view.webContents===wc),'reorder or tab switch replaced a session')
+    await contents[0].loadURL(origins[1])
+    check(await contents[0].executeJavaScript('localStorage.getItem("as2-token")===null&&sessionStorage.getItem("as2-session")===null'),'foreign navigation storage')
+    check(await contents[0].executeJavaScript('fetch("/whoami",{headers:{Authorization:"Bearer "+'+JSON.stringify(values[0].token)+'}}).then(r=>r.status===401)'),'foreign navigation auth')
+    await contents[0].loadURL(origins[0])
+    for(let i=0;i<4;i++)check(await hasState(contents[i],values[i],false),'reorder or navigation affected account')
     stage='reopen'
     await dispatch({type:'account/rename',id:accounts[0],name:'AS2 renamed'})
     await dispatch({type:'account/setStatus',id:accounts[0],status:'closed'})
@@ -308,17 +327,37 @@ export async function verifyAccountPrivacyFixture(chrome: BrowserWindow): Promis
     check(await hasNoSession(contents[0],values[0]),'clear session retained authentication or stale worker data')
     for(let i=1;i<4;i++)check(await hasState(contents[i],values[i],true),'clear session affected neighbor')
     check(await login(contents[0],values[0])==='ok','fresh login after clear')
+    stage='cleanup-failure-retry'
+    const failureSession=contents[0].session
+    const clearStorage=failureSession.clearStorageData
+    let attempts=0
+    try{
+      failureSession.clearStorageData=async()=>{attempts++;throw Error('Synthetic cleanup failure')}
+      const failed=await shell.executeJavaScript('window.idleproject.clearSession('+JSON.stringify(accounts[0])+').then(()=>false,()=>true)')
+      check(failed&&attempts===1,'clear acknowledged failure or injection missed')
+      check((await state()).accounts[accounts[0]]?.status==='closed'&&!liveViews().has(accounts[0]),'failed clear did not remain closed')
+      check(pendingSessionClears().includes(accounts[0]),'failed clear lost durable intent')
+      const attempted=await dispatch({type:'account/setStatus',id:accounts[0],status:'running'})
+      check(attempted.accounts[accounts[0]]?.status==='closed'&&!liveViews().has(accounts[0]),'failed clear could reopen')
+      for(let i=1;i<4;i++)check(await hasState(contents[i],values[i],true),'failed clear affected neighbor')
+    }finally{failureSession.clearStorageData=clearStorage}
+    await shell.executeJavaScript('window.idleproject.clearSession('+JSON.stringify(accounts[0])+')')
+    check(!pendingSessionClears().includes(accounts[0]),'retry did not complete intent')
+    await dispatch({type:'account/setStatus',id:accounts[0],status:'running'})
+    contents[0]=await waitView(accounts[0],origins[0])
+    check(await hasNoSession(contents[0],values[0]),'retry retained authentication')
+    check(await login(contents[0],values[0])==='ok','login after retry')
     stage='delete-account'
     const removedSession=contents[0].session
     await dispatch({type:'account/delete',id:accounts[0]})
     check(!liveViews().has(accounts[0])&&!(await state()).accounts[accounts[0]],'account metadata or renderer survived')
-    check((await removedSession.cookies.get({name:'as2sid'})).length===0,'deleted account retained cookie')
+    await inspectRemoved(removedSession,origins[0],values[0])
     for(let i=1;i<4;i++)check(await hasState(contents[i],values[i],true),'account delete affected neighbor')
     stage='delete-tab'
     const removed=[contents[2].session,contents[3].session]
     await dispatch({type:'tab/delete',id:tabs[1],wipeAccounts:true})
     check(!(await state()).accounts[accounts[2]]&&!(await state()).accounts[accounts[3]],'tab deletion retained accounts')
-    for(const ses of removed)check((await ses.cookies.get({name:'as2sid'})).length===0,'tab delete retained cookie')
+    for(let i=0;i<removed.length;i++)await inspectRemoved(removed[i],origins[1],values[i+2])
     check(await hasState(contents[1],values[1],true),'tab delete affected other game')
     stage='projection'
     check(!scanPrivacyMarkers([{id:'workspace',content:markers[0]}],markers).ok,'detector positive control')
@@ -337,5 +376,5 @@ export async function verifyAccountPrivacyFixture(chrome: BrowserWindow): Promis
     finally{for(const f of fixtures){f.server.closeAllConnections();f.server.close()}}
   }
   if(failure)throw failure
-  console.log(JSON.stringify({schemaVersion:1,suite:'account-privacy-fixture',platform:process.platform,arch:process.arch,version:app.getVersion(),durationMs:Date.now()-started,ok:true,checks:['login','four-partitions','http-only','storage','service-worker','stale-worker','popup-frame','close-reopen','active-output-privacy','clear-session','delete-account','delete-tab','scanner-control','workspace-ipc-diagnostics']}))
+  console.log(JSON.stringify({schemaVersion:1,suite:'account-privacy-fixture',platform:process.platform,arch:process.arch,version:app.getVersion(),durationMs:Date.now()-started,ok:true,checks:['login','four-partitions','http-only','storage','service-worker','stale-worker','popup-frame','reorder-navigation','close-reopen','active-output-privacy','clear-session','cleanup-failure-retry','delete-account','delete-tab','scanner-control','workspace-ipc-diagnostics']}))
 }

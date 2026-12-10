@@ -25,7 +25,7 @@ export function captureVerification(child){
 }
 
 // Evidence must be emitted exactly once by the actual Electron fixture.
-const requiredChecks=['login','four-partitions','http-only','storage','service-worker','stale-worker','popup-frame','close-reopen','active-output-privacy','clear-session','delete-account','delete-tab','scanner-control','workspace-ipc-diagnostics']
+const requiredChecks=['login','four-partitions','http-only','storage','service-worker','stale-worker','popup-frame','reorder-navigation','close-reopen','active-output-privacy','clear-session','cleanup-failure-retry','delete-account','delete-tab','scanner-control','workspace-ipc-diagnostics']
 export function verifyPrivacyFixtureReport(streams,expected){
   const fail=()=>{throw Error('Privacy fixture evidence incomplete or invalid')}
   if(!Array.isArray(streams)||streams.length!==2||streams.some(v=>typeof v!=='string'))fail()
