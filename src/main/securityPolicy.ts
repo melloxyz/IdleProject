@@ -1,6 +1,16 @@
-import type { BrowserWindow, Session, WebContents } from 'electron'
-import { allowsGamePermission, isGameNavigation } from '@shared/security'
+import type { BrowserWindow, IpcMainEvent, IpcMainInvokeEvent, Session, WebContents } from 'electron'
+import { allowsGamePermission, isGameNavigation, isTrustedShell } from '@shared/security'
 
+/** Authorize only an exact document in the owned, live top-level frame. */
+export function trustedContentsSender(event: IpcMainEvent | IpcMainInvokeEvent, contents: WebContents | null | undefined, shellUrl: string): boolean {
+  try {
+    const frame = event.senderFrame
+    return Boolean(contents && !contents.isDestroyed() && frame &&
+      isTrustedShell(frame.url, shellUrl, frame === contents.mainFrame, event.sender === contents))
+  } catch {
+    return false
+  }
+}
 /** All web sessions explicitly deny device access and sensitive permissions. */
 export function configureSessionPolicy(ses: Session, game: boolean): void {
   ses.setPermissionCheckHandler((contents, permission, origin, details) =>

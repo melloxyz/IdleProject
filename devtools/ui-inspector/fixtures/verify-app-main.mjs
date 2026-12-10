@@ -97,10 +97,10 @@ export async function verifyAppInspector(win) {
   key('Enter')
   await expectCount(1)
   await tool('Details')
-  await until(()=>run(marker=>{
+  await until(()=>run((marker,version)=>{
     const panel=document.querySelector('.di2-panel')
-    return !panel.hidden&&panel.textContent.includes('Direct JSX')&&panel.textContent.includes(marker)&&panel.textContent.includes('0.4.31')
-  },marker),'DI2 actual source and build context')
+    return !panel.hidden&&panel.textContent.includes('Direct JSX')&&panel.textContent.includes(marker)&&panel.textContent.includes(version)
+  },marker,app.getVersion()),'DI2 actual source and build context')
   const labelMarker=await run(()=>document.querySelector('button.hub-tab .chrome-tab-label')?.getAttribute('data-di2-source'))
   assert.match(labelMarker,/^src\/renderer\/src\/components\/Chrome\.tsx:\d+:\d+$/)
   await tool('Child')
@@ -153,6 +153,7 @@ export async function verifyAppInspector(win) {
   const json=await run(()=>document.querySelector('[aria-label="Reviewed export"]').value)
   const session=JSON.parse(json)
   assert.equal(session.notes[0].targets[0].source.descriptor.anchor,marker)
+  assert.equal(session.notes[0].targets[0].context.build.version,app.getVersion())
   assert.equal(session.notes[0].targets[0].source.provenance,'direct')
   assert.equal(session.notes[0].note,'Synthetic UI review note')
 
