@@ -25,7 +25,7 @@ export function captureVerification(child){
 }
 
 // Evidence must be emitted exactly once by the actual Electron fixture.
-const requiredChecks=['login','four-partitions','http-only','storage','service-worker','stale-worker','popup-frame','reorder-navigation','close-reopen','active-output-privacy','clear-session','cleanup-failure-retry','delete-account','delete-tab','scanner-control','workspace-ipc-diagnostics']
+const requiredChecks=['login','four-partitions','http-only','storage','service-worker','stale-worker','popup-frame','oauth-callback','reorder-navigation','close-reopen','active-output-privacy','clear-session','in-flight-network','cleanup-failure-retry','delete-account','delete-tab','scanner-control','workspace-ipc-diagnostics']
 export function verifyPrivacyFixtureReport(streams,expected){
   const fail=()=>{throw Error('Privacy fixture evidence incomplete or invalid')}
   if(!Array.isArray(streams)||streams.length!==2||streams.some(v=>typeof v!=='string'))fail()
@@ -41,7 +41,7 @@ export function verifyPrivacyFixtureReport(streams,expected){
   }
   if(found.length!==1)fail()
   const r=found[0]
-  if(r.schemaVersion!==1||r.ok!==true||r.platform!==expected.platform||r.arch!==expected.arch||r.version!==expected.version||
+  if(r.schemaVersion!==1||r.ok!==true||r.platform!==expected.platform||r.arch!==expected.arch||r.version!==expected.version||typeof r.electronVersion!=='string'||!/^\d+\.\d+\.\d+$/.test(r.electronVersion)||
     !Number.isFinite(r.durationMs)||r.durationMs<0||!Array.isArray(r.checks)||r.checks.length!==requiredChecks.length||
     new Set(r.checks).size!==requiredChecks.length||requiredChecks.some(id=>!r.checks.includes(id)))fail()
   return true

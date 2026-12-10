@@ -1,6 +1,6 @@
 import { app, dialog, clipboard, shell, BrowserWindow, type Session, type WebContents } from 'electron'
 import { randomBytes } from 'node:crypto'
-import { createServer, type Server } from 'node:http'
+import { createServer, type Server, type ServerResponse } from 'node:http'
 import { once } from 'node:events'
 import { readFile, readdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative } from 'node:path'
@@ -13,7 +13,7 @@ import { flushDiagnostics } from './diagnostics'
 import { saveSnapshot, checkpointSnapshot, workspaceCrypto, pendingSessionClears } from './persistence'
 import { readBounded, STORE_FILE, BACKUP_FILE } from '@shared/workspaceStore'
 import { DiagnosticLog } from '@shared/diagnosticLog'
-import { requestCatalog } from './catalog/transport'
+import { requestCatalog, requestAsset } from './catalog/transport'
 import { requestMarketplaceBundle } from './marketplace/transport'
 import { readPublicBytes } from './updateFeed'
 
@@ -37,9 +37,28 @@ const page = '<!doctype html><meta charset="utf-8"><title>Synthetic account fixt
 function gameServer(identities: readonly Identity[]) {
   const logged = new Set<Identity>()
   const authorized = new Set<Identity>()
+  const oauth:{provider?:{path:string;location:string;visits:number};callback?:{path:string;cookie:string;visits:number}}={}
+  const pending=new Map<Identity,ServerResponse>()
   const server = createServer(async (req,res) => {
     try {
       res.setHeader('Cache-Control','no-store')
+      if(req.method==='GET'&&oauth.provider&&req.url===oauth.provider.path){
+        if(req.headers.cookie){res.writeHead(403);res.end();return}
+        oauth.provider.visits++
+        res.writeHead(302,{Location:oauth.provider.location});res.end();return
+      }
+      if(req.method==='GET'&&oauth.callback&&req.url===oauth.callback.path){
+        const cookies=req.headers.cookie??''
+        if(cookies&&!cookies.split(/;\s*/).includes('as2sid='+oauth.callback.cookie)){res.writeHead(403);res.end();return}
+        oauth.callback.visits++
+        res.writeHead(302,{Location:'/popup'});res.end();return
+      }
+      if(req.method==='GET'&&req.url==='/slow-write'){
+        const match=identities.find(v=>(req.headers.cookie??'').split(/;\s*/).includes('as2sid='+v.cookie))
+        if(!match||pending.has(match)){res.writeHead(403);res.end();return}
+        pending.set(match,res)
+        return
+      }
       if(req.method==='GET'&&req.url==='/worker.js'){
         res.writeHead(200,{'Content-Type':'application/javascript'});res.end('self.addEventListener("install",()=>self.skipWaiting());self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("message",e=>{e.ports[0].postMessage("scheduled");e.waitUntil(new Promise(r=>setTimeout(r,1000)).then(async()=>{const c=await caches.open("as2-late");await c.put("/late",new Response(e.data))}))});');return
       }
@@ -73,7 +92,16 @@ function gameServer(identities: readonly Identity[]) {
   })
   server.requestTimeout=5000
   server.headersTimeout=5000
-  return {server,logged,authorized}
+  const release=(value:Identity)=>{
+    const response=pending.get(value)
+    check(response,'missing controlled late response')
+    pending.delete(value)
+    if(response.destroyed||response.writableEnded)return false
+    response.writeHead(200,{'Set-Cookie':'as2sid='+value.cookie+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=3600'})
+    response.end(value.storage)
+    return true
+  }
+  return {server,logged,authorized,oauth,pending,release}
 }
 async function start(server: Server, host: string): Promise<string> {
   server.listen(0,'127.0.0.1')
@@ -108,7 +136,7 @@ async function scheduleWorkerWrite(contents:WebContents,marker:string):Promise<b
   return contents.executeJavaScript('(async()=>{const reg=await navigator.serviceWorker.ready;const ch=new MessageChannel();const ack=new Promise(resolve=>{ch.port1.onmessage=e=>{ch.port1.close();resolve(e.data==="scheduled")}});reg.active.postMessage('+JSON.stringify(marker)+',[ch.port2]);return ack})()')
 }
 async function hasNoSession(contents:WebContents,value:Identity):Promise<boolean>{
-  const script='(async()=>localStorage.getItem("as2-token")===null&&sessionStorage.getItem("as2-session")===null&&'+
+  const script='(async()=>localStorage.getItem("as2-token")===null&&sessionStorage.getItem("as2-session")===null&&localStorage.getItem("as2-late-network")===null&&'+
     '!(await indexedDB.databases()).some(v=>v.name==="as2-fixture")&&!(await caches.keys()).some(v=>v==="as2-fixture"||v==="as2-late")&&(await navigator.serviceWorker.getRegistrations()).length===0&&'+
     '(await fetch("/whoami",{headers:{Authorization:"Bearer "+'+JSON.stringify(value.token)+'}})).status===401)()'
   return (await contents.session.cookies.get({name:'as2sid'})).length===0&&await contents.executeJavaScript(script)
@@ -173,19 +201,36 @@ async function verifyOutputPrivacy(shellContents:WebContents,snapshot:WorkspaceS
     check(captured.length===1&&captured[0]===publicPreview.content&&destinations.length===1&&destinations[0]===publicPreview.destination,'public adapter mismatch')
     scan('support',captured[0])
     scan('egress',destinations[0])
-    const requests:string[]=[]
-    const fetcher:typeof fetch=async(input,options)=>{
-      check(options?.credentials==='omit'&&options.referrerPolicy==='no-referrer','transport credentials policy')
-      const request=new Request(input,options)
-      requests.push(JSON.stringify({url:request.url,method:request.method,headers:[...request.headers],body:await request.text()}))
-      return new Response('{}',{status:200})
-    }
-    await requestCatalog(null,fetcher)
-    await requestMarketplaceBundle(fetcher)
-    await readPublicBytes('https://api.github.com/repos/melloxyz/IdleProject/releases',1024,fetcher)
-    check(requests.length===3,'transport capture missing')
-    for(const request of requests)scan('egress',request)
-    check(!scanPrivacyMarkers([{id:'egress',content:JSON.stringify({authorization:markers[0]})}],markers).ok,'egress scanner positive control')
+    const requests:string[]=[],wire:string[]=[]
+    const sink=createServer((req,res)=>{
+      wire.push(JSON.stringify({url:req.url,method:req.method,headers:req.headers}))
+      if(req.url==='/update-redirect'){res.writeHead(302,{Location:'https://github.com/melloxyz/IdleProject/releases'});res.end();return}
+      if(req.url==='/update-reject'){res.writeHead(302,{Location:'https://invalid.example/rejected'});res.end();return}
+      res.writeHead(200,{'Content-Type':'application/json'});res.end('{}')
+    })
+    try{
+      const sinkUrl=await start(sink,'127.0.0.1')
+      const fetcher:typeof fetch=async(input,options)=>{
+        check(options?.credentials==='omit'&&options.referrerPolicy==='no-referrer','transport credentials policy')
+        const request=new Request(input,options)
+        check(request.method==='GET'&&request.body===null,'unexpected transport body')
+        requests.push(JSON.stringify({url:request.url,method:request.method,headers:[...request.headers],body:await request.text()}))
+        const target=new URL(request.url)
+        const path=target.searchParams.has('as2redirect')?'update-redirect':target.searchParams.has('as2reject')?'update-reject':'request'
+        const response=await fetch(new URL(path,sinkUrl),{method:request.method,headers:request.headers,credentials:'omit',referrerPolicy:'no-referrer',redirect:'manual',signal:AbortSignal.timeout(5000)})
+        // The adapter still validates its real production destination; only the test transport is rerouted.
+        return new Response(response.body,{status:response.status,headers:response.headers})
+      }
+      await requestCatalog(null,fetcher)
+      await requestAsset('catalog/assets/pokeidle-io.webp',fetcher)
+      await requestMarketplaceBundle(fetcher)
+      await readPublicBytes('https://api.github.com/repos/melloxyz/IdleProject/releases?as2redirect=1',1024,fetcher)
+      const rejected=await readPublicBytes('https://api.github.com/repos/melloxyz/IdleProject/releases?as2reject=1',1024,fetcher).then(()=>false,()=>true)
+      check(rejected&&requests.length===6&&wire.length===6,'transport redirect policy or wire evidence missing')
+      for(const request of [...requests,...wire])scan('egress',request)
+      check(!scanPrivacyMarkers([{id:'egress',content:JSON.stringify({authorization:markers[0]})}],markers).ok,'egress scanner positive control')
+      console.log('AS2 isolated loopback transport and redirect checks PASS')
+    }finally{sink.closeAllConnections();sink.close()}
     console.log('AS2 active-session persisted bytes, exports, rotated diagnostics, support file/clipboard adapters and catalog/marketplace request projection PASS')
   }finally{dialog.showSaveDialog=save;clipboard.writeText=copy;shell.openExternal=open;await rm(root,{recursive:true,force:true})}
 }
@@ -283,6 +328,19 @@ export async function verifyAccountPrivacyFixture(chrome: BrowserWindow): Promis
     const child=popup.webContents
     check(child.session===contents[0].session&&await hasState(child,values[0],false),'popup retained only correct session')
     popup.destroy();popup=undefined
+    stage='oauth-callback'
+    const providerPath='/oauth-provider?state='+values[0].storage
+    const callbackPath='/oauth-callback?code='+values[0].token+'&state='+values[0].storage
+    fixtures[1].oauth.provider={path:providerPath,location:new URL(callbackPath,origins[0]).href,visits:0}
+    fixtures[0].oauth.callback={path:callbackPath,cookie:values[0].cookie,visits:0}
+    contents[0].once('did-create-window',win=>{popup=win})
+    check(await contents[0].executeJavaScript('window.open('+JSON.stringify(new URL(providerPath,origins[1]).href)+',"_blank")!==null',true),'OAuth popup creation')
+    await until(()=>!!popup&&!popup.isDestroyed()&&!popup.webContents.isLoadingMainFrame()&&popup.webContents.getURL()===origins[0]+'popup','OAuth callback loaded')
+    const oauthPopup=popup as BrowserWindow|undefined
+    check(oauthPopup&&fixtures[1].oauth.provider.visits===1&&fixtures[0].oauth.callback.visits===1,'OAuth redirect positive controls')
+    check(oauthPopup.webContents.session===contents[0].session&&await hasState(oauthPopup.webContents,values[0],false),'OAuth callback partition')
+    oauthPopup.destroy();popup=undefined
+    for(let i=1;i<4;i++)check(await hasState(contents[i],values[i],true),'OAuth callback affected neighbor')
     stage='frame'
     await contents[0].executeJavaScript('(()=>{const f=document.createElement("iframe");f.id="as2-frame";f.src='+JSON.stringify(origins[1]+'frame')+';document.body.append(f)})()')
     await until(()=>contents[0].mainFrame.frames.some(f=>f.url===origins[1]+'frame'),'foreign origin frame')
@@ -318,13 +376,22 @@ export async function verifyAccountPrivacyFixture(chrome: BrowserWindow): Promis
     check(await scheduleWorkerWrite(contents[1],values[1].storage),'worker positive schedule')
     await until(()=>contents[1].executeJavaScript('(async()=>{const c=await caches.open("as2-late");const r=await c.match("/late");return !!r&&await r.text()==='+JSON.stringify(values[1].storage)+'})()'),'worker positive write')
     check(await scheduleWorkerWrite(oldContents,values[0].storage),'stale worker scheduled')
+    stage='in-flight-network'
+    const startLate=(wc:WebContents)=>wc.executeJavaScript('(()=>{void fetch("/slow-write").then(r=>r.text()).then(v=>localStorage.setItem("as2-late-network",v)).catch(()=>{});return true})()')
+    check(await startLate(contents[1]),'neighbor network request start')
+    await until(()=>fixtures[0].pending.has(values[1]),'neighbor network request reached server')
+    check(fixtures[0].release(values[1]),'neighbor response released')
+    await until(()=>contents[1].executeJavaScript('localStorage.getItem("as2-late-network")==='+JSON.stringify(values[1].storage)),'neighbor network write')
+    check(await startLate(oldContents),'target network request start')
+    await until(()=>fixtures[0].pending.has(values[0]),'target network request reached server')
     await shell.executeJavaScript('window.idleproject.clearSession('+JSON.stringify(accounts[0])+')')
+    fixtures[0].release(values[0])
     check(popupBeforeClear.isDestroyed(),'clear session left authenticated popup alive')
     popup=undefined
     contents[0]=await waitView(accounts[0],origins[0])
     check(oldContents.isDestroyed(),'clear session left stale game renderer alive')
     await new Promise(resolve=>setTimeout(resolve,1300))
-    check(await hasNoSession(contents[0],values[0]),'clear session retained authentication or stale worker data')
+    check(await hasNoSession(contents[0],values[0]),'clear session retained authentication or stale worker/network data')
     for(let i=1;i<4;i++)check(await hasState(contents[i],values[i],true),'clear session affected neighbor')
     check(await login(contents[0],values[0])==='ok','fresh login after clear')
     stage='cleanup-failure-retry'
@@ -376,5 +443,5 @@ export async function verifyAccountPrivacyFixture(chrome: BrowserWindow): Promis
     finally{for(const f of fixtures){f.server.closeAllConnections();f.server.close()}}
   }
   if(failure)throw failure
-  console.log(JSON.stringify({schemaVersion:1,suite:'account-privacy-fixture',platform:process.platform,arch:process.arch,version:app.getVersion(),durationMs:Date.now()-started,ok:true,checks:['login','four-partitions','http-only','storage','service-worker','stale-worker','popup-frame','reorder-navigation','close-reopen','active-output-privacy','clear-session','cleanup-failure-retry','delete-account','delete-tab','scanner-control','workspace-ipc-diagnostics']}))
+  console.log(JSON.stringify({schemaVersion:1,suite:'account-privacy-fixture',platform:process.platform,arch:process.arch,version:app.getVersion(),electronVersion:process.versions.electron,durationMs:Date.now()-started,ok:true,checks:['login','four-partitions','http-only','storage','service-worker','stale-worker','popup-frame','oauth-callback','reorder-navigation','close-reopen','active-output-privacy','clear-session','in-flight-network','cleanup-failure-retry','delete-account','delete-tab','scanner-control','workspace-ipc-diagnostics']}))
 }

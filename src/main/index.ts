@@ -102,7 +102,7 @@ const verifying = process.argv.includes('--verify-isolation')
 const privacyFixtureOnly = process.argv.includes('--verify-account-privacy-fixture')
 if(privacyFixtureOnly && (!verifying || app.isPackaged || process.env.IDLEPROJECT_VERIFY_RESULT!=='1' || !process.env.IDLEPROJECT_VERIFY_PROFILE || process.env.PORTABLE_EXECUTABLE_DIR)) throw new Error('Invalid focused privacy verification invocation')
 const privacyRestartArgs=process.argv.filter(arg=>arg.startsWith('--verify-account-privacy-restart-'))
-const privacyRestartPhase:PrivacyRestartPhase|undefined=privacyRestartArgs.length===1&&privacyRestartArgs[0]==='--verify-account-privacy-restart-seed'?'seed':privacyRestartArgs.length===1&&privacyRestartArgs[0]==='--verify-account-privacy-restart-check'?'check':undefined
+const privacyRestartPhase:PrivacyRestartPhase|undefined=privacyRestartArgs.length===1&&privacyRestartArgs[0]==='--verify-account-privacy-restart-seed'?'seed':privacyRestartArgs.length===1&&privacyRestartArgs[0]==='--verify-account-privacy-restart-check'?'check':privacyRestartArgs.length===1&&privacyRestartArgs[0]==='--verify-account-privacy-restart-interrupt'?'interrupt':undefined
 if(privacyRestartArgs.length&&(!privacyRestartPhase||!verifying||app.isPackaged||privacyFixtureOnly||process.env.IDLEPROJECT_VERIFY_RESULT!=='1'||!process.env.IDLEPROJECT_VERIFY_PROFILE||process.env.PORTABLE_EXECUTABLE_DIR))throw Error('Invalid privacy restart invocation')
 let privacyRestartFixture:ReturnType<typeof guardPrivacyRestart>|undefined
 const upgradeArgs = process.argv.filter(arg => arg.startsWith('--verify-upgrade-'))
@@ -918,7 +918,7 @@ async function startPrimary(): Promise<void> {
         }
         if(privacyRestartPhase&&privacyRestartFixture){
           await verifyPrivacyRestart(mainWindow,privacyRestartPhase,privacyRestartFixture,loaded.source)
-          if(privacyRestartPhase==='check')beginQuit()
+          if(privacyRestartPhase!=='interrupt')beginQuit()
           return
         }
         if(privacyFixtureOnly){
