@@ -7,13 +7,13 @@ import { RELEASE_REPOSITORY, readManualCandidate, readUpdateCandidate, releaseAs
 const releaseApi = 'https://api.github.com/repos/' + RELEASE_REPOSITORY + '/releases'
 const allowedHosts = new Set(['api.github.com', 'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'])
 const maxMetadata = 256 * 1024
-export async function readPublicBytes(url: string, limit: number): Promise<Buffer> {
+export async function readPublicBytes(url: string, limit: number, fetcher: typeof fetch = fetch): Promise<Buffer> {
   const signal = AbortSignal.timeout(20_000)
   let target = new URL(url)
   for (let redirects = 0; redirects <= 5; redirects++) {
     if (target.protocol !== 'https:' || !allowedHosts.has(target.hostname) || target.username || target.password || target.port) throw new Error('Invalid update origin')
-    const response = await fetch(target, {
-      redirect: 'manual', signal, credentials: 'omit',
+    const response = await fetcher(target, {
+      redirect: 'manual', signal, credentials: 'omit', referrerPolicy: 'no-referrer',
       headers: { 'User-Agent': 'IdleProject-Updater', Accept: target.hostname === 'api.github.com' ? 'application/vnd.github+json' : 'application/octet-stream' }
     })
     if ([301, 302, 303, 307, 308].includes(response.status)) {

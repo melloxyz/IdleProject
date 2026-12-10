@@ -1,4 +1,4 @@
-import { BrowserWindow, WebContentsView, session, type WebContents } from 'electron'
+import { BrowserWindow, WebContentsView, session, webContents, type WebContents } from 'electron'
 import iconPath from '../../assets/icon.png?asset'
 import { partitionForAccount } from '@shared/partition'
 import { isWebUrl } from '@shared/security'
@@ -407,22 +407,22 @@ export function popIn(accountId: string): void {
   }
 }
 
-export async function clearAccountSession(accountId: string): Promise<void> {
-  const item = live.get(accountId)
-  const ses = item?.view.webContents.session ?? session.fromPartition(partitionForAccount(accountId))
-  await ses.clearCache()
-  await ses.clearStorageData()
-  if (item && !item.crashed && !item.view.webContents.isDestroyed()) {
-    item.view.webContents.reload()
-  }
-}
-
 export async function wipeRemovedAccountSession(accountId:string):Promise<void>{
   if(live.has(accountId))throw new Error('Removed account still running')
   const ses=session.fromPartition(partitionForAccount(accountId))
   // Close OAuth/game popups sharing only this account's partition before wiping.
   for(const win of BrowserWindow.getAllWindows()){
     if(!win.isDestroyed()&&win.webContents.session===ses)win.destroy()
+  }
+  // Wait for stale contents belonging only to this partition to be destroyed.
+  for(const contents of webContents.getAllWebContents()){
+    if(contents.isDestroyed()||contents.session!==ses)continue
+    await new Promise<void>((resolve,reject)=>{
+      const timer=setTimeout(()=>{contents.removeListener('destroyed',done);reject(new Error('Session renderer still active'))},3000)
+      const done=()=>{clearTimeout(timer);resolve()}
+      contents.once('destroyed',done)
+      try{contents.close({waitForBeforeUnload:false})}catch{clearTimeout(timer);contents.removeListener('destroyed',done);reject(new Error('Session renderer close failed'))}
+    })
   }
   await ses.closeAllConnections()
   const results=await Promise.allSettled([ses.clearStorageData(),ses.clearCache(),ses.clearAuthCache()])

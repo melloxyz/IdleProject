@@ -5,9 +5,10 @@ import { join, resolve, basename } from 'node:path'
 import { createRequire } from 'node:module'
 import { createHash } from 'node:crypto'
 import { verifyCatalogRestart } from './verify-catalog-restart.mjs'
+import {captureVerification,verifyPrivacyOutput,verifyPrivacyFixtureReport} from './privacy-output.mjs'
 
 const require = createRequire(import.meta.url)
-const temp = await mkdtemp(join(tmpdir(), 'idleproject-isolation-'))
+const temp = await mkdtemp(join(tmpdir(), 'ip-iso-'))
 const artifact = process.argv[2]
 const portable = process.argv.includes('--portable')
 const profile = portable ? join(temp, 'IdleProject-data') : join(temp, 'profile')
@@ -27,22 +28,27 @@ try {
   delete env.PORTABLE_EXECUTABLE_DIR
   delete env.IDLEPROJECT_VERIFY_PROFILE
   if (!portable) env.IDLEPROJECT_VERIFY_PROFILE = profile
-  const child = spawn(executable, args, { env, stdio: 'inherit', windowsHide: true })
+  const child = spawn(executable, args, { env, stdio: ['ignore','pipe','pipe'], windowsHide: true })
   // The full regression suite now includes inventory/RMT refresh and native-control
   // cooldown fixtures. Hosted Windows exceeded the old two-minute aggregate limit.
   // Keep individual assertions and runtime capability deadlines unchanged.
+  const captured=captureVerification(child)
   const deadlineMs = 240_000
   let timedOut = false
   const timeout = setTimeout(() => { timedOut = true; child.kill() }, deadlineMs)
   try {
     const code = await new Promise((ok, reject) => {
       child.once('error', reject)
-      child.once('exit', ok)
+      child.once('close', ok)
     })
+    const streams=captured()
+    await verifyPrivacyOutput(temp,streams)
     if (timedOut) throw new Error('Electron smoke exceeded aggregate deadline: ' + deadlineMs + 'ms')
     if (code !== 0) throw new Error('Electron smoke exit: ' + code)
     const result = JSON.parse(await readFile(join(profile, 'isolation-result.json'), 'utf8'))
     const expectedVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version
+    verifyPrivacyFixtureReport(streams,{platform:process.platform,arch:process.arch,version:expectedVersion})
+    process.stdout.write(streams[0]);process.stderr.write(streams[1])
     if (!result.ok || result.portable !== portable || !result.shutdown || result.version !== expectedVersion) throw new Error('Incorrect profile, isolation, shutdown or runtime version')
     const stored = JSON.parse(await readFile(join(profile, 'workspace.store.json'), 'utf8'))
     if (stored.format !== 1 || createHash('sha256').update(Buffer.from(stored.payload, 'base64')).digest('hex') !== stored.sha256) throw new Error('Workspace not saved on graceful shutdown')
@@ -55,3 +61,4 @@ try {
 }
 
 await verifyCatalogRestart(artifact,portable)
+if (!artifact) await import('./verify-privacy-restart.mjs')

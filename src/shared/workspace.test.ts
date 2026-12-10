@@ -141,7 +141,8 @@ describe('workspace', () => {
         }
       }
     })
-    expect(imported.accounts['acc-1']?.status).toBe('closed')
+    expect(Object.keys(imported.accounts)).not.toContain('acc-1')
+    expect(Object.values(imported.accounts)[0]?.status).toBe('closed')
   })
 
   it('keyboard create then activate makes the new id the start target; mouse create does not steal active', () => {
