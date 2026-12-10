@@ -4,6 +4,13 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.32] - 2026-12-10
+
+### Changed
+- Expand Electron security regression coverage with actual same-document subframe IPC rejection, cross-origin frame isolation, and runtime content security policy checks.
+- Produce structured verification results without reporting synthetic cookie or storage values; reject missing or failed required scenarios.
+- Reuse the existing IPC authorization policy in real Electron test fixtures without changing production renderer permissions.
+
 ## [0.4.31] - 2026-12-08
 
 ### Fixed

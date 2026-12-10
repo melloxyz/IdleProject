@@ -16,7 +16,7 @@ import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isTrustedShell, isWebUrl } from '@shared/security'
 import { validateAccountId, validateAction, validateCommand, validateNavigation, validateStage } from '@shared/ipcValidation'
-import { configureSessionPolicy } from './securityPolicy'
+import { configureSessionPolicy, trustedContentsSender } from './securityPolicy'
 import { recordDiagnostic, flushDiagnostics, openDiagnostics, collectSupportDiagnostics } from './diagnostics'
 import { SupportReviewSession } from './supportReview'
 import { createSecurityPolicyOpener } from './supportSecurityPolicy'
@@ -162,10 +162,7 @@ const shellUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL ? process.
 
 function trustedSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
   try {
-    const contents = mainWindow?.webContents
-    const frame = event.senderFrame
-    return Boolean(contents && !contents.isDestroyed() && frame &&
-      isTrustedShell(frame.url, shellUrl, frame === contents.mainFrame, event.sender === contents))
+    return trustedContentsSender(event, mainWindow?.webContents, shellUrl)
   } catch {
     return false
   }

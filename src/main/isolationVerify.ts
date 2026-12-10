@@ -1,5 +1,6 @@
 import { BrowserWindow, app, session } from 'electron'
 import { partitionForAccount } from '@shared/partition'
+import { isolationEvidence } from '@shared/securityEvidence'
 
 function htmlPage(): Response {
   const body = `<!doctype html>
@@ -54,43 +55,28 @@ export async function verifyIsolation(): Promise<number> {
   const sidA = cookiesA.find((cookie) => cookie.name === 'sid')?.value
   const sidB = cookiesB.find((cookie) => cookie.name === 'sid')?.value
 
-  if (sidA !== 'account-a' || sidB !== 'account-b') {
-    console.error('cookie isolation failed', { sidA, sidB })
-    return 1
+  let winA: BrowserWindow | undefined
+  let winB: BrowserWindow | undefined
+  try {
+    winA = await loadIsolated('verify-a')
+    winB = await loadIsolated('verify-b')
+    await winA.webContents.executeJavaScript('window.__write("alpha")')
+    await winB.webContents.executeJavaScript('window.__write("beta")')
+    const readA = (await winA.webContents.executeJavaScript('window.__read()')) as { local: unknown; session: unknown }
+    const readB = (await winB.webContents.executeJavaScript('window.__read()')) as { local: unknown; session: unknown }
+    const result = isolationEvidence({
+      cookies: [sidA, sidB],
+      localStorage: [readA.local, readB.local],
+      sessionStorage: [readA.session, readB.session]
+    }, {
+      cookies: ['account-a', 'account-b'],
+      localStorage: ['alpha', 'beta'],
+      sessionStorage: ['alpha', 'beta']
+    })
+    console.log(JSON.stringify(result))
+    return result.ok ? 0 : 1
+  } finally {
+    if (winA && !winA.isDestroyed()) winA.destroy()
+    if (winB && !winB.isDestroyed()) winB.destroy()
   }
-
-  const winA = await loadIsolated('verify-a')
-  const winB = await loadIsolated('verify-b')
-  await winA.webContents.executeJavaScript('window.__write("alpha")')
-  await winB.webContents.executeJavaScript('window.__write("beta")')
-  const readA = (await winA.webContents.executeJavaScript('window.__read()')) as {
-    local: string
-    session: string
-  }
-  const readB = (await winB.webContents.executeJavaScript('window.__read()')) as {
-    local: string
-    session: string
-  }
-
-  winA.destroy()
-  winB.destroy()
-
-  if (readA.local !== 'alpha' || readB.local !== 'beta' || readA.session === readB.session) {
-    console.error('storage isolation failed', { readA, readB })
-    return 1
-  }
-
-  console.log(
-    JSON.stringify(
-      {
-        ok: true,
-        primitive: 'session.fromPartition(persist:idleproject-account-{accountId})',
-        cookies: { a: sidA, b: sidB },
-        localStorage: { a: readA.local, b: readB.local }
-      },
-      null,
-      2
-    )
-  )
-  return 0
 }
