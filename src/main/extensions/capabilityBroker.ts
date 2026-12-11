@@ -36,6 +36,9 @@ function project(value: unknown): GameRead {
 // this class, its provider or resolver to a renderer. Registry consent is not a grant.
 export class ProjectedCapabilityBroker<T> {
   private readonly grants = new Map<Lease, Grant>()
+  // Revoking a lease cannot forcibly stop a non-cooperative provider. Count actual
+  // unsettled operations independently of leases, without retaining their results.
+  private readonly running = new Set<string>()
   constructor(private readonly authority: ResolveAuthority, private readonly live: ResolveLive, private readonly provider: ReadProvider, private readonly projection: (value: unknown) => T) {}
 
   open(extension: string, accountId: string, digest: string): Lease {
@@ -66,6 +69,9 @@ export class ProjectedCapabilityBroker<T> {
     const g = this.grants.get(lease)
     if (!g || g.pending) return denied()
     if (!this.valid(g)) { this.close(lease); return denied() }
+    const scope = `${lease.extension}:${lease.accountId}`
+    if (this.running.has(scope) || this.running.size >= MAX_LEASES) return denied()
+    this.running.add(scope)
     const controller = new AbortController()
     g.pending = controller
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -76,7 +82,11 @@ export class ProjectedCapabilityBroker<T> {
         controller.signal.addEventListener('abort', abort, { once: true })
         timer = setTimeout(() => controller.abort(), READ_TIMEOUT_MS)
       })
-      const value = await Promise.race([this.provider(g.target, controller.signal), interrupted])
+      const operation = (async () => {
+        try { return await this.provider(g.target, controller.signal) }
+        finally { this.running.delete(scope) }
+      })()
+      const value = await Promise.race([operation, interrupted])
       if (controller.signal.aborted || !this.valid(g)) { this.close(lease); return denied() }
       return this.projection(value)
     } catch {

@@ -54,6 +54,13 @@ try {
     const appStreams=portable?await readPortableVerificationOutput(temp):['','']
     const streams=launcherStreams.map((value,i)=>value+'\n'+appStreams[i])
     await verifyPrivacyOutput(temp,streams)
+    // The real native Mod fixture writes only a random synthetic marker to the
+    // disposable verification root. Scan before printing any process output.
+    const modMarker=JSON.parse(await readFile(join(temp,'as3-mod-output-marker.json'),'utf8'))
+    if(typeof modMarker!=='string'||!/^as3-mod-only-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(modMarker))throw Error('Missing AS3 synthetic Mod output control')
+    const modForms=[modMarker,encodeURIComponent(modMarker),Buffer.from(modMarker).toString('base64'),Buffer.from(modMarker).toString('base64url')]
+    if(streams.some(value=>modForms.some(marker=>value.includes(marker))))throw Error('Synthetic Mod-private marker in process output')
+    console.log('AS3 Mod-only stdout/stderr synthetic marker scan PASS')
     const result = JSON.parse(await readFile(join(profile, 'isolation-result.json'), 'utf8'))
     const expectedVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version
     verifyPrivacyFixtureReport(streams,{platform:process.platform,arch:process.arch,version:expectedVersion})

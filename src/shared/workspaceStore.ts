@@ -47,12 +47,14 @@ async function optionalFile(path: string): Promise<Buffer | null> {
 }
 
 /** Same-directory exclusive temporary file, file fsync, atomic replacement, best-effort POSIX directory sync. */
-export async function atomicWrite(path: string, data: Buffer | string): Promise<void> {
+export async function atomicWrite(path: string, data: Buffer | string, beforeReplace?: () => void): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
   const temp = path + '.' + randomUUID() + '.tmp'
   try {
     const file = await open(temp, 'wx', 0o600)
     try { await file.writeFile(data); await file.sync() } finally { await file.close() }
+    // Final synchronous authorization check after preparation, before dispatching replacement.
+    beforeReplace?.()
     await rename(temp, path)
     if (process.platform !== 'win32') {
       try {

@@ -4,6 +4,19 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.34] - 2026-12-11
+
+### Security
+- Harden Mod authorization and revocation against stale approvals, interrupted persistence and in-flight provider results. Recover recorded revocation intents before restoring grants on startup.
+- Bound outstanding provider operations even when cancellation does not immediately stop the provider.
+- Revalidate reviewed package identity and authorization at the final persistence boundary. Signed Marketplace updates retain explicit review and require fresh consent.
+
+### Changed
+- Extend synthetic security regression coverage for native Companion reads and controls, package updates, account isolation, signed catalog transactions and the absence of development Inspector features in ordinary packages.
+
+### Known limitations
+- A complete storage write failure cannot durably record a revocation. Runtime access is denied and the failed operation is reported; recover pending intents before downgrading to older builds.
+
 ## [0.4.33] - 2026-12-10
 
 ### Security

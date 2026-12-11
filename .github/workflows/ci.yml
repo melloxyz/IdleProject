@@ -52,6 +52,8 @@ jobs:
       - run: pnpm test
         env:
           CATALOG_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      - name: Verify interrupted Mod revocation recovery
+        run: node scripts/verify-revocation-restart.mjs
       - run: pnpm typecheck
       - run: pnpm build
       - name: Build and verify extension SDK example
