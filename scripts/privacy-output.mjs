@@ -30,7 +30,10 @@ export function privacyFailureReason(streams){
     const label=labels.find(([value])=>combined.includes('AS2 fixture: '+value)||combined.includes('AS2 fixture timeout: '+value))
     return 'privacy-assertion'+(stage?'; stage='+stage:'')+(label?'; check='+label[1]:'')
   }
-  if(combined.includes('Isolation verification failed'))return 'isolation'
+  if(combined.includes('Isolation verification failed')){
+    const stage=['upgrade','persistence','load','shell','performance','catalog-restart','privacy-restart','privacy','ui','core-security','extension-registry','extension-isolation','capability-broker','pokeidle-hud','isolation'].find(value=>combined.split(/\r?\n/).includes('Isolation verification stage: '+value))
+    return 'isolation'+(stage?'; stage='+stage:'')
+  }
   return 'unclassified'
 }
 

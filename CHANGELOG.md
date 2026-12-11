@@ -15,6 +15,9 @@ All notable project changes are recorded here. Versioning follows semantic versi
 - Import workspace metadata with fresh account identities and closed sessions. Imported accounts require login again; existing browser session data is not silently reused or deleted.
 - Expand synthetic privacy and recovery regression coverage across Windows and Linux, including isolated authentication, delayed responses, service workers, exports and application-owned request projections.
 
+### Known limitations
+- On Windows, deeply nested Portable folders can prevent Chromium Cache Storage writes. Prefer a short folder near the drive root. The existing account storage location and partition identities are unchanged.
+
 ## [0.4.32] - 2026-12-10
 
 ### Changed

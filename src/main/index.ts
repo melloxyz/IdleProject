@@ -893,6 +893,7 @@ async function startPrimary(): Promise<void> {
   marketplaceTrustState=JSON.stringify([initialMarketplace.status,initialMarketplace.catalogDigest,initialMarketplace.revokedDigests])
   extensionCenter = await ExtensionCenter.open(app.getPath('userData'), app.getVersion(), () => snapshot,(pkg,source,operation)=>marketplace?.packageAllowed(pkg,source,operation)===true)
   if (verifying) {
+    let verificationStage='upgrade'
     try {
       if (upgradePhase && upgradeFixture) {
         snapshot = await verifyUpgrade(upgradePhase, upgradeFixture)
@@ -900,13 +901,16 @@ async function startPrimary(): Promise<void> {
         beginQuit()
         return
       }
+      verificationStage='persistence'
       if(!restartPhase) await verifyPersistence()
+      verificationStage='load'
       const loaded = await loadSnapshot()
       snapshot = loaded.snapshot
       await recoverRetiredSessions()
       workspaceReady = true
       // The launcher always supplies an isolated profile. Never probe the user's active workspace.
       if (process.env.IDLEPROJECT_VERIFY_RESULT === '1' && (portable || process.env.IDLEPROJECT_VERIFY_PROFILE)) {
+        verificationStage='shell'
         bindAppSession({ getSnapshot: () => snapshot, iconPath })
         installViewCallbacks()
         if (process.env.IDLEPROJECT_VERIFY_PERFORMANCE !== '1') await seedHubFixture(app.getPath('userData'))
@@ -914,38 +918,51 @@ async function startPrimary(): Promise<void> {
         createWindow(false)
         if (!mainWindow) throw new Error('Verification shell unavailable')
         if (process.env.IDLEPROJECT_VERIFY_PERFORMANCE === '1') {
+          verificationStage='performance'
           await verifyPerformance(mainWindow)
           beginQuit()
           return
         }
         if(restartPhase && restartFixture){
+          verificationStage='catalog-restart'
           await verifyCatalogRestart(mainWindow,snapshot,loaded.source,restartPhase,restartFixture)
           beginQuit()
           return
         }
         if(privacyRestartPhase&&privacyRestartFixture){
+          verificationStage='privacy-restart'
           await verifyPrivacyRestart(mainWindow,privacyRestartPhase,privacyRestartFixture,loaded.source)
           if(privacyRestartPhase!=='interrupt')beginQuit()
           return
         }
         if(privacyFixtureOnly){
+          verificationStage='privacy'
           await verifyAccountPrivacyFixture(mainWindow)
           beginQuit()
           return
         }
+        verificationStage='ui'
         await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents),()=>extensionCenter?.verificationEnableLive())
+        verificationStage='core-security'
         await verifyCoreSecurity(mainWindow, preloadPath)
+        verificationStage='privacy'
         await verifyAccountPrivacyFixture(mainWindow)
+        verificationStage='extension-registry'
         await verifyExtensionRegistry(app.getVersion())
+        verificationStage='extension-isolation'
         await verifyExtensionIsolation(mainWindow)
+        verificationStage='capability-broker'
         await verifyCapabilityBroker(app.getVersion())
+        verificationStage='pokeidle-hud'
         await verifyPokeIdleHud(app.getVersion())
       }
+      verificationStage='isolation'
       const code = await verifyIsolation()
       if (code === 0) {
         beginQuit()
       } else app.exit(code)
     } catch (error) {
+      console.error('Isolation verification stage: '+verificationStage)
       console.error('Isolation verification failed', error)
       app.exit(1)
     }

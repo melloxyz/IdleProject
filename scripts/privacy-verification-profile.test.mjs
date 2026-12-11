@@ -39,3 +39,8 @@ test('failure category preserves only known stage and assertion codes',()=>{
   assert.equal(privacyFailureReason(['','AS2 fixture failure stage: storage-read-2\nError: AS2 fixture: state read phase indexed-db '+secret]),'privacy-assertion; stage=storage-read-2; check=state-indexed-db')
   assert.equal(privacyFailureReason(['','AS2 fixture failure stage: '+secret+'\nError: AS2 fixture: '+secret]),'privacy-assertion')
 })
+
+test('isolation diagnostics expose only a fixed verification phase',()=>{
+  assert.equal(privacyFailureReason(['','Isolation verification stage: ui\nIsolation verification failed E2E: arbitrary secret']),'isolation; stage=ui')
+  assert.equal(privacyFailureReason(['','Isolation verification stage: arbitrary secret\nIsolation verification failed']),'isolation')
+})
