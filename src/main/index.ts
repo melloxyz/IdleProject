@@ -12,7 +12,7 @@ import { BrowserWindow, Menu, app, clipboard, dialog, ipcMain, nativeImage, prot
 import { realpath, writeFile } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
 import { canLaunchAtStartup, portableDataPath } from '@shared/portable'
-import {createPortableVerificationConsole} from '@shared/portableVerificationOutput'
+import {createPortableVerificationConsole,shouldCapturePortableVerification} from '@shared/portableVerificationOutput'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isTrustedShell, isWebUrl } from '@shared/security'
@@ -129,7 +129,7 @@ try {
   if(privacyRestartPhase)privacyRestartFixture=guardPrivacyRestart(profile)
   if (upgradePhase) upgradeFixture = guardUpgradeProfile(profile, portable, upgradePhase)
   if(restartPhase) restartFixture=guardCatalogRestart(profile,portable)
-  if(portable&&verifying&&!upgradePhase&&!restartPhase){
+  if(shouldCapturePortableVerification({packaged:app.isPackaged,portable,verifying,result:process.env.IDLEPROJECT_VERIFY_RESULT,specialPhase:!!(upgradePhase||restartPhase||privacyRestartPhase||privacyFixtureOnly)})){
     guardAccountPrivacyProfile(profile)
     const output=createPortableVerificationConsole(dirname(profile!))
     globalThis.console=output.console

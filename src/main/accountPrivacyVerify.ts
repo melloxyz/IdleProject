@@ -433,13 +433,14 @@ export async function verifyAccountPrivacyFixture(chrome: BrowserWindow): Promis
     check(scanPrivacyMarkers([{id:'workspace',content:JSON.stringify(await state())},{id:'diagnostics',content:diagnostics}],markers).ok,'workspace IPC or diagnostics marker')
 
   } catch(error) {
+    console.error('AS2 fixture failure stage: '+stage)
     // Do not propagate renderer/network exceptions: they may contain synthetic secrets.
     failure=new Error(error instanceof FixtureFailure?error.message:'AS2 fixture infrastructure error at '+stage)
   } finally {
     if(popup&&!popup.isDestroyed())popup.destroy()
     try{
       for(const id of tabs)if((await state()).tabs.some(t=>t.id===id))await dispatch({type:'tab/delete',id,wipeAccounts:true})
-    }catch{failure??=new Error('AS2 fixture cleanup incomplete')}
+    }catch{if(!failure)console.error('AS2 fixture failure stage: cleanup');failure??=new Error('AS2 fixture cleanup incomplete')}
     finally{for(const f of fixtures){f.server.closeAllConnections();f.server.close()}}
   }
   if(failure)throw failure

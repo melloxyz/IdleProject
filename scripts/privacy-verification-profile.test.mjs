@@ -33,3 +33,9 @@ test('Portable requires both bounded Electron output files and preserves separat
     await assert.rejects(()=>readPortableVerificationOutput(root))
   }finally{await rm(root,{recursive:true,force:true})}
 })
+
+test('failure category preserves only known stage and assertion codes',()=>{
+  const secret='as2-'+'b'.repeat(48)
+  assert.equal(privacyFailureReason(['','AS2 fixture failure stage: storage-read-2\nError: AS2 fixture: state read phase indexed-db '+secret]),'privacy-assertion; stage=storage-read-2; check=state-indexed-db')
+  assert.equal(privacyFailureReason(['','AS2 fixture failure stage: '+secret+'\nError: AS2 fixture: '+secret]),'privacy-assertion')
+})

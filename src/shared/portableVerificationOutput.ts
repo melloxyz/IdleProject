@@ -3,6 +3,11 @@ import {openSync,closeSync,appendFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {Writable} from 'node:stream'
 
+
+export function shouldCapturePortableVerification(input:{packaged:boolean;portable:boolean;verifying:boolean;result:string|undefined;specialPhase:boolean}):boolean{
+  return input.packaged&&input.portable&&input.verifying&&input.result==='1'&&!input.specialPhase
+}
+
 // The caller must validate the disposable verification profile before opening files.
 // NSIS Portable ExecWait does not reliably relay the Electron console to its parent.
 export function createPortableVerificationConsole(root:string){

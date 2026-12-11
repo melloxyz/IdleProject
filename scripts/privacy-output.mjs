@@ -16,7 +16,20 @@ export async function createPrivacyVerificationProfile(){
 export function privacyFailureReason(streams){
   const combined=streams.join('\n')
   if(combined.includes('Unsafe privacy fixture profile')||combined.includes('Missing privacy fixture profile'))return 'privacy-profile'
-  if(combined.includes('AS2 fixture:')||combined.includes('AS2 fixture timeout:')||combined.includes('AS2 fixture failed'))return 'privacy-assertion'
+  if(combined.includes('AS2 fixture:')||combined.includes('AS2 fixture timeout:')||combined.includes('AS2 fixture failure stage:')||combined.includes('AS2 fixture infrastructure error at')||combined.includes('AS2 fixture cleanup incomplete')){
+    // Never echo captured strings. Only return constants from the test contract.
+    const stages=['startup','create-accounts','storage','active-output-privacy','popup','oauth-callback','frame','reorder-navigation','reopen','clear-session','in-flight-network','cleanup-failure-retry','delete-account','delete-tab','projection','cleanup',...Array.from({length:4},(_,i)=>['login-','storage-read-','cookie-read-','negative-token-'].map(prefix=>prefix+(i+1))).flat()]
+    const stage=stages.find(value=>combined.split(/\r?\n/).some(line=>line==='AS2 fixture failure stage: '+value))
+    const labels=[
+      ...['form','post','post-rejected','web-storage','indexed-db','cache-storage','worker','auth-request','auth-rejected','unknown'].map(value=>['synthetic login phase '+value,'login-'+value]),
+      ...['values','indexed-db','cache-storage','mismatch','unknown'].map(value=>['state read phase '+value,'state-'+value]),
+      ...['native fixture view','popup loaded','OAuth callback loaded','foreign origin frame','clear popup loaded','worker positive write','neighbor network request reached server','neighbor network write','target network request reached server'].map(value=>[value,'timeout-'+value.replaceAll(' ','-').toLowerCase()]),
+      ...['four distinct partitions','server-side positive controls','exact HttpOnly account cookie','wrong account bearer rejected','persisted evidence missing','actual export failed','support save failed','public adapter failed','transport redirect policy or wire evidence missing','popup retained only correct session','OAuth redirect positive controls','OAuth callback partition','cross-origin storage boundary','foreign navigation storage','foreign navigation auth','clear session retained authentication or stale worker/network data','clear acknowledged failure or injection missed','failed clear did not remain closed','failed clear lost durable intent','failed clear could reopen','retry retained authentication','removed partition retained authentication or storage','workspace IPC or diagnostics marker'].map(value=>[value,value.replaceAll(' ','-').replaceAll('/','-').toLowerCase()]),
+      ...['workspace','export','diagnostics','support','egress'].map(value=>['private marker in '+value,'marker-'+value])
+    ]
+    const label=labels.find(([value])=>combined.includes('AS2 fixture: '+value)||combined.includes('AS2 fixture timeout: '+value))
+    return 'privacy-assertion'+(stage?'; stage='+stage:'')+(label?'; check='+label[1]:'')
+  }
   if(combined.includes('Isolation verification failed'))return 'isolation'
   return 'unclassified'
 }
