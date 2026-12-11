@@ -1,4 +1,5 @@
 import { isSafeId, isWebUrl, hasControlCharacters } from './security'
+import { privacyMetadataUrl } from './privacyMetadata'
 import { isLocale, type WorkspaceSnapshot } from './types'
 import { parseSnapshot, snapshotFromImport, type GameListTab } from './workspace'
 import { isShortcutCommand, parseShortcutChord } from './shortcuts'
@@ -101,6 +102,6 @@ export function decodeGameList(raw: unknown): GameListTab[] {
     Array.isArray(raw.tabs) && raw.tabs.length <= MAX_ITEMS)
   return raw.tabs.map(tab => {
     requireValid(record(tab) && name(tab.name) && isWebUrl(tab.baseUrl, true))
-    return { name: tab.name as string, baseUrl: tab.baseUrl }
+    return { name: tab.name as string, baseUrl: privacyMetadataUrl(tab.baseUrl) }
   })
 }

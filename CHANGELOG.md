@@ -4,6 +4,20 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.33] - 2026-12-10
+
+### Security
+- Harden account session cleanup so interrupted or failed removal is retried before affected accounts can reopen. Clear only the selected account or deleted tab, preserving other sessions.
+- Prevent deleted account identities from being restored by workspace backup recovery.
+- Minimize recognized credential-bearing URL metadata in persisted workspaces and exports without changing live game navigation. Preserve ordinary public and referral parameters where possible.
+
+### Changed
+- Import workspace metadata with fresh account identities and closed sessions. Imported accounts require login again; existing browser session data is not silently reused or deleted.
+- Expand synthetic privacy and recovery regression coverage across Windows and Linux, including isolated authentication, delayed responses, service workers, exports and application-owned request projections.
+
+### Known limitations
+- On Windows, deeply nested Portable folders can prevent Chromium Cache Storage writes. Prefer a short folder near the drive root. The existing account storage location and partition identities are unchanged.
+
 ## [0.4.32] - 2026-12-10
 
 ### Changed

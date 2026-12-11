@@ -1070,27 +1070,37 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     assert((await state()).accounts[accountId]?.status==='running','invalid import modified workspace')
     dialog.showOpenDialog=async()=>({canceled:false,filePaths:[exported]})
     dialog.showMessageBox=async()=>({response:1,checkboxChecked:false})
+    const priorSession=liveViews().get(accountId)!.view.webContents.session
+    await priorSession.cookies.set({url,name:'as2-import-fixture',value:'synthetic-retained',path:'/'})
     await click('importWorkspace','[role=dialog]')
-    await until(async()=> (await state()).accounts[accountId]?.status==='closed' && !liveViews().has(accountId),'valid import closed account')
+    await until(async()=> {
+      const next=await state()
+      const imported=next.tabs.find(t=>t.id===tabId)?.accountOrder[0]
+      return Boolean(imported&&imported!==accountId&&next.accounts[imported]?.status==='closed'&&!next.accounts[accountId]&&!liveViews().has(accountId))
+    },'valid import fresh closed account')
+    const importedId=(await state()).tabs.find(t=>t.id===tabId)!.accountOrder[0]
+    assert((await priorSession.cookies.get({url,name:'as2-import-fixture'})).length===1,'import destroyed previous session data')
     await click('themeDark','[role=dialog]')
     await until(async()=> (await state()).theme==='dark','restore theme')
     await click('save','[role=dialog]')
     await until(()=>run('!document.querySelector("[role=dialog]")'),'settings close')
     // Exercise actual tab X, cancel, confirm, native session disposal and fresh identity.
-    await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:accountId,status:'running'})+')')
-    await until(async()=>liveViews().get(accountId)?.view.webContents.getURL()===url&&!liveViews().get(accountId)?.view.webContents.isLoadingMainFrame(),'restart removal fixture')
-    const removing=liveViews().get(accountId)!.view.webContents
+    await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:importedId,status:'running'})+')')
+    await until(async()=>liveViews().get(importedId)?.view.webContents.getURL()===url&&!liveViews().get(importedId)?.view.webContents.isLoadingMainFrame(),'restart removal fixture')
+    const removing=liveViews().get(importedId)!.view.webContents
     const removedSession=removing.session
+    assert(removedSession!==priorSession&&(await removedSession.cookies.get({url,name:'as2-import-fixture'})).length===0,'import reused prior authenticated session')
+    assert(await removing.executeJavaScript('localStorage.getItem("hub-session")===null'),'import inherited previous localStorage')
     await removing.executeJavaScript('localStorage.setItem("removal-test","old");document.cookie="removeFixture=old; path=/"')
     assert((await removedSession.cookies.get({url,name:'removeFixture'})).length===1,'seed removal cookie')
     await click('closeTab','header')
     await until(()=>run('Boolean(document.querySelector("[role=dialog]"))'),'remove game confirmation')
     await click('cancel','[role=dialog]')
     await until(()=>run('!document.querySelector("[role=dialog]")'),'cancel removal')
-    assert((await state()).accounts[accountId]?.status==='running'&&!removing.isDestroyed(),'cancel removed account')
+    assert((await state()).accounts[importedId]?.status==='running'&&!removing.isDestroyed(),'cancel removed account')
     await click('closeTab','header')
     await click('removeGameTab','[role=dialog]')
-    await until(async()=>!(await state()).tabs.some(t=>t.id===tabId)&&!(await state()).accounts[accountId]&&!liveViews().has(accountId)&&await run('!document.querySelector("[role=dialog]")'),'confirmed removal and cleanup')
+    await until(async()=>!(await state()).tabs.some(t=>t.id===tabId)&&!(await state()).accounts[importedId]&&!liveViews().has(importedId)&&await run('!document.querySelector("[role=dialog]")'),'confirmed removal and cleanup')
     assert(removing.isDestroyed(),'removed renderer remains alive')
     assert((await removedSession.cookies.get({url,name:'removeFixture'})).length===0,'removed session cookie retained')
     const probe=new BrowserWindow({show:false,webPreferences:{session:removedSession,sandbox:true,contextIsolation:true,nodeIntegration:false}})
@@ -1104,7 +1114,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     await fill(0,'Fresh Player');await click('create','[role=dialog]')
     await until(async()=>Object.values((await state()).accounts).some(a=>a.name==='Fresh Player'),'fresh account')
     const fresh=Object.values((await state()).accounts).find(a=>a.name==='Fresh Player')!
-    assert(fresh.id!==accountId&&freshTab!==tabId&&fresh.muted,'fresh account identity/default')
+    assert(fresh.id!==importedId&&freshTab!==tabId&&fresh.muted,'fresh account identity/default')
     await click('startAccount','main')
     await until(async()=>liveViews().get(fresh.id)?.view.webContents.getURL()===url&&!liveViews().get(fresh.id)?.view.webContents.isLoadingMainFrame(),'fresh account started')
     const freshContents=liveViews().get(fresh.id)!.view.webContents

@@ -17,6 +17,31 @@ export async function loadSnapshot(): Promise<LoadResult> {
   return store.load()
 }
 
+export function retireAccounts(ids: readonly string[]): Promise<void> {
+  if (!store) return Promise.reject(new Error('Workspace not loaded'))
+  return store.retireAccounts(ids)
+}
+export function finishRetirements(ids: readonly string[]): Promise<void> {
+  if (!store) return Promise.reject(new Error('Workspace not loaded'))
+  return store.finishRetirements(ids)
+}
+export function pendingRetirements(): string[] {
+  if (!store) throw new Error('Workspace not loaded')
+  return store.pendingRetirements()
+}
+
+export function beginSessionClear(id: string): Promise<void> {
+  if (!store) return Promise.reject(new Error('Workspace not loaded'))
+  return store.beginSessionClear(id)
+}
+export function finishSessionClear(id: string): Promise<void> {
+  if (!store) return Promise.reject(new Error('Workspace not loaded'))
+  return store.finishSessionClear(id)
+}
+export function pendingSessionClears(): string[] {
+  return store?.pendingSessionClears() ?? []
+}
+
 export function checkpointSnapshot(snapshot: WorkspaceSnapshot): Promise<void> {
   if (!store) return Promise.reject(new Error('Workspace not loaded'))
   return store.checkpoint(snapshot)

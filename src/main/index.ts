@@ -12,6 +12,7 @@ import { BrowserWindow, Menu, app, clipboard, dialog, ipcMain, nativeImage, prot
 import { realpath, writeFile } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
 import { canLaunchAtStartup, portableDataPath } from '@shared/portable'
+import {createPortableVerificationConsole,shouldCapturePortableVerification} from '@shared/portableVerificationOutput'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isTrustedShell, isWebUrl } from '@shared/security'
@@ -49,14 +50,16 @@ import { CONSENT_FILE,REFRESH_FILE } from './extensions/pokeidle/consentStore'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
 import { guardCatalogRestart, verifyCatalogRestart, type CatalogRestartPhase } from './catalogRestartVerify'
 import { verifyCoreSecurity } from './securityVerify'
+import { guardAccountPrivacyProfile, verifyAccountPrivacyFixture } from './accountPrivacyVerify'
+import { guardPrivacyRestart, verifyPrivacyRestart, type PrivacyRestartPhase } from './privacyRestartVerify'
 import { verifyUi } from './uiVerify'
 import { seedHubFixture } from './hubVerifyFixture'
 import { verifyPerformance } from './performanceVerify'
 import { collectMetrics } from './metrics'
 import { shouldSampleMetrics } from '@shared/performance'
-import { checkpointSnapshot, loadSnapshot, saveSnapshot } from './persistence'
+import { checkpointSnapshot, loadSnapshot, saveSnapshot, retireAccounts, finishRetirements, pendingRetirements, beginSessionClear, finishSessionClear, pendingSessionClears } from './persistence'
 import { decodeWorkspace, decodeGameList } from '@shared/workspaceDocument'
-import { atomicWrite, readBounded, STORE_FILE, BACKUP_FILE } from '@shared/workspaceStore'
+import { atomicWrite, readBounded, STORE_FILE, BACKUP_FILE, RETIRED_ACCOUNTS_FILE } from '@shared/workspaceStore'
 import { verifyPersistence } from './persistenceVerify'
 import {
   attachMainWindow,
@@ -70,7 +73,6 @@ import { stopSleepBlock, syncSleepBlock } from './sleepBlock'
 import { getUpdateStatus, handleUpdateCommand, startUpdater } from './updater'
 import {
   applyStage,
-  clearAccountSession,
   wipeRemovedAccountSession,
   destroyAllViews,
   flushAll,
@@ -98,6 +100,12 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 app.setName('IdleProject')
 
 const verifying = process.argv.includes('--verify-isolation')
+const privacyFixtureOnly = process.argv.includes('--verify-account-privacy-fixture')
+if(privacyFixtureOnly && (!verifying || app.isPackaged || process.env.IDLEPROJECT_VERIFY_RESULT!=='1' || !process.env.IDLEPROJECT_VERIFY_PROFILE || process.env.PORTABLE_EXECUTABLE_DIR)) throw new Error('Invalid focused privacy verification invocation')
+const privacyRestartArgs=process.argv.filter(arg=>arg.startsWith('--verify-account-privacy-restart-'))
+const privacyRestartPhase:PrivacyRestartPhase|undefined=privacyRestartArgs.length===1&&privacyRestartArgs[0]==='--verify-account-privacy-restart-seed'?'seed':privacyRestartArgs.length===1&&privacyRestartArgs[0]==='--verify-account-privacy-restart-check'?'check':privacyRestartArgs.length===1&&privacyRestartArgs[0]==='--verify-account-privacy-restart-interrupt'?'interrupt':undefined
+if(privacyRestartArgs.length&&(!privacyRestartPhase||!verifying||app.isPackaged||privacyFixtureOnly||process.env.IDLEPROJECT_VERIFY_RESULT!=='1'||!process.env.IDLEPROJECT_VERIFY_PROFILE||process.env.PORTABLE_EXECUTABLE_DIR))throw Error('Invalid privacy restart invocation')
+let privacyRestartFixture:ReturnType<typeof guardPrivacyRestart>|undefined
 const upgradeArgs = process.argv.filter(arg => arg.startsWith('--verify-upgrade-'))
 const upgradePhase: UpgradePhase | undefined = upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-seed' ? 'seed' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-check' ? 'check' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-rollback' ? 'rollback' : undefined
 if (upgradeArgs.length && (!verifying || !upgradePhase || process.env.IDLEPROJECT_VERIFY_RESULT !== '1')) throw new Error('Invalid isolated upgrade invocation')
@@ -117,8 +125,16 @@ try {
   const portablePath = portableDataPath(process.platform, process.env.PORTABLE_EXECUTABLE_DIR)
   portable = portablePath !== null
   const profile = portablePath ?? (verifying ? process.env.IDLEPROJECT_VERIFY_PROFILE : undefined)
+  if(privacyFixtureOnly)guardAccountPrivacyProfile(profile)
+  if(privacyRestartPhase)privacyRestartFixture=guardPrivacyRestart(profile)
   if (upgradePhase) upgradeFixture = guardUpgradeProfile(profile, portable, upgradePhase)
   if(restartPhase) restartFixture=guardCatalogRestart(profile,portable)
+  if(shouldCapturePortableVerification({packaged:app.isPackaged,portable,verifying,result:process.env.IDLEPROJECT_VERIFY_RESULT,specialPhase:!!(upgradePhase||restartPhase||privacyRestartPhase||privacyFixtureOnly)})){
+    guardAccountPrivacyProfile(profile)
+    const output=createPortableVerificationConsole(dirname(profile!))
+    globalThis.console=output.console
+    process.once('exit',()=>output.close())
+  }
   if (profile) {
     mkdirSync(profile, { recursive: true })
     app.setPath('userData', profile)
@@ -172,6 +188,7 @@ function trustedHandle(channel: string, handler: (...args: unknown[]) => unknown
   ipcMain.handle(channel, (event, ...args: unknown[]) => {
     if (!trustedSender(event) || args.length !== count) { recordDiagnostic('ipc-rejected'); throw new Error('IPC request rejected') }
     if ((importing || quitPending) && !['idleproject:getState', 'idleproject:version', 'idleproject:platform', 'idleproject:portable', 'idleproject:getUpdateStatus'].includes(channel)) throw new Error('Workspace is busy')
+    if (pendingRemovals.size && ['idleproject:dispatch','idleproject:navigate','idleproject:clearSession','idleproject:import','idleproject:importGames','idleproject:launchCatalogGame','idleproject:updateCommand'].includes(channel)) throw new Error('Workspace is busy')
     return handler(...args)
   })
 }
@@ -189,6 +206,7 @@ let workspaceReady = false
 let importing = false
 const pendingRemovals=new Set<Promise<void>>()
 let quitAfterImport = false
+let quitAfterRemoval = false
 let quitPending = false
 let quitFlushed = false
 let updatePreparing = false
@@ -360,6 +378,8 @@ function commitAll(actions: WorkspaceAction[], initialUrls?: ReadonlyMap<string,
     if (action.type === 'prefs/launchAtStartup' && !canLaunchAtStartup(portable)) continue
     const before = snapshot
     snapshot = applyAction(snapshot, action)
+    // A failed or interrupted clear cannot be bypassed by reopening or restoring the last set.
+    for(const id of pendingSessionClears())if(snapshot.accounts[id]?.status==='running')snapshot=applyAction(snapshot,{type:'account/setStatus',id,status:'closed'})
     if (snapshot === before) continue
     applyDispatchEffects(action, before)
     if (action.type !== 'account/touch' && action.type !== 'window/bounds') needsNativeSync = true
@@ -492,7 +512,7 @@ async function protectWorkspaceFiles(file: string): Promise<void> {
   const compare = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value
   if (compare(profile) !== compare(parent)) return
   const name = basename(file).toLowerCase()
-  if ([STORE_FILE, BACKUP_FILE, REGISTRY_FILE, CONSENT_FILE, REFRESH_FILE, 'workspace.enc', 'workspace.json'].includes(name) ||
+  if ([STORE_FILE, BACKUP_FILE, RETIRED_ACCOUNTS_FILE, REGISTRY_FILE, CONSENT_FILE, REFRESH_FILE, 'workspace.enc', 'workspace.json'].includes(name) ||
       name.startsWith('workspace.pre-import-') || name.startsWith('workspace.corrupt-')) {
     throw new Error('Reserved internal workspace path')
   }
@@ -590,7 +610,7 @@ function registerIpc(): void {
   trustedHandle('idleproject:catalogLaunch', async (request,confirmation) => {
     if (!validateCatalogLaunch(request) || !validLaunchId(confirmation)) rejectPayload()
     const catalog=(await catalogEngine.snapshot()).catalog
-    if (importing || quitPending || updatePreparing || !workspaceReady || !mainWindow || mainWindow.isDestroyed()) throw new Error('Workspace is busy')
+    if (importing || quitPending || updatePreparing || pendingRemovals.size || !workspaceReady || !mainWindow || mainWindow.isDestroyed()) throw new Error('Workspace is busy')
     launchReceipts.run(confirmation,request,()=>{
       const plan=planCatalogLaunch(snapshot,catalog,request,{tabId:newId(),accountId:newId()})
       if (!plan) rejectPayload()
@@ -631,21 +651,20 @@ function registerIpc(): void {
     if(action.type!=='tab/delete'&&action.type!=='account/delete')return commit(action)
     if(importing||quitPending||updatePreparing)throw new Error('Workspace is busy')
     const ids=accountIdsToWipe(snapshot,action)
-    commit(action)
-    // Commit destroys the removed views before clearing their isolated partitions.
-    // Await both storage and consent cleanup rather than acknowledge prematurely.
-    const saved=persistCurrent().catch(error=>{reportSaveFailure();throw error})
-    const cleared=Promise.allSettled(ids.map(async id=>{
-      const results=await Promise.allSettled([extensionCenter?.revokeAccount(id),wipeRemovedAccountSession(id)])
-      if(results.some(r=>r.status==='rejected'))throw new Error('Session cleanup failed')
-    })).then(results=>{
-      if(results.some(r=>r.status==='rejected')){recordDiagnostic('session-clear-failed');sendIssue('session-clear-failed');throw new Error('Session cleanup failed')}
-    })
-    const removal=Promise.allSettled([saved,cleared]).then(results=>{
+    const removal=(async()=>{
+      // Persist the intent before changing metadata or deleting browser data.
+      // A crash or old backup must never reactivate a retired partition.
+      if(ids.length)await retireAccounts(ids)
+      commit(action)
+      const saved=persistCurrent().catch(error=>{reportSaveFailure();throw error})
+      const cleared=clearRetiredSessions(ids)
+      const results=await Promise.allSettled([saved,cleared])
       if(results.some(r=>r.status==='rejected'))throw new Error('Removal cleanup incomplete')
-    })
+      if(ids.length)await finishRetirements(ids)
+    })()
     pendingRemovals.add(removal)
     try{await removal;return snapshot}
+    catch{recordDiagnostic('session-clear-failed');sendIssue('session-clear-failed');throw new Error('Removal cleanup incomplete')}
     finally{pendingRemovals.delete(removal)}
   }, 1)
   trustedHandle('idleproject:navigate', (command) => {
@@ -676,7 +695,20 @@ function registerIpc(): void {
   }, 1)
   trustedHandle('idleproject:clearSession', async (accountId) => {
     if (!validateAccountId(accountId, snapshot)) rejectPayload()
-    try { await extensionCenter?.revokeAccount(accountId); await clearAccountSession(accountId) } catch { recordDiagnostic('session-clear-failed'); sendIssue('session-clear-failed'); throw new Error('Session clear failed') }
+    if(updatePreparing)throw new Error('Workspace is busy')
+    const running=snapshot.accounts[accountId].status==='running'
+    const removal=(async()=>{
+      await beginSessionClear(accountId)
+      commit({type:'account/setStatus',id:accountId,status:'closed'})
+      await clearRetiredSessions([accountId])
+      await persistCurrent()
+      await finishSessionClear(accountId)
+      if(running)commit({type:'account/setStatus',id:accountId,status:'running'})
+    })()
+    pendingRemovals.add(removal)
+    try{await removal}
+    catch{recordDiagnostic('session-clear-failed');sendIssue('session-clear-failed');throw new Error('Session clear failed')}
+    finally{pendingRemovals.delete(removal)}
   }, 1)
   ipcMain.on('idleproject:reportStage', (event, ...args: unknown[]) => {
     if (trustedSender(event) && args.length === 1 && validateStage(args[0])) applyStage(args[0])
@@ -730,7 +762,7 @@ function registerIpc(): void {
       const next = decodeWorkspace(JSON.parse((await readBounded(file)).toString('utf8').replace(/^\uFEFF/, '')), 'import')
       const response = await dialog.showMessageBox(mainWindow!, {
         type: 'warning', title: 'IdleProject', message: 'Replace the current workspace?',
-        detail: 'A backup of the current workspace will be saved. Imported accounts start closed. Existing browser session data is not deleted.',
+        detail: 'A backup of the current workspace will be saved. Imported accounts use new sessions and require login. Existing browser session data is not deleted.',
         buttons: ['Cancel', 'Import'], defaultId: 0, cancelId: 0
       })
       if (response.response !== 1 || importing || quitPending || pendingRemovals.size) return false
@@ -783,7 +815,7 @@ function registerIpc(): void {
       if (tabs.length === 0) {
         return false
       }
-      if (snapshot.tabs.length + tabs.length > 4096 || importing || quitPending) return false
+      if (snapshot.tabs.length + tabs.length > 4096 || importing || quitPending || pendingRemovals.size || updatePreparing) return false
       commitAll(gameListImportActions(snapshot, tabs))
       return true
     } catch {
@@ -830,6 +862,30 @@ function registerIpc(): void {
   }, 1)
 }
 
+async function clearRetiredSessions(ids:readonly string[]):Promise<void>{
+  const results=await Promise.allSettled(ids.map(async id=>{
+    const steps=await Promise.allSettled([extensionCenter?.revokeAccount(id),wipeRemovedAccountSession(id)])
+    if(steps.some(r=>r.status==='rejected'))throw new Error('Session cleanup failed')
+  }))
+  if(results.some(r=>r.status==='rejected'))throw new Error('Session cleanup failed')
+}
+
+async function recoverRetiredSessions():Promise<void>{
+  const ids=pendingRetirements()
+  const clears=pendingSessionClears()
+  if(!ids.length&&!clears.length)return
+  try{
+    await clearRetiredSessions([...ids,...clears])
+    await saveSnapshot(snapshot)
+    if(ids.length)await finishRetirements(ids)
+    for(const id of clears)await finishSessionClear(id)
+  }catch{
+    recordDiagnostic('session-clear-failed')
+    // No native account view may start until pending deletion has been recovered.
+    throw new Error('Pending account cleanup incomplete')
+  }
+}
+
 async function startPrimary(): Promise<void> {
   recordDiagnostic('startup')
   marketplace=verifying?new MarketplaceCatalogService(join(app.getPath('userData'),'marketplace-verify'),null):createMarketplaceCatalogService(join(app.getPath('userData'),'marketplace'))
@@ -837,6 +893,7 @@ async function startPrimary(): Promise<void> {
   marketplaceTrustState=JSON.stringify([initialMarketplace.status,initialMarketplace.catalogDigest,initialMarketplace.revokedDigests])
   extensionCenter = await ExtensionCenter.open(app.getPath('userData'), app.getVersion(), () => snapshot,(pkg,source,operation)=>marketplace?.packageAllowed(pkg,source,operation)===true)
   if (verifying) {
+    let verificationStage='upgrade'
     try {
       if (upgradePhase && upgradeFixture) {
         snapshot = await verifyUpgrade(upgradePhase, upgradeFixture)
@@ -844,12 +901,16 @@ async function startPrimary(): Promise<void> {
         beginQuit()
         return
       }
+      verificationStage='persistence'
       if(!restartPhase) await verifyPersistence()
+      verificationStage='load'
       const loaded = await loadSnapshot()
       snapshot = loaded.snapshot
+      await recoverRetiredSessions()
       workspaceReady = true
       // The launcher always supplies an isolated profile. Never probe the user's active workspace.
       if (process.env.IDLEPROJECT_VERIFY_RESULT === '1' && (portable || process.env.IDLEPROJECT_VERIFY_PROFILE)) {
+        verificationStage='shell'
         bindAppSession({ getSnapshot: () => snapshot, iconPath })
         installViewCallbacks()
         if (process.env.IDLEPROJECT_VERIFY_PERFORMANCE !== '1') await seedHubFixture(app.getPath('userData'))
@@ -857,27 +918,51 @@ async function startPrimary(): Promise<void> {
         createWindow(false)
         if (!mainWindow) throw new Error('Verification shell unavailable')
         if (process.env.IDLEPROJECT_VERIFY_PERFORMANCE === '1') {
+          verificationStage='performance'
           await verifyPerformance(mainWindow)
           beginQuit()
           return
         }
         if(restartPhase && restartFixture){
+          verificationStage='catalog-restart'
           await verifyCatalogRestart(mainWindow,snapshot,loaded.source,restartPhase,restartFixture)
           beginQuit()
           return
         }
+        if(privacyRestartPhase&&privacyRestartFixture){
+          verificationStage='privacy-restart'
+          await verifyPrivacyRestart(mainWindow,privacyRestartPhase,privacyRestartFixture,loaded.source)
+          if(privacyRestartPhase!=='interrupt')beginQuit()
+          return
+        }
+        if(privacyFixtureOnly){
+          verificationStage='privacy'
+          await verifyAccountPrivacyFixture(mainWindow)
+          beginQuit()
+          return
+        }
+        verificationStage='ui'
         await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents),()=>extensionCenter?.verificationEnableLive())
+        verificationStage='core-security'
         await verifyCoreSecurity(mainWindow, preloadPath)
+        verificationStage='privacy'
+        await verifyAccountPrivacyFixture(mainWindow)
+        verificationStage='extension-registry'
         await verifyExtensionRegistry(app.getVersion())
+        verificationStage='extension-isolation'
         await verifyExtensionIsolation(mainWindow)
+        verificationStage='capability-broker'
         await verifyCapabilityBroker(app.getVersion())
+        verificationStage='pokeidle-hud'
         await verifyPokeIdleHud(app.getVersion())
       }
+      verificationStage='isolation'
       const code = await verifyIsolation()
       if (code === 0) {
         beginQuit()
       } else app.exit(code)
     } catch (error) {
+      console.error('Isolation verification stage: '+verificationStage)
       console.error('Isolation verification failed', error)
       app.exit(1)
     }
@@ -890,6 +975,7 @@ async function startPrimary(): Promise<void> {
 
   const loaded = await loadSnapshot()
   snapshot = loaded.snapshot
+  await recoverRetiredSessions()
   if (loaded.source === 'backup') {
     recordDiagnostic('workspace-backup-recovered')
     showDiagnostic('runtimeWorkspaceRecovered','workspace-backup-recovered')
@@ -1001,6 +1087,10 @@ if (!gotTheLock) {
     if (quitFlushed || !workspaceReady) return
     event.preventDefault()
     if (importing) { quitAfterImport = true; return }
+    if (pendingRemovals.size) {
+      if(!quitAfterRemoval){quitAfterRemoval=true;void Promise.allSettled([...pendingRemovals]).then(()=>{quitAfterRemoval=false;app.quit()})}
+      return
+    }
     if (quitPending) return
     supportReview.invalidate()
     quitPending = true
