@@ -5,7 +5,7 @@ import { join, resolve, basename } from 'node:path'
 import { createRequire } from 'node:module'
 import { createHash } from 'node:crypto'
 import { verifyCatalogRestart } from './verify-catalog-restart.mjs'
-import {captureVerification,verifyPrivacyOutput,verifyPrivacyFixtureReport} from './privacy-output.mjs'
+import {captureVerification,verifyPrivacyOutput,verifyPrivacyFixtureReport,privacyFailureReason,readPortableVerificationOutput} from './privacy-output.mjs'
 import {privacyContractReport} from './privacy-contract-report.mjs'
 
 const require = createRequire(import.meta.url)
@@ -21,6 +21,7 @@ try {
     if (!artifact || process.platform !== 'win32') throw new Error('Expected a Windows portable artifact')
     const copy = join(temp, basename(executable))
     await copyFile(executable, copy)
+    await mkdir(profile)
     executable = copy
   } else {
     await mkdir(profile, { recursive: true })
@@ -44,9 +45,14 @@ try {
       child.once('error', reject)
       child.once('close', ok)
     })
-    const streams=captured()
+    const launcherStreams=captured()
     if (timedOut) throw new Error('Electron smoke exceeded aggregate deadline: ' + deadlineMs + 'ms')
-    if (code !== 0) throw new Error('Electron smoke exit: ' + code)
+    if (code !== 0) {
+      const appStreams=portable?await readPortableVerificationOutput(temp).catch(()=>[]):[]
+      throw new Error('Electron smoke exit: ' + code + '; ' + privacyFailureReason([...launcherStreams,...appStreams]))
+    }
+    const appStreams=portable?await readPortableVerificationOutput(temp):['','']
+    const streams=launcherStreams.map((value,i)=>value+'\n'+appStreams[i])
     await verifyPrivacyOutput(temp,streams)
     const result = JSON.parse(await readFile(join(profile, 'isolation-result.json'), 'utf8'))
     const expectedVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version

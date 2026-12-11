@@ -1,5 +1,43 @@
-import {readFile} from 'node:fs/promises'
+import {readFile,mkdtemp,mkdir,rm,lstat} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+
+
+// Use the existing short, nested profile contract; never broaden the app guard.
+export async function createPrivacyVerificationProfile(){
+  const root=await mkdtemp(join(tmpdir(),'ip-iso-'))
+  try{
+    const profile=join(root,'profile')
+    await mkdir(profile)
+    return {root,profile}
+  }catch(error){await rm(root,{recursive:true,force:true});throw error}
+}
+// Only fixed categories may cross the output boundary on an unsuccessful run.
+export function privacyFailureReason(streams){
+  const combined=streams.join('\n')
+  if(combined.includes('Unsafe privacy fixture profile')||combined.includes('Missing privacy fixture profile'))return 'privacy-profile'
+  if(combined.includes('AS2 fixture:')||combined.includes('AS2 fixture timeout:')||combined.includes('AS2 fixture failed'))return 'privacy-assertion'
+  if(combined.includes('Isolation verification failed'))return 'isolation'
+  return 'unclassified'
+}
+
+
+// Both files are mandatory and independently bounded. They are created exclusively
+// by the actual Electron process, never by the launcher or the evidence consumer.
+export async function readPortableVerificationOutput(root){
+  const streams=[]
+  let total=0
+  for(const name of ['as2-portable-stdout.log','as2-portable-stderr.log']){
+    const path=join(root,name)
+    const stat=await lstat(path)
+    if(!stat.isFile()||stat.isSymbolicLink()||stat.size>8*1024*1024)throw Error('Invalid Portable verification output')
+    const bytes=await readFile(path)
+    total+=bytes.length
+    if(total>8*1024*1024||bytes.length!==stat.size)throw Error('Invalid Portable verification output size')
+    streams.push(bytes.toString('utf8'))
+  }
+  return streams
+}
 
 // Capture only isolated verification output. Never persist or print synthetic values.
 export async function verifyPrivacyOutput(root,streams){
