@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import {describe,expect,it} from 'vitest'
+import {describe,expect,it,vi} from 'vitest'
 import {inspectPackageText} from '../../main/extensions/localPackage'
 import {downloadMarketplacePackage,selectInstallRelease} from '../../main/marketplace/install'
 import {parseMarketplaceCatalog,marketplaceAsset} from './catalog'
@@ -243,4 +243,110 @@ describe('observed GitHub public release CDN format',()=>{
       else await expect(result).rejects.toThrow()
     }
   })
+})
+
+describe('AS3 marketplace adverse lifecycle',()=>{
+  it.each(['expiry','revocation','cancelled'] as const)('does not install after %s during confirmation',async scenario=>temp(async dir=>{
+    let time=now, wire=signedCatalog(1), active=true
+    const service=new MarketplaceCatalogService(join(dir,'trust'),rootKey.publicKey,()=>time,async()=>new Response(wire))
+    const first=await service.refresh()
+    const policy:Parameters<typeof ExtensionRegistry.open>[3]=(p,s,o)=>service.packageAllowed(p,s,o)
+    const registry=await ExtensionRegistry.open(dir,'0.4.33',()=>undefined,policy)
+    const operation=installFromMarketplace({request:{...request,catalogDigest:first.catalogDigest!},service,registry,
+      host:'0.4.33',active:()=>active,beforeCommit:()=>undefined,fetcher:async()=>new Response(bytes),
+      confirm:async()=>{
+        if(scenario==='expiry')time=now+1000
+        else if(scenario==='revocation'){wire=signedCatalog(2,true);await service.refresh(true)}
+        else active=false
+        return true
+      }})
+    if(scenario==='cancelled')await expect(operation).resolves.toBe('cancelled')
+    else await expect(operation).rejects.toThrow()
+    expect(registry.list()).toEqual([])
+    expect((await ExtensionRegistry.open(dir,'0.4.33',()=>undefined,policy)).list()).toEqual([])
+    if(scenario==='revocation')expect(service.packageAllowed(pkg,'local-unverified','install')).toBe(false)
+  }))
+  it('rejects an expired confirmation at the actual commit boundary',async()=>temp(async dir=>{
+    let time=now
+    const service=new MarketplaceCatalogService(join(dir,'trust'),rootKey.publicKey,()=>time,async()=>new Response(signedCatalog(1)))
+    const first=await service.refresh()
+    const registry=await ExtensionRegistry.open(dir,'0.4.33',()=>undefined,(p,s,o)=>service.packageAllowed(p,s,o))
+    await expect(installFromMarketplace({request:{...request,catalogDigest:first.catalogDigest!},service,registry,
+      host:'0.4.33',active:()=>true,beforeCommit:()=>{time=now+1000},confirm:async()=>true,
+      fetcher:async()=>new Response(bytes)})).rejects.toThrow()
+    expect(registry.list()).toEqual([])
+  }))
+  it('rejects an interrupted stream without reaching confirmation, then allows a clean retry',async()=>temp(async dir=>{
+    const service=new MarketplaceCatalogService(join(dir,'trust'),rootKey.publicKey,()=>now,async()=>new Response(signedCatalog(1)))
+    const first=await service.refresh()
+    const registry=await ExtensionRegistry.open(dir,'0.4.33',()=>undefined,(p,s,o)=>service.packageAllowed(p,s,o))
+    let confirms=0
+    const opts={request:{...request,catalogDigest:first.catalogDigest!},service,registry,host:'0.4.33',
+      active:()=>true,beforeCommit:()=>undefined,confirm:async()=>{confirms++;return true}}
+    const broken=new ReadableStream<Uint8Array>({start(controller){controller.enqueue(bytes.subarray(0,10));controller.error(Error('fixture interruption'))}})
+    await expect(installFromMarketplace({...opts,fetcher:async()=>new Response(broken)})).rejects.toThrow()
+    expect(confirms).toBe(0)
+    expect(registry.list()).toEqual([])
+    await expect(installFromMarketplace({...opts,fetcher:async()=>new Response(bytes)})).resolves.toBe('ok')
+    expect(confirms).toBe(1)
+    expect(registry.list()[0].consents).toEqual([])
+  }))
+  it('allows only one of two concurrent confirmations for the same reviewed package',async()=>temp(async dir=>{
+    const service=new MarketplaceCatalogService(join(dir,'trust'),rootKey.publicKey,()=>now,async()=>new Response(signedCatalog(1)))
+    const first=await service.refresh()
+    const policy:Parameters<typeof ExtensionRegistry.open>[3]=(p,s,o)=>service.packageAllowed(p,s,o)
+    const registry=await ExtensionRegistry.open(dir,'0.4.33',()=>undefined,policy)
+    let entered=0, releaseBoth!:()=>void
+    const both=new Promise<void>(resolve=>{releaseBoth=resolve})
+    const opts={request:{...request,catalogDigest:first.catalogDigest!},service,registry,host:'0.4.33',
+      active:()=>true,beforeCommit:()=>undefined,fetcher:async()=>new Response(bytes),
+      confirm:async()=>{if(++entered===2)releaseBoth();await both;return true}}
+    const results=await Promise.allSettled([installFromMarketplace(opts),installFromMarketplace(opts)])
+    expect(results.filter(x=>x.status==='fulfilled')).toHaveLength(1)
+    expect(results.filter(x=>x.status==='rejected')).toHaveLength(1)
+    expect(registry.list()).toHaveLength(1)
+    expect((await ExtensionRegistry.open(dir,'0.4.33',()=>undefined,policy)).list()[0].consents).toEqual([])
+  }))
+})
+
+const registryFault=vi.hoisted(()=>({path:null as string|null}))
+vi.mock('@shared/workspaceStore',async importOriginal=>{
+  const actual=await importOriginal<typeof import('@shared/workspaceStore')>()
+  return {...actual,atomicWrite:async(...args:Parameters<typeof actual.atomicWrite>)=>{
+    if(args[0]===registryFault.path)throw Error('synthetic registry replacement failure')
+    return actual.atomicWrite(...args)
+  }}
+})
+describe('AS3 signed update atomic failure',()=>{
+  it('preserves the installed nonrevoked package and consent on failure, then retries disabled',async()=>temp(async dir=>{
+    const newerManifest={...manifest,version:'1.1.0'}
+    const newerBytes=Buffer.from(JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(newerManifest)).toString('base64')}]}))
+    const newer=inspectPackageText(newerBytes.toString())
+    const nextRelease={...release,manifest:newer.manifest,sha256:newer.digest,size:newerBytes.length,releaseId:2,assetId:2}
+    const cb=Buffer.from(JSON.stringify({...catalog,revision:2,entries:[{...catalog.entries[0],releases:[release,nextRelease]}]}))
+    let wire=signedCatalog(1)
+    const service=new MarketplaceCatalogService(join(dir,'trust'),rootKey.publicKey,()=>now,async()=>new Response(wire))
+    const policy:Parameters<typeof ExtensionRegistry.open>[3]=(p,s,o)=>service.packageAllowed(p,s,o)
+    const first=await service.refresh()
+    const registry=await ExtensionRegistry.open(dir,'0.4.33',()=> 'https://example.test',policy)
+    const opts={service,registry,host:'0.4.33',active:()=>true,beforeCommit:()=>undefined,confirm:async()=>true}
+    await installFromMarketplace({...opts,request:{...request,catalogDigest:first.catalogDigest!},fetcher:async()=>new Response(bytes)})
+    const account='a0b1c2d3-e4f5-4678-9abc-0123456789ab'
+    await registry.enable(manifest.id,account,'https://example.test',['panel.render'],pkg.digest)
+    wire=Buffer.from(JSON.stringify({schemaVersion:1,delegation:delegation.toString('base64'),delegationSignature:signDoc('delegation',delegation,rootKey.privateKey),catalog:cb.toString('base64'),catalogSignature:signDoc('catalog',cb,publication.privateKey)}))
+    const next=await service.refresh(true), req={...request,sha256:newer.digest,catalogDigest:next.catalogDigest!,previousDigest:pkg.digest}
+    const path=join(dir,'extensions.registry.json'), before=await readFile(path)
+    registryFault.path=path
+    try{
+      await expect(installFromMarketplace({...opts,request:req,fetcher:async()=>new Response(newerBytes)})).rejects.toThrow('synthetic registry replacement failure')
+      expect(await readFile(path)).toEqual(before)
+      expect(registry.list()[0].digest).toBe(pkg.digest)
+      expect(registry.authority(manifest.id,account)).not.toBeNull()
+    }finally{registryFault.path=null}
+    const reopened=await ExtensionRegistry.open(dir,'0.4.33',()=> 'https://example.test',policy)
+    expect(reopened.authority(manifest.id,account)).not.toBeNull()
+    await expect(installFromMarketplace({...opts,registry:reopened,request:req,fetcher:async()=>new Response(newerBytes)})).resolves.toBe('ok')
+    expect(reopened.list()[0].digest).toBe(newer.digest)
+    expect(reopened.list()[0].consents).toEqual([])
+  }))
 })

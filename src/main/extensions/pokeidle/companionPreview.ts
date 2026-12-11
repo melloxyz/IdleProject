@@ -59,7 +59,7 @@ export class CompanionPreview {
         const locale=this.snapshot().locale
         const response=await dialog.showMessageBox(win,{type:'warning',title:companionText(locale,'title'),message:companionText(locale,'consent'),detail:companionText(locale,'consentDetail')+'\n'+this.snapshot().accounts[id].name+'\n'+id+'\n'+POKEIDLE_ORIGIN+'\n'+entry.digest,buttons:[companionText(locale,'cancel'),companionText(locale,'confirm')],defaultId:0,cancelId:0,noLink:true})
         if(response.response!==1||!current())return result('locked')
-        await this.registry.enable(POKEIDLE_EXTENSION,id,POKEIDLE_ORIGIN,['game.state.read'],entry.digest)
+        await this.registry.enable(POKEIDLE_EXTENSION,id,POKEIDLE_ORIGIN,['game.state.read'],entry.digest,current)
         if(!current()){await this.registry.revokeAccount(id);return result('unavailable')}
         return result('ready',true)
       }

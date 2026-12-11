@@ -130,20 +130,20 @@ export class ExtensionCenter {
           t('requested')+': '+(m.permissions.join(', ')||t('none')),t('reviewWarning')].join('\n')
         if(!await confirm(review.previousDigest?t('update'):t('review'),detail)) return this.result('cancelled')
         this.liveCompanion.invalidateAll()
-        await registry.install(path,{digest:review.digest,previousDigest:review.previousDigest})
+        await registry.install(path,{digest:review.digest,previousDigest:review.previousDigest},active)
       } else if(input.kind==='remove'){
         const e=registry.list().find(e=>e.manifest.id===input.id&&e.digest===input.digest)
         if(!e) return this.result('failed')
         if(!await confirm(t('removeWarning'),e.manifest.id+' '+e.manifest.version)) return this.result('cancelled')
         this.liveCompanion.invalidateAll()
-        await registry.uninstall(input.id,input.digest)
+        await registry.uninstall(input.id,input.digest,active)
       } else if(input.kind==='enable'){
         const origin=accountOrigin(this.snapshot(),input.accountId)
         const e=registry.list().find(e=>e.manifest.id===input.id&&e.digest===input.digest)
         if(!origin||!e?.compatible||!extensionMatchesOrigin(e.manifest,origin)||(!registry.panel(input.id,input.digest)&&!registry.dashboard(input.id,input.digest))) return this.result('failed')
         if(!await confirm(t('enableWarning'),e.manifest.id+'\n'+this.snapshot().accounts[input.accountId].name+'\n'+input.accountId+'\n'+origin+'\npanel.render')) return this.result('cancelled')
         if(accountOrigin(this.snapshot(),input.accountId)!==origin) return this.result('failed')
-        await registry.enable(input.id,input.accountId,origin,['panel.render'],input.digest)
+        await registry.enable(input.id,input.accountId,origin,['panel.render'],input.digest,active)
       } else if(input.kind==='disable'){
         if(!registry.list().some(e=>e.manifest.id===input.id&&e.digest===input.digest)) return this.result('failed')
         this.liveCompanion.invalidateAccount(input.accountId)
@@ -160,7 +160,7 @@ export class ExtensionCenter {
     this.generations.invalidate(id)
     const registry=this.registry
     if(!registry) throw new Error('Extension registry unavailable')
-    if(!this.busy&&!registry.list().some(e=>e.consents.some(c=>c.accountId===id))) return
+    if(!this.busy&&!registry.hasUnpersistedRevocations&&!registry.list().some(e=>e.consents.some(c=>c.accountId===id))) return
     try{await registry.revokeAccount(id)}catch{this.registry=null;throw new Error('Extension registry unavailable')}
   }
   async revokeAll():Promise<void>{
@@ -168,7 +168,7 @@ export class ExtensionCenter {
     await this.liveCompanion.revokeAllSaved()
     const registry=this.registry
     if(!registry) throw new Error('Extension registry unavailable')
-    if(!this.busy&&!registry.list().some(e=>e.consents.length)) return
+    if(!this.busy&&!registry.hasUnpersistedRevocations&&!registry.list().some(e=>e.consents.length)) return
     try{await registry.revokeAll()}catch{this.registry=null;throw new Error('Extension registry unavailable')}
   }
 }

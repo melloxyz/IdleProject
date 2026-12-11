@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { authenticateMarketplaceBundle, marketplaceTrustLimits } from '../../main/marketplace/trust'
 
 const root=generateKeyPairSync('ed25519'), publisher=generateKeyPairSync('ed25519'), rotated=generateKeyPairSync('ed25519')
@@ -200,5 +200,44 @@ describe('marketplace fail-closed recovery',()=>{
     const result=await service.refresh()
     expect(result.status).toBe('rejected')
     expect(result.catalog).toBeNull()
+  }))
+})
+
+const diskFault=vi.hoisted(()=>({path:null as string|null}))
+vi.mock('@shared/workspaceStore',async importOriginal=>{
+  const actual=await importOriginal<typeof import('@shared/workspaceStore')>()
+  return {...actual,atomicWrite:async(...args:Parameters<typeof actual.atomicWrite>)=>{
+    if(args[0]===diskFault.path)throw Error('synthetic pointer write failure')
+    return actual.atomicWrite(...args)
+  }}
+})
+describe('AS3 interrupted Marketplace trust commit',()=>{
+  it('preserves the last committed catalog and known revocations after inactive-slot commit failure',async()=>temporary(async dir=>{
+    let wire=encode(bundle(delegation(),catalog({entries:[entry()],revocations:[revoked]})))
+    const fetcher:typeof fetch=async()=>new Response(wire)
+    const service=new MarketplaceCatalogService(dir,root.publicKey,()=>now,fetcher)
+    const first=await service.refresh()
+    expect(first.status).toBe('fresh')
+    const pointer=join(dir,'marketplace-pointer.json'), previous=await readFile(pointer)
+    wire=encode(bundle(delegation(),catalog({revision:2})))
+    diskFault.path=pointer
+    try{
+      const failed=await service.refresh(true)
+      expect(failed.status).toBe('storage-error')
+      expect(failed.catalog).toBeNull()
+      expect(service.currentCatalogFresh(first.catalogDigest!)).toBe(false)
+      expect(await readFile(pointer)).toEqual(previous)
+      const marker=JSON.parse(previous.toString())
+      const inactive=JSON.parse(await readFile(join(dir,'marketplace-slot-'+(marker.slot===0?1:0)+'.json'),'utf8'))
+      expect(JSON.parse(Buffer.from(JSON.parse(Buffer.from(inactive.wire,'base64').toString()).catalog,'base64').toString()).revision).toBe(2)
+    }finally{diskFault.path=null}
+    const restarted=new MarketplaceCatalogService(dir,root.publicKey,()=>now,fetcher)
+    const restored=await restarted.inspect()
+    expect(restored.catalog?.revision).toBe(1)
+    expect(restored.revokedDigests).toEqual([hash(1)])
+    expect(restarted.packageAllowed({manifest:verify(bundle(delegation(),catalog({entries:[entry()]}))).catalog.entries[0].releases[0].manifest,digest:hash(1)},'local-unverified','runtime')).toBe(false)
+    const retried=await restarted.refresh(true)
+    expect(retried.catalog?.revision).toBe(2)
+    expect(retried.revokedDigests).toEqual([hash(1)])
   }))
 })

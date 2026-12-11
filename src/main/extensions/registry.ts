@@ -1,7 +1,7 @@
 import {localOnlyPolicy,type PackagePolicy,type PackageProvenance} from '@shared/marketplace/policy'
-import { lstat } from 'node:fs/promises'
+import { lstat, rm } from 'node:fs/promises'
 import { parseStaticPanel, type StaticPanel } from '../../shared/extensions/center'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { compareUpdateVersions } from '../../shared/updatePolicy'
 import { extensionCompatible, extensionMatchesOrigin, isExtensionOrigin, parseExtensionJson, type ExtensionPermission } from '../../shared/extensions/manifest'
 import { atomicWrite } from '../../shared/workspaceStore'
@@ -10,6 +10,8 @@ import { decodeUtf8, digestBytes, exactRecord, inspectLocalPackage, inspectPacka
 import { dashboardManifestCompatible,parseDynamicDashboard,type DynamicDashboard } from '../../shared/extensions/dynamicDashboard'
 
 export const REGISTRY_FILE = 'extensions.registry.json'
+export const REVOCATION_FILE = 'extensions.revocations.json'
+const MAX_JOURNAL_BYTES = 65_536
 const MAX_PACKAGES = 16, MAX_CONSENTS = 256, MAX_REGISTRY_BYTES = 26 * 1024 * 1024
 type Consent = { accountId: string; origin: string; permissions: ExtensionPermission[] }
 type Installed = { pkg: LocalPackage; consents: Consent[]; source:PackageProvenance }
@@ -65,6 +67,36 @@ function encodeRegistry(entries: readonly Installed[]): Buffer {
   return bytes
 }
 
+type Revocation = Readonly<{ id: string; accountId: string }>
+const revocationKey = (r: Revocation) => r.id + ':' + r.accountId
+function encodeRevocations(records: readonly Revocation[]): Buffer {
+  if (!records.length || records.length > MAX_CONSENTS) throw Error('invalid-revocation-journal')
+  const payload = JSON.stringify(records)
+  const bytes = Buffer.from(JSON.stringify({format:1,payload,sha256:digestBytes(Buffer.from(payload))}))
+  if (bytes.length > MAX_JOURNAL_BYTES) throw Error('invalid-revocation-journal')
+  return bytes
+}
+async function readRevocations(path: string): Promise<Revocation[]> {
+  try { await lstat(path) } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw error
+  }
+  const envelope = exactRecord(parseExtensionJson(decodeUtf8(await readRegularFile(path,MAX_JOURNAL_BYTES)),MAX_JOURNAL_BYTES),['format','payload','sha256'])
+  if(envelope.format!==1 || typeof envelope.payload!=='string' || digestBytes(Buffer.from(envelope.payload))!==envelope.sha256) throw Error('invalid-revocation-journal')
+  const raw = parseExtensionJson(envelope.payload,MAX_JOURNAL_BYTES)
+  if(!Array.isArray(raw)||!raw.length||raw.length>MAX_CONSENTS)throw Error('invalid-revocation-journal')
+  const records=raw.map(value=>{
+    const r=exactRecord(value,['id','accountId'])
+    if(typeof r.id!=='string'||/^[a-z][a-z0-9-]{0,31}[.][a-z][a-z0-9-]{0,31}$/.exec(r.id)?.[0]!==r.id||!uuid(r.accountId))throw Error('invalid-revocation-journal')
+    return {id:r.id,accountId:r.accountId}
+  })
+  if(new Set(records.map(revocationKey)).size!==records.length)throw Error('invalid-revocation-journal')
+  return records
+}
+function applyRevocations(entries: Installed[], records: readonly Revocation[]): Installed[] {
+  const denied=new Set(records.map(revocationKey))
+  return entries.map(e=>({...e,consents:e.consents.filter(c=>!denied.has(revocationKey({id:e.pkg.manifest.id,accountId:c.accountId})))}))
+}
 // Main-owned local service; only one live writer per trusted profile. Not IPC.
 // Persisted consent is configuration intent, NEVER a runtime capability grant.
 export class ExtensionRegistry {
@@ -73,16 +105,35 @@ export class ExtensionRegistry {
   private readonly dashboards=new WeakMap<LocalPackage,DynamicDashboard|null>()
   private revision = 1
   private pendingChanges = 0
+  private readonly pendingRevocations = new Map<string,Revocation>()
+  get hasUnpersistedRevocations(): boolean { return this.pendingRevocations.size > 0 }
+  private get journalPath(): string { return join(dirname(this.path),REVOCATION_FILE) }
+  // No new consent can be committed until every prior restrictive intent is settled.
+  private async flushRevocations(): Promise<void> {
+    if(!this.hasUnpersistedRevocations)return
+    await atomicWrite(this.journalPath,encodeRevocations([...this.pendingRevocations.values()]))
+    await atomicWrite(this.path,encodeRegistry(this.entries))
+    await rm(this.journalPath,{force:true})
+    this.pendingRevocations.clear()
+  }
   private constructor(private readonly path: string, private readonly version: string,
     private readonly resolveAccountOrigin: AccountOrigin, private entries: Installed[],private readonly policy:PackagePolicy) {}
 
   static async open(root: string, version: string, resolveAccountOrigin: AccountOrigin,policy:PackagePolicy=localOnlyPolicy): Promise<ExtensionRegistry> {
-    const path = join(root, REGISTRY_FILE)
+    const path = join(root, REGISTRY_FILE), journalPath=join(root,REVOCATION_FILE)
+    const pending=await readRevocations(journalPath)
     try { await lstat(path) } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new ExtensionRegistry(path, version, resolveAccountOrigin, [],policy)
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && !pending.length) return new ExtensionRegistry(path, version, resolveAccountOrigin, [],policy)
       throw error
     }
-    return new ExtensionRegistry(path, version, resolveAccountOrigin, decodeRegistry(await readRegularFile(path, MAX_REGISTRY_BYTES)),policy)
+    let entries=decodeRegistry(await readRegularFile(path, MAX_REGISTRY_BYTES))
+    if(pending.length){
+      // Replay is idempotent; do not expose any authority before recovery commits.
+      entries=applyRevocations(entries,pending)
+      await atomicWrite(path,encodeRegistry(entries))
+      await rm(journalPath,{force:true})
+    }
+    return new ExtensionRegistry(path, version, resolveAccountOrigin, entries,policy)
   }
 
   private find(id: string): Installed | undefined { return this.entries.find(e => e.pkg.manifest.id === id) }
@@ -94,14 +145,31 @@ export class ExtensionRegistry {
   private replace(entry: Installed, consents: Consent[]): Installed[] {
     return this.entries.map(e => e === entry ? { ...e, consents } : e)
   }
-  private change(build: () => Installed[] | Promise<Installed[]>,guard:()=>boolean=()=>true): Promise<void> {
+  private change(build: () => Installed[] | Promise<Installed[]>,guard:()=>boolean=()=>true,revocation=false): Promise<void> {
     // Invalidate active leases synchronously, including while the write is pending.
     this.revision++
     this.pendingChanges++
     const task = this.tail.then(async () => {
+      if(!revocation)await this.flushRevocations()
       const next = await build()
       if(!guard())throw Error('stale authorization')
-      await atomicWrite(this.path, encodeRegistry(next))
+      if(revocation){
+        // Journal only grants actually removed, never credentials, package bytes or new grants.
+        for(const e of this.entries){
+          const retained=next.find(n=>n.pkg.manifest.id===e.pkg.manifest.id)
+          for(const c of e.consents){
+            if(!retained?.consents.some(n=>n.accountId===c.accountId)){
+              const record={id:e.pkg.manifest.id,accountId:c.accountId}
+              this.pendingRevocations.set(revocationKey(record),record)
+            }
+          }
+        }
+        this.entries=next
+        if(this.hasUnpersistedRevocations){await this.flushRevocations();return}
+      }
+      await atomicWrite(this.path, encodeRegistry(next), () => {
+        if (!guard()) throw Error('stale authorization')
+      })
       this.entries = next
     }).finally(() => { this.pendingChanges-- })
     this.tail = task.catch(() => undefined)
@@ -146,27 +214,29 @@ export class ExtensionRegistry {
       return [...this.entries.filter(e=>e.pkg.manifest.id!==captured.manifest.id),{pkg:captured,consents:[],source}]
     },guard)
   }
-  install(path: string, approval: Approval): Promise<void> {
+  install(path: string, approval: Approval, active:()=>boolean=()=>true): Promise<void> {
     const { digest, previousDigest } = approval
     let captured:LocalPackage|null=null
     return this.change(async () => {
+      if(!active())throw Error('stale authorization')
       const pkg = captured=await inspectLocalPackage(path, this.version)
       if(!this.policy(pkg,'local-unverified','install'))throw Error('package blocked')
       const review = this.reviewPackage(pkg)
       if (digest !== review.digest || previousDigest !== review.previousDigest) throw new Error('stale-review')
       // Upgrade clears ALL consent, even if permission names are unchanged.
       return [...this.entries.filter(e => e.pkg.manifest.id !== pkg.manifest.id), { pkg, consents: [],source:'local-unverified' }]
-    },()=>!!captured&&this.policy(captured,'local-unverified','install'))
+    },()=>active()&&!!captured&&this.policy(captured,'local-unverified','install'))
   }
-  enable(id: string, accountId: string, origin: string, requested: readonly ExtensionPermission[], digest: string): Promise<void> {
+  enable(id: string, accountId: string, origin: string, requested: readonly ExtensionPermission[], digest: string, active:()=>boolean=()=>true): Promise<void> {
     const captured = Array.isArray(requested) ? [...requested] : requested
     return this.change(() => {
+      if (!active()) throw new Error('stale authorization')
       if (typeof digest !== 'string') throw new Error('stale-extension')
       const e = this.require(id, digest)
       if (!this.policy(e.pkg,e.source,'enable') || !extensionCompatible(e.pkg.manifest, this.version) || this.resolveAccountOrigin(accountId) !== origin) throw new Error('incompatible-account')
       const consent = validateConsent(e.pkg, { accountId, origin, permissions: captured })
       return this.replace(e, [...e.consents.filter(c => c.accountId !== accountId), consent])
-    },()=>{const e=this.find(id);return !!e&&e.pkg.digest===digest&&this.resolveAccountOrigin(accountId)===origin&&this.policy(e.pkg,e.source,'enable')})
+    },()=>{const e=this.find(id);return active()&&!!e&&e.pkg.digest===digest&&this.resolveAccountOrigin(accountId)===origin&&this.policy(e.pkg,e.source,'enable')})
   }
   consent(id: string, accountId: string): Consent | null {
     const e = this.find(id)
@@ -205,19 +275,19 @@ export class ExtensionRegistry {
     return this.change(() => {
       const e = this.require(id)
       return this.replace(e, e.consents.filter(c => c.accountId !== accountId))
-    })
+    },undefined,true)
   }
   revokeAccount(accountId: string): Promise<void> {
-    return this.change(() => this.entries.map(e => ({ ...e, consents: e.consents.filter(c => c.accountId !== accountId) })))
+    return this.change(() => this.entries.map(e => ({ ...e, consents: e.consents.filter(c => c.accountId !== accountId) })),undefined,true)
   }
   revokeAll(): Promise<void> {
-    return this.change(() => this.entries.map(e => ({ ...e, consents: [] })))
+    return this.change(() => this.entries.map(e => ({ ...e, consents: [] })),undefined,true)
   }
-  uninstall(id: string, digest: string): Promise<void> {
+  uninstall(id: string, digest: string, active:()=>boolean=()=>true): Promise<void> {
     return this.change(() => {
       if (typeof digest !== 'string') throw new Error('stale-extension')
       const e = this.require(id, digest)
       return this.entries.filter(entry => entry !== e)
-    })
+    },active)
   }
 }
