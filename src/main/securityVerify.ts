@@ -112,6 +112,18 @@ export async function verifyCoreSecurity(chrome: BrowserWindow, preload: string)
     assert(await contents.executeJavaScript('Boolean(document.querySelector("#root")?.children.length)'), 'React shell did not mount')
     assert(await contents.executeJavaScript('window.idleproject.getState().then(s => s.version === 1)'), 'legitimate shell IPC denied')
     assert(await contents.executeJavaScript('typeof require === "undefined" && typeof process === "undefined" && typeof ipcRenderer === "undefined"'), 'shell page received raw privileged globals')
+    // Verification-only observation of an ordinary packaged shell. No Inspector
+    // modules, devtools access, IPC surface or production activation is added.
+    if(process.env.IDLEPROJECT_AS3_PACKAGED_INSPECTOR_CHECK==='1'){
+      assert(app.isPackaged&&process.env.IDLEPROJECT_VERIFY_RESULT==='1'&&process.env.IDLEPROJECT_UI_INSPECTOR==='1'&&Boolean(process.env.IDLEPROJECT_VERIFY_PROFILE),'AS3 packaged Inspector probe requires isolated hostile-flag verification')
+      const inspectorAbsent=()=>contents.executeJavaScript(`!document.querySelector('[data-di1-tool],[data-di1-stage],[data-di1-native-frame],[data-di1-stage-header],[data-di2-source],.di1-dock,.di3-panel')&&!document.documentElement.classList.contains('di1-inspecting')&&!performance.getEntriesByType('resource').some(e=>/devtools\\/ui-inspector|di1-vite-cache/.test(e.name))`)
+      assert(await inspectorAbsent(),'AS3 packaged Inspector markers or modules present')
+      contents.sendInputEvent({type:'keyDown',keyCode:'U',modifiers:['control','shift']})
+      contents.sendInputEvent({type:'keyUp',keyCode:'U',modifiers:['control','shift']})
+      await new Promise(resolve=>setTimeout(resolve,200))
+      assert(await inspectorAbsent(),'AS3 packaged hostile flag or shortcut activated Inspector')
+      console.log('AS3 PACKAGED INSPECTOR PASS: hostile flag and shortcut did not activate Inspector')
+    }
     assert(await contents.executeJavaScript(`new Promise(resolve => {
       const script = document.createElement('script');
       const marker = '__idleproject_as1_inline_probe';
@@ -154,6 +166,17 @@ export async function verifyCoreSecurity(chrome: BrowserWindow, preload: string)
     assert(await contents.executeJavaScript('window.idleproject.marketplaceInstall({kind:"install",id:"example.panel",sha256:"a".repeat(64),catalogDigest:"b".repeat(64),previousDigest:null}).then(s=>s.status==="failed")'), 'unconfigured Marketplace allowed install')
     assert(await rejected(foreign.webContents, 'window.idleproject.marketplaceCommand({kind:"inspect"})'), 'foreign renderer reached Marketplace')
     assert(await rejected(foreign.webContents, 'window.idleproject.extensionCommand({kind:"list"})'), 'foreign renderer reached extension registry')
+    // AS3: correctly shaped mutations must still be rejected at the sender boundary,
+    // not merely by schema validation or the lack of an installed package.
+    const foreignMutations=[
+      'window.idleproject.extensionCommand({kind:"enable",id:"example.panel",digest:"a".repeat(64),accountId:"a0b1c2d3-e4f5-4678-9abc-0123456789ab"})',
+      'window.idleproject.extensionCommand({kind:"disable",id:"example.panel",digest:"a".repeat(64),accountId:"a0b1c2d3-e4f5-4678-9abc-0123456789ab"})',
+      'window.idleproject.extensionCommand({kind:"remove",id:"example.panel",digest:"a".repeat(64)})',
+      'window.idleproject.companionCommand({kind:"enable",accountId:"a0b1c2d3-e4f5-4678-9abc-0123456789ab"})'
+    ]
+    for(const command of foreignMutations)assert(await foreign.webContents.executeJavaScript('Promise.resolve().then(()=>'+command+').then(()=>false,e=>String(e).includes("IPC request rejected"))'),'AS3 foreign Mod mutation reached handler')
+    assert(await rejected(contents,'window.idleproject.extensionCommand({kind:"enable",id:"example.panel",digest:"a".repeat(64),accountId:"a0b1c2d3-e4f5-4678-9abc-0123456789ab",permissions:["game.state.read"]})'),'AS3 shell supplied arbitrary permissions')
+    console.log('AS3 real IPC foreign Mod mutations and shell-supplied permission escalation rejected PASS')
     assert(await rejected(foreign.webContents, 'window.idleproject.companionCommand({kind:"status",accountId:"a0b1c2d3-e4f5-4678-9abc-0123456789ab"})'), 'foreign renderer reached companion')
     assert(await rejected(contents, 'window.idleproject.companionCommand({kind:"read",accountId:"a0b1c2d3-e4f5-4678-9abc-0123456789ab",script:"secret"})'), 'arbitrary companion script accepted')
     assert(await rejected(contents, 'window.idleproject.extensionCommand({kind:"pick",path:"file:///secret"})'), 'arbitrary package path accepted')
