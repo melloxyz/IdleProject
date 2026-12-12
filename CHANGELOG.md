@@ -4,6 +4,19 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.35] - 2026-12-12
+
+### Security
+- Require exact artifact integrity, native runtime security and historical update evidence before publication. Reject missing, partial or mismatched reports.
+- Harden verified Portable staging against incomplete copies, destination collisions and digest mismatches.
+
+### Changed
+- Extend isolated packaged privacy recovery and Inspector denial verification without enabling development features in ordinary usage.
+- Add matched source performance comparisons and exact artifact catalog transition checks to distribution validation.
+
+### Known limitations
+- AppImage validation exercises the extracted payload; macOS validation exercises read-only mounted disk images. Local Windows Portable recovery does not establish in-place downgrade or physical power-loss guarantees.
+
 ## [0.4.34] - 2026-12-11
 
 ### Security
