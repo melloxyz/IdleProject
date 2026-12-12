@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { liveViews } from '../src/main/views'
 import { collectMetrics } from '../src/main/metrics'
+import {prepareWindowPhase,assertWindowPhase} from './sustained-window-phase.mjs'
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 const count = 4
@@ -60,11 +61,12 @@ export async function verifyPerformance(win) {
     }
     const ticks = () => Promise.all(items.map(([,item])=>item.view.webContents.executeJavaScript('window.ticks')))
     const phases = []
+    const windowEvents=[]
+    for(const event of ['show','hide','minimize','restore','close','closed'])win.on(event,()=>{if(windowEvents.length<32)windowEvents.push(event)})
     for (const name of ['visible','hidden']) {
-      if (name === 'visible') win.showInactive()
-      else win.hide()
-      await wait(1000)
-      assert.equal(win.isVisible(),name === 'visible')
+      await prepareWindowPhase(win,name)
+      assertWindowPhase(win,name)
+      console.log('Sustained phase ready: '+name)
       await checkAccounts()
       const before = await ticks()
       collectMetrics(liveViews()) // prime Electron CPU counters
@@ -74,7 +76,10 @@ export async function verifyPerformance(win) {
         const scheduled = performance.now()
         await wait(1000)
         const delayMs = Math.max(0,performance.now()-scheduled-1000)
-        assert.equal(win.isVisible(),name === 'visible')
+        try{assertWindowPhase(win,name)}catch(error){
+          console.log('Sustained window diagnostic: '+JSON.stringify({phase:name,completedSamples:samples.length,events:windowEvents}))
+          throw error
+        }
         const payload = collectMetrics(liveViews())
         // Verification startup bypasses the normal scheduler. Exercise its
         // same metrics IPC only in the visible phase; hidden sampling is test instrumentation.
@@ -96,7 +101,7 @@ export async function verifyPerformance(win) {
     }
     // Validate actual renderer text outside the timed measurement phases.
     // Send known payloads over the existing main-to-renderer metrics IPC.
-    win.showInactive()
+    await prepareWindowPhase(win,'visible')
     const until = async (predicate, label) => {
       for (let i=0;i<100;i++) {
         if (await predicate()) return

@@ -23,3 +23,17 @@ test('Linux legacy basic_text is only classified unverified and report does not 
   const extra=privacyContractReport({...complete,provider:{available:true,legacyBackend:'private-value',assurance:'platform-available'}})
   assert.equal(extra.ok,false);assert.equal(JSON.stringify(extra).includes('private-value'),false)
 })
+
+test('packaged restart requires independent identity-bound phase evidence, never a boolean alone',()=>{
+  const packaged={...complete,packaged:true,portable:false}
+  const report={schemaVersion:1,suite:'privacy-restart',ok:true,platform:'win32',arch:'x64',version:complete.version,packaged:true,portable:false,phases:['seed','interrupt','check'],ordinaryRestart:true,outputScan:true,shutdown:true}
+  assert.equal(privacyContractReport(packaged).ok,false)
+  assert.equal(privacyContractReport({...packaged,privacyRestartEvidence:report}).ok,true)
+  for(const patch of [{version:'0.4.34'},{arch:'arm64'},{portable:true},{packaged:false},{phases:['seed','check']},{outputScan:false},{ordinaryRestart:false},{shutdown:false}])assert.equal(privacyContractReport({...packaged,privacyRestartEvidence:{...report,...patch}}).ok,false)
+})
+
+test('phase evidence rejects a single comma-joined entry or nested array masquerading as three phases',()=>{
+  const packaged={...complete,packaged:true,portable:true}
+  const report={schemaVersion:1,suite:'privacy-restart',ok:true,platform:'win32',arch:'x64',version:complete.version,packaged:true,portable:true,ordinaryRestart:true,outputScan:true,shutdown:true}
+  for(const phases of [['seed,interrupt,check'],[['seed'],'interrupt','check'],['seed','interrupt','check',''],['seed','interrupt','interrupt']])assert.equal(privacyContractReport({...packaged,privacyRestartEvidence:{...report,phases}}).ok,false)
+})

@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { verifyCatalogRestart } from './verify-catalog-restart.mjs'
 import {captureVerification,verifyPrivacyOutput,verifyPrivacyFixtureReport,privacyFailureReason,readPortableVerificationOutput} from './privacy-output.mjs'
 import {privacyContractReport} from './privacy-contract-report.mjs'
+import {verifyPrivacyRestart} from './verify-privacy-restart.mjs'
 
 const require = createRequire(import.meta.url)
 const temp = await mkdtemp(join(tmpdir(), 'ip-iso-'))
@@ -82,7 +83,7 @@ try {
 }
 
 await verifyCatalogRestart(artifact,portable)
-if (!artifact) await import('./verify-privacy-restart.mjs')
-const report=privacyContractReport({...evidence,catalogRestartVerified:true,privacyRestartVerified:!artifact,durationMs:Date.now()-started})
+const privacyRestartEvidence=await verifyPrivacyRestart(artifact,portable)
+const report=privacyContractReport({...evidence,portable,catalogRestartVerified:true,privacyRestartVerified:!artifact&&privacyRestartEvidence.ok,privacyRestartEvidence,durationMs:Date.now()-started})
 console.log(JSON.stringify(report))
-if(!artifact&&!report.ok)throw Error('Privacy contract evidence incomplete')
+if(!report.ok)throw Error('Privacy contract evidence incomplete')

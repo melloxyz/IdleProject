@@ -1,7 +1,9 @@
 import { strict as assert } from 'node:assert'
-import { fork } from 'node:child_process'
+import { fork,execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { compareVersions,releaseChannel } from './release-policy.mjs'
 import { createRequire } from 'node:module'
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm,writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, basename } from 'node:path'
 
@@ -12,8 +14,18 @@ const require=createRequire(import.meta.url)
 const esbuild=createRequire(require.resolve('vite/package.json'))('esbuild')
 const root=resolve('.')
 const version=JSON.parse(await readFile(join(root,'package.json'),'utf8')).version
+const [tag,sha,destination,...extra]=process.argv.slice(2)
+const historical=!!tag
+const git=(...args)=>execFileSync('git',args,{encoding:'utf8',windowsHide:true,timeout:30000,maxBuffer:1024*1024}).trim()
+const commit=git('rev-parse','HEAD'),initialStatus=git('--no-optional-locks','status','--porcelain=v1','--untracked-files=all')
+if(historical){
+  if(!/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(tag)||!sha||sha.length!==40||!/^[a-f0-9]{40}$/.test(sha)||!destination||extra.length||git('rev-parse','refs/tags/'+tag+'^{commit}')!==sha)throw Error('Expected exact baseline tag, commit and fresh report path')
+  if(releaseChannel(version)!=='stable'||compareVersions(version,tag.slice(1))<0||compareVersions(version,tag.slice(1))===0&&(sha!==commit||initialStatus===''))throw Error('Expected later release or dirty same-version base comparison')
+}
 const temp=await mkdtemp(join(tmpdir(),'ip-as3-revoke-restart-'))
-const bundle=join(temp,'fixture.mjs')
+const baseline=historical?join(temp,'baseline'):root
+const bundle=join(temp,'fixture.mjs'),recoveryBundle=historical?join(temp,'recovery.mjs'):bundle
+let evidence
 const fixtureSource=[
   "import {strict as assert} from 'node:assert'",
   "import {writeFile,readFile} from 'node:fs/promises'",
@@ -44,10 +56,10 @@ const fixtureSource=[
   "assert.ok(await readFile(join(root,REGISTRY_FILE)))",
   "process.send('done');process.disconnect()"
 ].join('\n')
-const store=join(root,'src/shared/workspaceStore.ts').replaceAll('\\','/')
+const store=join(baseline,'src/shared/workspaceStore.ts').replaceAll('\\','/')
 const plugin={name:'as3-revocation-fault',setup(build){
   build.onResolve({filter:/workspaceStore$/},args=>basename(args.importer)==='registry.ts'?{path:'registry-write',namespace:'as3-fault'}:undefined)
-  build.onLoad({filter:/.*/,namespace:'as3-fault'},()=>({loader:'ts',resolveDir:root,contents:[
+  build.onLoad({filter:/.*/,namespace:'as3-fault'},()=>({loader:'ts',resolveDir:baseline,contents:[
     'import {atomicWrite as actual} from '+JSON.stringify(store),
     "import {basename} from 'node:path'",
     "async function pause(){process.send('interruption-boundary');await new Promise(()=>setInterval(()=>{},1000))}",
@@ -60,7 +72,7 @@ const plugin={name:'as3-revocation-fault',setup(build){
   ].join('\n')}))
 }}
 async function run(phase,profile,interrupt=false){
-  const child=fork(bundle,[phase,profile,version],{stdio:['ignore','ignore','pipe','ipc'],windowsHide:true,execArgv:[]})
+  const child=fork(phase==='recover'?recoveryBundle:bundle,[phase,profile,historical&&phase!=='recover'?tag.slice(1):version],{stdio:['ignore','ignore','pipe','ipc'],windowsHide:true,execArgv:[]})
   let marker=false,completed=false,timedOut=false,stderr=0
   child.stderr.on('data',b=>{stderr+=b.length;if(stderr>65536)child.kill()})
   child.on('message',message=>{
@@ -77,7 +89,19 @@ async function run(phase,profile,interrupt=false){
   }finally{clearTimeout(timer)}
 }
 try{
-  await esbuild.build({stdin:{contents:fixtureSource,resolveDir:root,sourcefile:'as3-revocation-fixture.ts',loader:'ts'},bundle:true,platform:'node',format:'esm',outfile:bundle,alias:{'@shared':join(root,'src/shared')},plugins:[plugin]})
+  if(historical){
+    await mkdir(baseline)
+    const archive=join(temp,'baseline.tar')
+    execFileSync('git',['archive','--format=tar','--output='+archive,sha,'src','package.json'],{stdio:'ignore',timeout:30000,windowsHide:true})
+    execFileSync('tar',['-xf',archive,'-C',baseline],{stdio:'ignore',timeout:30000,windowsHide:true})
+    if(JSON.parse(await readFile(join(baseline,'package.json'),'utf8')).version!==tag.slice(1))throw Error('Baseline version mismatch')
+    if(!(await readFile(join(baseline,'src/main/extensions/registry.ts'),'utf8')).includes('REVOCATION_FILE'))throw Error('Baseline does not support durable revocation journal')
+  }
+  const build=(source,out,plugins)=>esbuild.build({stdin:{contents:fixtureSource,resolveDir:source,sourcefile:'as3-revocation-fixture.ts',loader:'ts'},bundle:true,platform:'node',format:'esm',outfile:out,alias:{'@shared':join(source,'src/shared')},plugins})
+  await build(baseline,bundle,[plugin])
+  if(historical)await build(root,recoveryBundle,[])
+  const hash=async p=>createHash('sha256').update(await readFile(p)).digest('hex')
+  const oldHash=await hash(bundle),newHash=await hash(recoveryBundle)
   for(const boundary of ['before','after']){
     const profile=join(temp,boundary);await mkdir(profile)
     const registry=join(profile,'extensions.registry.json'),journal=join(profile,'extensions.revocations.json')
@@ -92,5 +116,8 @@ try{
     await run('recover',profile)
     console.log('AS3 revocation process interruption '+boundary+' registry replacement PASS')
   }
+  if(await hash(bundle)!==oldHash||await hash(recoveryBundle)!==newHash||git('rev-parse','HEAD')!==commit||git('--no-optional-locks','status','--porcelain=v1','--untracked-files=all')!==initialStatus)throw Error('Revocation fixture identity changed')
   console.log('AS3 revocation restart: 2/2 interruption boundaries, neighbor and explicit re-consent PASS')
+  if(historical)evidence={schemaVersion:1,suite:'registry-interrupted-source-transition',ok:true,packaged:false,platform:process.platform,arch:process.arch,previous:{version:tag.slice(1),commit:sha,bundleSha256:oldHash},candidate:{version,commit,clean:initialStatus==='',bundleSha256:newHash},mode:version===tag.slice(1)?'same-version-base-to-candidate':'cross-version',boundaries:['before-registry-replacement','after-registry-replacement'],neighborRetained:true,explicitReconsent:true,notRun:['packaged-upgrade']}
 }finally{await rm(temp,{recursive:true,force:true,maxRetries:5,retryDelay:500})}
+if(evidence){await writeFile(resolve(destination),JSON.stringify(evidence)+'\n',{flag:'wx'});console.log(JSON.stringify(evidence))}

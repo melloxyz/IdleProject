@@ -13,6 +13,18 @@ export async function createPrivacyVerificationProfile(){
   }catch(error){await rm(root,{recursive:true,force:true});throw error}
 }
 // Only fixed categories may cross the output boundary on an unsuccessful run.
+const uiChecks=[
+  ['RMT cards with decoded sprite','rmt-sprites'],['RMT sprite and public-ID backpack category','rmt-sprites'],['automatic delayed RMT history','rmt-history'],['RMT read restores both layers without trade','rmt-history'],['RMT scope renewed consent','rmt-consent'],['RMT package update','rmt-consent'],['RMT lease released','rmt-lease'],['capture opening shows real rows','capture-rows'],['capture sprite decoded','capture-rows'],['capture lease released','capture-lease'],['native view visible before capture','native-visibility'],['v7 hidden settings unavailable','native-visibility'],['v7 observes native states','native-state'],['v7 closed lease','native-lease'],['v8 closed lease','native-lease'],['v8 VIP observed','native-state'],['capture enabled observed','native-state'],['capture disabled observed','native-state'],['native control ','native-control'],['rendered artwork ','catalog-artwork'],['artwork decode ','catalog-artwork'],['artwork IPC ','catalog-artwork'],['Companion reopened','companion-lifecycle'],['Companion close on stop','companion-lifecycle'],['Companion HUD read','companion-read'],['Companion second HUD','companion-read'],['Companion stale revoked data','companion-revocation'],['AS3 native revoke while read pending','mod-revocation'],['AS3 native revoked consent persisted','mod-revocation'],['AS3 native write review revoked','mod-revocation'],['F6 modal initial focus ','support-focus'],['F6 restores trigger focus ','support-focus']
+]
+export const uiFailureCategories=Object.freeze([...new Set(uiChecks.map(([,category])=>category))])
+function uiFailureCheck(output){
+  for(const line of output.split(/\r?\n/)){
+    const match=/Error: E2E(?: timeout)?: (.*)$/.exec(line)
+    if(!match)continue
+    for(const [label,category] of uiChecks)if(label.endsWith(' ')?match[1].startsWith(label):match[1]===label)return category
+  }
+  return null
+}
 export function privacyFailureReason(streams){
   const combined=streams.join('\n')
   if(combined.includes('Unsafe privacy fixture profile')||combined.includes('Missing privacy fixture profile'))return 'privacy-profile'
@@ -32,7 +44,8 @@ export function privacyFailureReason(streams){
   }
   if(combined.includes('Isolation verification failed')){
     const stage=['upgrade','persistence','load','shell','performance','catalog-restart','privacy-restart','privacy','ui','core-security','extension-registry','extension-isolation','capability-broker','pokeidle-hud','isolation'].find(value=>combined.split(/\r?\n/).includes('Isolation verification stage: '+value))
-    return 'isolation'+(stage?'; stage='+stage:'')
+    const check=stage==='ui'?uiFailureCheck(combined):null
+    return 'isolation'+(stage?'; stage='+stage:'')+(check?'; check='+check:'')
   }
   return 'unclassified'
 }

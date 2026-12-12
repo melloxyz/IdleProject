@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { releaseChannel } from './release-policy.mjs'
 import { parseChecksumManifest, verifyAttestation } from './release-trust.mjs'
-import { confirmCreatedDraft, draftCreationFields, executePublication, verifyRun, verifyJobs } from './release-gate.mjs'
+import { confirmCreatedDraft, draftCreationFields, executePublication, verifyRun, verifyJobs, requiredMainChecks } from './release-gate.mjs'
 
 const [mode, repo, sha, tag] = process.argv.slice(2)
 if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo ?? '') || !/^[a-f0-9]{40}$/.test(sha ?? '')) throw new Error('Expected repository and exact commit SHA')
@@ -12,12 +12,7 @@ const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ig
 const api = (...args) => JSON.parse(gh('api', ...args))
 const pages = path => api('--paginate', '--slurp', path).flat()
 function verifyChecks() {
-  const required = {
-    'ci.yml': ['Quality / ubuntu-24.04', 'Quality / windows-2025'],
-    'codeql.yml': ['analyze'],
-    'security.yml': ['audit']
-  }
-  for (const [workflow, names] of Object.entries(required)) {
+  for (const [workflow, names] of Object.entries(requiredMainChecks)) {
     const result = api('repos/' + repo + '/actions/workflows/' + workflow + '/runs?head_sha=' + sha + '&branch=main&event=push&per_page=1')
     verifyRun(workflow, sha, result.workflow_runs)
     const run = result.workflow_runs[0]
@@ -57,6 +52,12 @@ if (mode === 'checks') {
     if (expected.has(name) && expected.get(name) !== digest) throw new Error('Local checksum mismatch: ' + name)
     files.push({ name, size: stat.size, digest: 'sha256:' + digest })
   }
+  // Independently require the five actual packaged runtime reports before any draft write.
+  execFileSync(process.execPath,['scripts/check-security-evidence.mjs','runtime','runtime-evidence','release-assets/SHA256SUMS.txt'],{stdio:'inherit',timeout:30000})
+  // The catalog matrix covers real old/new artifact persistence, not deletion/revocation.
+  execFileSync(process.execPath,['scripts/run-catalog-artifact-gate.mjs','verify','catalog-evidence','release-assets/SHA256SUMS.txt'],{stdio:'inherit',timeout:420000})
+  // Full historical removal/revocation evidence is mandatory. No synthetic or local-pass substitute.
+  execFileSync(process.execPath,['scripts/run-catalog-artifact-gate.mjs','distribution','artifact-security-evidence','release-assets/SHA256SUMS.txt'],{stdio:'inherit',timeout:420000})
   // Do not create or mutate any draft without verified provenance for the exact inventory.
   verifyAttestation('release-assets/SHA256SUMS.txt', { tag, sha })
   const findRelease = () => {

@@ -1,0 +1,43 @@
+name: Historical native UI feasibility
+on:
+  pull_request:
+    paths:
+      - 'scripts/probe-historical-native-ui.ps1'
+      - '.github/workflows/historical-native-ui.yml'
+permissions:
+  contents: read
+  attestations: read
+jobs:
+  windows-portable:
+    if: github.repository == 'melloxyz/IdleProject' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/as4-distribution-security'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Download and exercise attested official Portable
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path $env:RUNNER_TEMP 'ip-ui-baseline'
+          $out = Join-Path $env:RUNNER_TEMP 'ip-ui-probe-evidence'
+          New-Item -ItemType Directory -Path $source,$out | Out-Null
+          gh release download v0.4.34 --repo melloxyz/IdleProject --dir $source --pattern SHA256SUMS.txt --pattern IdleProject-0.4.34-portable-x64.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline download failed' }
+          & ./scripts/probe-historical-native-ui.ps1 -Artifact (Join-Path $source 'IdleProject-0.4.34-portable-x64.exe') -Manifest (Join-Path $source 'SHA256SUMS.txt') -Report (Join-Path $out 'feasibility.json')
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: historical-ui-feasibility-windows-portable
+          path: ${{ runner.temp }}/ip-ui-probe-evidence/
+          if-no-files-found: warn
+          retention-days: 7

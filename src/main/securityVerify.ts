@@ -10,6 +10,7 @@ import { flushDiagnostics } from './diagnostics'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { applyStage, liveViews } from './views'
+import { guardAccountPrivacyProfile } from './accountPrivacyVerify'
 
 class SecurityAssertionError extends Error {}
 
@@ -115,7 +116,8 @@ export async function verifyCoreSecurity(chrome: BrowserWindow, preload: string)
     // Verification-only observation of an ordinary packaged shell. No Inspector
     // modules, devtools access, IPC surface or production activation is added.
     if(process.env.IDLEPROJECT_AS3_PACKAGED_INSPECTOR_CHECK==='1'){
-      assert(app.isPackaged&&process.env.IDLEPROJECT_VERIFY_RESULT==='1'&&process.env.IDLEPROJECT_UI_INSPECTOR==='1'&&Boolean(process.env.IDLEPROJECT_VERIFY_PROFILE),'AS3 packaged Inspector probe requires isolated hostile-flag verification')
+      assert(app.isPackaged&&process.argv.includes('--verify-isolation')&&process.env.IDLEPROJECT_VERIFY_RESULT==='1'&&process.env.IDLEPROJECT_UI_INSPECTOR==='1','AS3 packaged Inspector probe requires isolated hostile-flag verification')
+      guardAccountPrivacyProfile(app.getPath('userData'))
       const inspectorAbsent=()=>contents.executeJavaScript(`!document.querySelector('[data-di1-tool],[data-di1-stage],[data-di1-native-frame],[data-di1-stage-header],[data-di2-source],.di1-dock,.di3-panel')&&!document.documentElement.classList.contains('di1-inspecting')&&!performance.getEntriesByType('resource').some(e=>/devtools\\/ui-inspector|di1-vite-cache/.test(e.name))`)
       assert(await inspectorAbsent(),'AS3 packaged Inspector markers or modules present')
       contents.sendInputEvent({type:'keyDown',keyCode:'U',modifiers:['control','shift']})

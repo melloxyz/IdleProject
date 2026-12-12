@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { constants, createReadStream } from 'node:fs'
-import { copyFile, lstat, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { copyFile, link, lstat, mkdtemp, open, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -87,6 +87,46 @@ export async function verifyReleaseArtifact({ artifact, checksum, tag, sha, atte
   } finally { await rm(temp, { recursive: true, force: true }) }
 }
 
+// Publish complete, verified bytes without overwriting a concurrent/existing destination.
+// On Windows removable volumes without hard links, File.Move's non-overwriting
+// same-volume operation is the fallback. Never fall back to a final-path copy.
+export async function publishPortableFile(staged,destination,hardLink=link){
+  try{await hardLink(staged,destination)}
+  catch(error){
+    if(process.platform!=='win32'||!['EPERM','ENOSYS','ENOTSUP','EOPNOTSUPP','EXDEV','EINVAL'].includes(error?.code))throw error
+    const powershell=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
+    execFileSync(powershell,['-NoLogo','-NoProfile','-NonInteractive','-Command','$ErrorActionPreference = "Stop"; [System.IO.File]::Move($env:IDLEPROJECT_STAGE_SOURCE, $env:IDLEPROJECT_STAGE_DESTINATION)'],{
+      env:{...process.env,IDLEPROJECT_STAGE_SOURCE:staged,IDLEPROJECT_STAGE_DESTINATION:destination},
+      stdio:['ignore','ignore','ignore'],timeout:30000,windowsHide:true
+    })
+  }
+}
+
+// The incomplete copy never has the final executable name. An interrupted
+// process can leave only its private staging directory, not a partial .exe.
+export async function stageVerifiedPortableFile(artifact,destination,expectedDigest,{copy=copyFile,publish=publishPortableFile}={}){
+  if(typeof expectedDigest!=='string'||expectedDigest.length!==64||!/^[a-f0-9]{64}$/.test(expectedDigest))throw Error('Invalid expected artifact digest')
+  const staging=await mkdtemp(join(dirname(destination),'.idleproject-stage-'))
+  try{
+    const partial=join(staging,'download.partial')
+    await copy(artifact,partial,constants.COPYFILE_EXCL)
+    await regularFile(partial)
+    const handle=await open(partial,'r+')
+    try{await handle.sync()}finally{await handle.close()}
+    if(await fileDigest(partial)!==expectedDigest)throw Error('Staged executable digest mismatch')
+    const stagedIdentity=await lstat(partial)
+    await publish(partial,destination)
+    try{
+      if(await fileDigest(destination)!==expectedDigest)throw Error('Published staged executable digest mismatch')
+    }catch(error){
+      // Only remove the file we actually published, never an unrelated replacement.
+      const actual=await lstat(destination).catch(e=>{if(e.code==='ENOENT')return null;throw e})
+      if(actual?.isFile()&&!actual.isSymbolicLink()&&actual.dev===stagedIdentity.dev&&actual.ino===stagedIdentity.ino)await rm(destination,{force:true})
+      throw error
+    }
+  }finally{await rm(staging,{recursive:true,force:true})}
+}
+
 export async function stagePortable(options) {
   const { artifact, previous, tag } = options
   const version = requireTag(tag)
@@ -100,16 +140,8 @@ export async function stagePortable(options) {
   if (directory.split(/[\\\\/]/).some(part => part.toLowerCase() === 'idleproject-data')) throw new Error('Cannot stage inside the account profile directory')
   const destination = join(directory, basename(artifact))
   const verified = await verifyReleaseArtifact(options)
-  let created = false
-  try {
-    await copyFile(artifact, destination, constants.COPYFILE_EXCL)
-    created = true
-    if (await fileDigest(destination) !== verified.sha256) throw new Error('Staged executable digest mismatch')
-    return { ...verified, destination }
-  } catch (error) {
-    if (created) await rm(destination, { force: true })
-    throw error
-  }
+  await stageVerifiedPortableFile(artifact,destination,verified.sha256)
+  return { ...verified, destination }
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

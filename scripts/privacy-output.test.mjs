@@ -18,3 +18,11 @@ test('rejects stale or incomplete identity and missing, duplicate, unknown or ma
     assert.throws(()=>verifyPrivacyFixtureReport([output({...fixture,...changes}),''],expected),/Privacy fixture evidence/)
   }
 })
+
+test('UI diagnostics preserve only a fixed assertion category and never arbitrary output',async()=>{
+  const {privacyFailureReason}=await import('./privacy-output.mjs')
+  const stage='Isolation verification stage: ui\nIsolation verification failed '
+  assert.equal(privacyFailureReason([stage+'Error: E2E timeout: RMT cards with decoded sprite\nsecret']), 'isolation; stage=ui; check=rmt-sprites')
+  assert.equal(privacyFailureReason([stage+'Error: E2E timeout: rendered artwork synthetic-private-id']), 'isolation; stage=ui; check=catalog-artwork')
+  assert.equal(privacyFailureReason([stage+'Error: E2E: arbitrary-private-value']), 'isolation; stage=ui')
+})

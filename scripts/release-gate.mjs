@@ -1,3 +1,9 @@
+export const requiredMainChecks=Object.freeze({
+  'ci.yml':Object.freeze(['Quality / ubuntu-24.04','Quality / windows-2025','App Security / Electron']),
+  'codeql.yml':Object.freeze(['analyze']),
+  'security.yml':Object.freeze(['audit'])
+})
+
 export function verifyRun(name, sha, runs) {
   const run = runs[0]
   if (!run || run.head_sha !== sha || run.head_branch !== 'main' || run.event !== 'push' || run.status !== 'completed' || run.conclusion !== 'success') {

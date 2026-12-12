@@ -1,0 +1,51 @@
+name: Historical live Mod feasibility
+on:
+  pull_request:
+    paths:
+      - 'scripts/probe-historical-live-mod.ps1'
+      - 'scripts/historical-live-mod-tls.ps1'
+      - 'scripts/historical-live-mod-fixture.mjs'
+      - '.github/workflows/historical-live-mod.yml'
+permissions:
+  contents: read
+  attestations: read
+  actions: read
+jobs:
+  windows-portable:
+    if: github.repository == 'melloxyz/IdleProject' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/as4-distribution-security'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Exercise live capability across exact Portable binaries
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path $env:RUNNER_TEMP 'ip-live-old'
+          $candidate = Join-Path $env:RUNNER_TEMP 'ip-live-next'
+          $out = Join-Path $env:RUNNER_TEMP 'ip-live-evidence'
+          New-Item -ItemType Directory -Path $source,$candidate,$out | Out-Null
+          gh release download v0.4.34 --repo melloxyz/IdleProject --dir $source --pattern SHA256SUMS.txt --pattern IdleProject-0.4.34-portable-x64.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline download failed' }
+          $run = gh run view 48910077294 --repo melloxyz/IdleProject --json headSha,conclusion,status,workflowName | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.headSha -ne 'f7303950fe9de553e111604f396335e2a4808d05' -or $run.conclusion -ne 'success' -or $run.status -ne 'completed' -or $run.workflowName -ne 'Build distribution') { throw 'Candidate build identity mismatch' }
+          gh run download 48910077294 --repo melloxyz/IdleProject -n release-win-x64 -D $candidate
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate download failed' }
+          & ./scripts/probe-historical-live-mod.ps1 -Artifact (Join-Path $source 'IdleProject-0.4.34-portable-x64.exe') -Manifest (Join-Path $source 'SHA256SUMS.txt') -Candidate (Join-Path $candidate 'IdleProject-0.4.35-portable-x64.exe') -Report (Join-Path $out 'feasibility.json')
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: historical-live-mod-feasibility-windows-portable
+          path: ${{ runner.temp }}/ip-live-evidence/feasibility.json
+          if-no-files-found: warn
+          retention-days: 7
