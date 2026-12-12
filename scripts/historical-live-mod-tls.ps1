@@ -81,15 +81,37 @@ function Start-LiveAccounts([string]$Prefix){
   }
 }
 function Assert-LivePanel([bool]$Present){
-  function Panel-State {
+  $expected=if($Present){'present'}else{'absent'}
+  Write-Host ('PANEL_EXPECT '+$expected)
+  function Read-PanelState {
     $w=$ae::FromHandle($mainWindow)
-    $texts=@($w.FindAll($desc,[System.Windows.Automation.Condition]::TrueCondition)|Where-Object {-not $_.Current.IsOffscreen}|ForEach-Object {$_.Current.Name})
-    $title=@($texts|Where-Object {$_ -eq 'AS4 live panel receipt'}).Count
-    $body=@($texts|Where-Object {$_ -eq 'Synthetic capability visible'}).Count
-    $absent=@($texts|Where-Object {$_ -in @('Nenhum painel suportado','No supported panel')}).Count
-    if($Present){return ($title -ge 1 -and $body -ge 1 -and $absent -eq 0)}
-    return ($title -eq 0 -and $body -eq 0 -and $absent -ge 1)
+    $all=$w.FindAll($desc,[System.Windows.Automation.Condition]::TrueCondition)
+    $title=@($all|Where-Object {$_.Current.Name -eq 'AS4 live panel receipt'})
+    $body=@($all|Where-Object {$_.Current.Name -eq 'Synthetic capability visible'})
+    $absent=@($all|Where-Object {$_.Current.Name -in @('Nenhum painel suportado','No supported panel')})
+    $visibleTitle=@($title|Where-Object {-not $_.Current.IsOffscreen}).Count
+    $visibleBody=@($body|Where-Object {-not $_.Current.IsOffscreen}).Count
+    if($Present -and $title.Count -gt 0 -and $body.Count -gt 0 -and ($visibleTitle -eq 0 -or $visibleBody -eq 0)){
+      foreach($element in @($title+$body)){
+        $scroll=$null
+        if($element.Current.IsOffscreen -and $element.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView()}
+      }
+    }
+    [pscustomobject]@{title=$title.Count;body=$body.Count;absent=$absent.Count;visibleTitle=$visibleTitle;visibleBody=$visibleBody}
   }
-  $null=Wait-Until {Panel-State} 'live panel state'
-  for($i=0;$i -lt 4;$i++){Start-Sleep -Milliseconds 250;if(-not (Panel-State)){throw 'Live panel state unstable'}}
+  function Panel-State {
+    $v=Read-PanelState
+    if($Present){return ($v.visibleTitle -ge 1 -and $v.visibleBody -ge 1 -and $v.absent -eq 0)}
+    # Offscreen content is still content; never accept a hidden retained panel.
+    return ($v.title -eq 0 -and $v.body -eq 0 -and $v.absent -ge 1)
+  }
+  try{
+    $null=Wait-Until {Panel-State} ('live panel '+$expected)
+    for($i=0;$i -lt 4;$i++){Start-Sleep -Milliseconds 250;if(-not (Panel-State)){throw 'Live panel state unstable'}}
+    Write-Host ('PANEL_PASS '+$expected)
+  }catch{
+    $v=Read-PanelState
+    Write-Host ('PANEL_COUNTS '+($v|ConvertTo-Json -Compress))
+    throw
+  }
 }

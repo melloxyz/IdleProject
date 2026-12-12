@@ -28,6 +28,8 @@ $profile = Join-Path $root 'IdleProject-data'
 $candidateHash='34dcef496d6f81add9e8826ff453d01e918ef2e74a406d29280206f4cb29e877'
 if((Get-FileHash -LiteralPath $Candidate).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Candidate hash mismatch'}
 $stage = 'initialize'
+$primaryFailureStage=$null
+$primaryFailure=$null
 $certThumb=$null
 $server=$null
 $fixtureRoot=$null
@@ -265,9 +267,15 @@ public static class ModPickerControls {
       $combo=Wait-Until {Find-Control @('Escopo','Scope') 'ComboBox'} 'account selector'
       $pat=$null
       if(-not $combo.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$pat)){throw 'Missing expand pattern'}
-      $pat.Expand()
       $suffix=if($Enabled){@('Ativado','Enabled')}else{@('Desativado','Disabled')}
       $labels=@($suffix|ForEach-Object {'AS4 Fixture '+$Letter+' '+[char]0x00b7+' '+$_})
+      $current=$null
+      if($combo.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$current) -and $current.Current.Value -in $labels){
+        Write-Host ('ACCOUNT_SELECTED '+$Letter+' already-current')
+        return
+      }
+      Write-Host ('ACCOUNT_SELECT '+$Letter)
+      $pat.Expand()
       $option=Wait-Until {Find-Control $labels 'ListItem'} 'exact account option'
       $selection=$null
       if(-not $option.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$selection)){throw 'Missing account selection pattern'}
@@ -402,6 +410,12 @@ public static class ModPickerControls {
     Assert-Consents @($a.accountId,$b.accountId)
     if((Get-FileHash -LiteralPath $nextExe).Hash.ToLowerInvariant() -ne $candidateHash -or (Get-FileHash -LiteralPath $candidate).Hash.ToLowerInvariant() -ne $candidateHash -or (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $hash -or (Get-FileHash -LiteralPath $Artifact).Hash.ToLowerInvariant() -ne $hash){throw 'Artifact changed'}
     $stage = 'complete'
+} catch {
+    $primaryFailureStage=$stage
+    $primaryFailure=$_.Exception.Message
+    Write-Host ('PRIMARY_FAILURE_STAGE '+$primaryFailureStage)
+    Write-Host ('PRIMARY_FAILURE '+$primaryFailure)
+    throw
 } finally {
     if ($appProcess -and -not $appProcess.HasExited) {
         [void]$appProcess.CloseMainWindow()
@@ -427,11 +441,12 @@ public static class ModPickerControls {
         try{if(Test-Path -LiteralPath $key){Remove-Item -LiteralPath $key -Force}}catch{$cleanupFailed=$true}
       }
     }
-    if($cleanupFailed -or ($stage -eq 'complete' -and -not $trustRemoved) -or ($appProcess -and -not $appProcess.HasExited)){$stage='cleanup-failed'}
+    if(($stage -eq 'complete' -and -not $trustRemoved) -or ($appProcess -and -not $appProcess.HasExited) -or ($launcher -and -not $launcher.HasExited)){$cleanupFailed=$true}
+    if($cleanupFailed){$stage='cleanup-failed'}
     # This is intentionally a different suite; it cannot satisfy any release gate.
-    $result = [ordered]@{schemaVersion=1; suite='historical-native-mod-live-transition-feasibility'; status=$(if($stage -eq 'complete'){'pass'}else{'failed'}); stage=$stage; baselineVersion=$tag.Substring(1); baselineCommit=$commit; baselineSha256=$hash; probeSourceCommit=(git rev-parse HEAD); platform='win32'; arch='x64'; target='win-portable'; completed=@($steps.ToArray()); notRun=@('final-candidate-build','other-native-formats','full-artifact-gate'); candidateCommit='f7303950fe9de553e111604f396335e2a4808d05'; candidateSha256=$candidateHash; installedDigest=$installedDigest; tlsTrustRemoved=$trustRemoved}
+    $result = [ordered]@{schemaVersion=1; suite='historical-native-mod-live-transition-feasibility'; status=$(if($stage -eq 'complete'){'pass'}else{'failed'}); stage=$stage; baselineVersion=$tag.Substring(1); baselineCommit=$commit; baselineSha256=$hash; probeSourceCommit=(git rev-parse HEAD); platform='win32'; arch='x64'; target='win-portable'; completed=@($steps.ToArray()); notRun=@('final-candidate-build','other-native-formats','full-artifact-gate'); candidateCommit='f7303950fe9de553e111604f396335e2a4808d05'; candidateSha256=$candidateHash; installedDigest=$installedDigest; tlsTrustRemoved=$trustRemoved; primaryFailureStage=$primaryFailureStage; cleanupFailed=$cleanupFailed}
     $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $Report -Encoding utf8
     Write-Output "Historical live Mod feasibility stage: $stage"
-    if($stage -eq 'cleanup-failed'){throw 'Disposable cleanup failed'}
+    if($stage -eq 'cleanup-failed' -and -not $primaryFailureStage){throw 'Disposable cleanup failed'}
 
 }
