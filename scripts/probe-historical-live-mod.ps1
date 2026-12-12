@@ -335,16 +335,17 @@ public static class ModPickerControls {
     $steps.Add('old-live-A-denied-B-positive')
     $stage='old-close-live-accounts'
     Click-Named @('Salvar','Save')
-    foreach($letter in @('A','B')){
-      Click-Named @('AS4 Fixture '+$letter)
-      Click-Named @('Fechar painel','Close panel') 'MenuItem'
-      Click-Named @('AS4 Fixture '+$letter)
-      $null=Wait-Until {Find-Control @('Iniciar','Start') 'MenuItem'} 'closed account start action'
-      $menu=Find-Control @('AS4 Fixture '+$letter) 'Button'
-      $pattern=$null
-      if(-not $menu.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$pattern)){throw 'Missing collapse pattern'}
-      $pattern.Collapse()
-    }
+    $null=Wait-Until {Find-Control @('Parar esta aba','Stop this tab') 'Button'} 'fixture tab stop action'
+    Click-Named @('Parar esta aba','Stop this tab')
+    # The published application's normal tab-stop action closes both account views.
+    # Re-open the ordinary settings UI and verify B's prior live capability is gone
+    # while its explicit consent remains. The candidate must separately start A/B.
+    Click-Named @('Configurações','Settings')
+    Click-Named @('Extensões','Extensions') 'TabItem'
+    Select-Account B $true
+    Assert-LivePanel $false
+    Assert-Consents @($b.accountId)
+    Click-Named @('Salvar','Save')
     $steps.Add('old-live-accounts-closed')
     $stage='shutdown'
     if (-not $appProcess.CloseMainWindow()) { throw 'Normal window close failed' }
@@ -402,6 +403,7 @@ public static class ModPickerControls {
     $steps.Add('candidate-explicit-A-reconsent')
     $steps.Add('candidate-live-A-B-positive')
     $stage='candidate-shutdown'
+    Click-Named @('Salvar','Save')
     if(-not $appProcess.CloseMainWindow()){throw 'Candidate normal close failed'}
     if(-not $appProcess.WaitForExit(30000) -or $appProcess.ExitCode -ne 0){throw 'Candidate did not shut down normally'}
     if(-not $launcher.WaitForExit(30000) -or $launcher.ExitCode -ne 0){throw 'Candidate launcher shutdown failed'}
