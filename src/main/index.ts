@@ -52,6 +52,7 @@ import { guardCatalogRestart, verifyCatalogRestart, type CatalogRestartPhase } f
 import { verifyCoreSecurity } from './securityVerify'
 import { guardAccountPrivacyProfile, verifyAccountPrivacyFixture } from './accountPrivacyVerify'
 import { guardPrivacyRestart, verifyPrivacyRestart, type PrivacyRestartPhase } from './privacyRestartVerify'
+import { validatePrivacyRestartInvocation } from '@shared/privacyRestartPolicy'
 import { verifyUi } from './uiVerify'
 import { seedHubFixture } from './hubVerifyFixture'
 import { verifyPerformance } from './performanceVerify'
@@ -104,7 +105,8 @@ const privacyFixtureOnly = process.argv.includes('--verify-account-privacy-fixtu
 if(privacyFixtureOnly && (!verifying || app.isPackaged || process.env.IDLEPROJECT_VERIFY_RESULT!=='1' || !process.env.IDLEPROJECT_VERIFY_PROFILE || process.env.PORTABLE_EXECUTABLE_DIR)) throw new Error('Invalid focused privacy verification invocation')
 const privacyRestartArgs=process.argv.filter(arg=>arg.startsWith('--verify-account-privacy-restart-'))
 const privacyRestartPhase:PrivacyRestartPhase|undefined=privacyRestartArgs.length===1&&privacyRestartArgs[0]==='--verify-account-privacy-restart-seed'?'seed':privacyRestartArgs.length===1&&privacyRestartArgs[0]==='--verify-account-privacy-restart-check'?'check':privacyRestartArgs.length===1&&privacyRestartArgs[0]==='--verify-account-privacy-restart-interrupt'?'interrupt':undefined
-if(privacyRestartArgs.length&&(!privacyRestartPhase||!verifying||app.isPackaged||privacyFixtureOnly||process.env.IDLEPROJECT_VERIFY_RESULT!=='1'||!process.env.IDLEPROJECT_VERIFY_PROFILE||process.env.PORTABLE_EXECUTABLE_DIR))throw Error('Invalid privacy restart invocation')
+const privacyRestartInvocation={verifying,result:process.env.IDLEPROJECT_VERIFY_RESULT,phase:privacyRestartPhase,packaged:app.isPackaged,profileProvided:!!process.env.IDLEPROJECT_VERIFY_PROFILE,portable:!!process.env.PORTABLE_EXECUTABLE_DIR,otherPhase:privacyFixtureOnly||process.argv.some(arg=>arg.startsWith('--verify-upgrade-')||arg.startsWith('--verify-catalog-restart-'))||process.env.IDLEPROJECT_VERIFY_PERFORMANCE==='1',nonce:process.env.IDLEPROJECT_PRIVACY_RESTART_NONCE,version:app.getVersion()}
+if(privacyRestartArgs.length&&!validatePrivacyRestartInvocation(privacyRestartInvocation))throw Error('Invalid privacy restart invocation')
 let privacyRestartFixture:ReturnType<typeof guardPrivacyRestart>|undefined
 const upgradeArgs = process.argv.filter(arg => arg.startsWith('--verify-upgrade-'))
 const upgradePhase: UpgradePhase | undefined = upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-seed' ? 'seed' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-check' ? 'check' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-rollback' ? 'rollback' : undefined
@@ -126,10 +128,13 @@ try {
   portable = portablePath !== null
   const profile = portablePath ?? (verifying ? process.env.IDLEPROJECT_VERIFY_PROFILE : undefined)
   if(privacyFixtureOnly)guardAccountPrivacyProfile(profile)
-  if(privacyRestartPhase)privacyRestartFixture=guardPrivacyRestart(profile)
+  if(privacyRestartPhase){
+    if(portable!==privacyRestartInvocation.portable)throw Error('Privacy restart portable identity mismatch')
+    privacyRestartFixture=guardPrivacyRestart(profile,privacyRestartInvocation)
+  }
   if (upgradePhase) upgradeFixture = guardUpgradeProfile(profile, portable, upgradePhase)
   if(restartPhase) restartFixture=guardCatalogRestart(profile,portable)
-  if(shouldCapturePortableVerification({packaged:app.isPackaged,portable,verifying,result:process.env.IDLEPROJECT_VERIFY_RESULT,specialPhase:!!(upgradePhase||restartPhase||privacyRestartPhase||privacyFixtureOnly)})){
+  if(shouldCapturePortableVerification({packaged:app.isPackaged,portable,verifying,result:process.env.IDLEPROJECT_VERIFY_RESULT,specialPhase:!!(upgradePhase||restartPhase||privacyFixtureOnly)})){
     guardAccountPrivacyProfile(profile)
     const output=createPortableVerificationConsole(dirname(profile!))
     globalThis.console=output.console

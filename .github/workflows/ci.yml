@@ -52,8 +52,9 @@ jobs:
       - run: pnpm test
         env:
           CATALOG_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-      - name: Verify interrupted Mod revocation recovery
-        run: node scripts/verify-revocation-restart.mjs
+      - name: Security evidence unit tests
+        if: runner.os == 'Linux'
+        run: node --test --test-concurrency=1 scripts/*.test.mjs
       - run: pnpm typecheck
       - run: pnpm build
       - name: Build and verify extension SDK example
@@ -73,15 +74,56 @@ jobs:
           sudo chown root:root "$helper"
           sudo chmod 4755 "$helper"
           test "$(stat -c '%u:%g:%a' "$helper")" = "0:0:4755"
-      - name: Real session isolation (Linux)
+      - name: Real Electron security evidence (Linux)
         if: runner.os == 'Linux'
-        run: xvfb-run -a pnpm verify:isolation
+        run: xvfb-run -a node scripts/run-source-security.mjs "$RUNNER_TEMP/source-security.json"
       - name: Developer UI Inspector native fixture (Windows)
         if: runner.os == 'Windows'
         run: node devtools/ui-inspector/verify-native.mjs
       - name: Developer UI Inspector real application fixture (Windows)
         if: runner.os == 'Windows'
         run: node devtools/ui-inspector/verify-app.mjs
-      - name: Real session isolation (Windows)
+      - name: Real Electron security evidence (Windows)
         if: runner.os == 'Windows'
-        run: pnpm verify:isolation
+        shell: pwsh
+        run: |
+          $shortTemp = node -p "require('node:fs').realpathSync.native(process.env.RUNNER_TEMP)"
+          if ($LASTEXITCODE -ne 0 -or $shortTemp.Length -gt 30 -or !(Test-Path -LiteralPath $shortTemp -PathType Container)) { throw 'Expected short runner temporary directory' }
+          $env:TEMP = $shortTemp
+          $env:TMP = $shortTemp
+          node scripts/run-source-security.mjs (Join-Path $env:RUNNER_TEMP 'source-security.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Electron security evidence failed' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: source-security-${{ runner.os }}
+          path: ${{ runner.temp }}/source-security.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  app-security:
+    name: App Security / Electron
+    needs: check
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Reject incomplete or unsuccessful matrix
+        env:
+          MATRIX_RESULT: ${{ needs.check.result }}
+        run: test "$MATRIX_RESULT" = success
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: source-security-*
+          path: ${{ runner.temp }}/source-security-evidence
+      - name: Require both native reports for this exact commit
+        run: node scripts/check-security-evidence.mjs source "$RUNNER_TEMP/source-security-evidence"

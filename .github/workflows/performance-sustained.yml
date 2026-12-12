@@ -5,6 +5,9 @@ on:
       - '.github/workflows/performance-sustained.yml'
       - 'scripts/*performance-sustained*'
       - 'scripts/record-performance-environment.ps1'
+      - 'scripts/verify-as4-performance-comparison.mjs'
+      - 'scripts/matched-performance-identity*.mjs'
+      - 'scripts/sustained-window-phase*.mjs'
       - 'src/main/index.ts'
       - 'src/main/views.ts'
       - 'src/main/metrics.ts'
@@ -17,6 +20,11 @@ on:
       - 'package.json'
       - 'pnpm-lock.yaml'
   workflow_dispatch:
+    inputs:
+      baseline_commit:
+        description: 'Optional exact ancestor commit for matched A/B performance'
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -26,10 +34,11 @@ jobs:
   sustained:
     name: Sustained core / Windows
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
@@ -39,21 +48,62 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Select matched or ordinary benchmark mode
+        id: mode
+        shell: pwsh
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          REQUESTED_BASE_SHA: ${{ inputs.baseline_commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = $env:REQUESTED_BASE_SHA
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            if ($env:PR_BASE_SHA -notmatch '^[a-f0-9]{40}$') { throw 'Invalid PR baseline' }
+            $changed = @(git diff --name-only $env:PR_BASE_SHA HEAD -- scripts/verify-as4-performance-comparison.mjs scripts/matched-performance-identity.mjs)
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect baseline' }
+            if ($changed.Count -gt 0) { $base = $env:PR_BASE_SHA }
+          }
+          if ($base -and $base -notmatch '^[a-f0-9]{40}$') { throw 'Expected full baseline commit SHA' }
+          "baseline=$base" >> $env:GITHUB_OUTPUT
+      - name: Matched benchmark identity tests
+        if: steps.mode.outputs.baseline != ''
+        run: node --test scripts/matched-performance-identity.test.mjs
+      - name: Compare exact baseline and candidate sequentially
+        if: steps.mode.outputs.baseline != ''
+        shell: pwsh
+        env:
+          BASELINE_SHA: ${{ steps.mode.outputs.baseline }}
+        run: |
+          node scripts/verify-as4-performance-comparison.mjs core (Join-Path $env:RUNNER_TEMP 'matched-core') $env:BASELINE_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Matched benchmark failed' }
+      - name: Upload matched measurements or sanitized failure evidence
+        if: always() && steps.mode.outputs.baseline != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: matched-core-performance-evidence
+          path: ${{ runner.temp }}/matched-core/
+          if-no-files-found: warn
+          retention-days: 90
       - name: Test sustained report gate
         run: node --test scripts/performance-sustained-gate.test.mjs
       - name: Build disposable verification variant
+        if: steps.mode.outputs.baseline == ''
         env:
           IDLEPROJECT_VERIFY_SUSTAINED_BUILD: '1'
         run: pnpm exec electron-vite build --config scripts/performance-sustained.config.mjs
       - name: Record runner context
+        if: steps.mode.outputs.baseline == ''
         shell: pwsh
         run: ./scripts/record-performance-environment.ps1 -Scenario sustained
       - name: Measure visible and hidden four-session workload
+        if: steps.mode.outputs.baseline == ''
         run: node scripts/verify-performance-sustained.mjs performance-sustained.json
       - name: Validate and summarize sustained measurements
+        if: steps.mode.outputs.baseline == ''
         run: node scripts/performance-sustained-gate.mjs performance-sustained.json
 
       - name: Upload reproducible benchmark evidence
+        if: steps.mode.outputs.baseline == ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: performance-sustained-evidence

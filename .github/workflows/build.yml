@@ -9,6 +9,7 @@ on:
         default: false
 permissions:
   contents: read
+  attestations: read
 jobs:
   package:
     if: github.event_name != 'workflow_dispatch' || !inputs.upgrade_probe
@@ -48,55 +49,6 @@ jobs:
           ARCH: ${{ matrix.arch }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: pnpm exec electron-builder "--$TARGET" "--$ARCH" --publish never
-      - name: Windows packaged application and real Portable smoke
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          # Chromium Cache Storage fails with deeply nested persistent partition paths.
-          # Keep the disposable smoke profile under the existing short runner temp root.
-          # This does not change the application's real Portable data location.
-          $shortTemp = node -p "require('node:fs').realpathSync.native(process.env.RUNNER_TEMP)"
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $shortTemp -PathType Container) -or $shortTemp.Length -gt 30) { throw 'Expected short runner temporary directory for Cache Storage verification' }
-          $env:TEMP = $shortTemp
-          $env:TMP = $shortTemp
-          Write-Host "Windows smoke temporary base length: $($shortTemp.Length)"
-          node scripts/verify-isolation.mjs dist/win-unpacked/IdleProject.exe
-          if ($LASTEXITCODE -ne 0) { throw 'Unpacked smoke failed' }
-          $portable = @(Get-ChildItem -LiteralPath dist -File -Filter '*-portable-x64.exe')
-          if ($portable.Count -ne 1) { throw 'Expected exactly one Portable artifact' }
-          node scripts/verify-isolation.mjs $portable[0].FullName --portable
-          if ($LASTEXITCODE -ne 0) { throw 'Portable smoke failed' }
-      - name: Configure packaged Electron sandbox on Linux runner
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          helper="dist/linux-unpacked/chrome-sandbox"
-          test -f "$helper"
-          sudo chown root:root "$helper"
-          sudo chmod 4755 "$helper"
-          test "$(stat -c '%u:%g:%a' "$helper")" = "0:0:4755"
-      - name: Linux packaged application smoke
-        if: runner.os == 'Linux'
-        run: xvfb-run -a node scripts/verify-isolation.mjs dist/linux-unpacked/idleproject
-      - name: macOS packaged application smoke
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          case "$ARCH" in
-            x64) app="dist/mac/IdleProject.app"; expected="x86_64" ;;
-            arm64) app="dist/mac-arm64/IdleProject.app"; expected="arm64" ;;
-            *) echo "Unsupported macOS architecture: $ARCH" >&2; exit 1 ;;
-          esac
-          executable="$app/Contents/MacOS/IdleProject"
-          test -x "$executable"
-          actual="$(lipo -archs "$executable")"
-          echo "Smoke executable: $executable; architecture: $actual; runner: $(uname -m)"
-          test "$actual" = "$expected"
-          test "$(uname -m)" = "$expected"
-          node scripts/verify-isolation.mjs "$executable"
       - name: Collect distribution and SBOM
         shell: bash
         env:
@@ -104,6 +56,71 @@ jobs:
         run: |
           node scripts/release-assets.mjs collect "$PLATFORM_ID"
           pnpm list --depth Infinity --json | node scripts/sbom.mjs "release-assets/sbom-$PLATFORM_ID.json"
+      - name: Test exact collected Windows Setup and Portable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $shortTemp = node -p "require('node:fs').realpathSync.native(process.env.RUNNER_TEMP)"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $shortTemp -PathType Container) -or $shortTemp.Length -gt 30) { throw 'Expected short runner temporary directory for Cache Storage verification' }
+          $env:TEMP = $shortTemp
+          $env:TMP = $shortTemp
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          foreach ($target in @('win-setup','win-portable')) {
+            $suffix = if ($target -eq 'win-setup') { 'setup' } else { 'portable' }
+            $catalogFolder = Join-Path $env:RUNNER_TEMP "catalog-evidence/catalog-transition-$target"
+            New-Item -ItemType Directory -Path $catalogFolder | Out-Null
+            node scripts/run-catalog-artifact-gate.mjs probe $target "release-assets/IdleProject-$version-$suffix-x64.exe" (Join-Path $catalogFolder 'catalog-transition.json')
+            if ($LASTEXITCODE -ne 0) { throw "Catalog transition failed: $target" }
+            $folder = Join-Path $env:RUNNER_TEMP "runtime-evidence/artifact-runtime-$target"
+            New-Item -ItemType Directory -Path $folder | Out-Null
+            node scripts/verify-artifact-runtime.mjs $target "release-assets/IdleProject-$version-$suffix-x64.exe" (Join-Path $folder 'artifact-runtime.json')
+            if ($LASTEXITCODE -ne 0) { throw "Artifact runtime failed: $target" }
+          }
+      - name: Test exact collected Linux AppImage payload
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          catalog_folder="$RUNNER_TEMP/catalog-evidence/catalog-transition-linux-appimage"
+          mkdir -p "$catalog_folder"
+          xvfb-run -a node scripts/run-catalog-artifact-gate.mjs probe linux-appimage "release-assets/IdleProject-$version-linux-x86_64.AppImage" "$catalog_folder/catalog-transition.json"
+          folder="$RUNNER_TEMP/runtime-evidence/artifact-runtime-linux-appimage"
+          mkdir -p "$folder"
+          xvfb-run -a node scripts/verify-artifact-runtime.mjs linux-appimage "release-assets/IdleProject-$version-linux-x86_64.AppImage" "$folder/artifact-runtime.json"
+      - name: Test exact collected macOS DMG
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          target="mac-$ARCH"
+          catalog_folder="$RUNNER_TEMP/catalog-evidence/catalog-transition-$target"
+          mkdir -p "$catalog_folder"
+          node scripts/run-catalog-artifact-gate.mjs probe "$target" "release-assets/IdleProject-$version-mac-$ARCH.dmg" "$catalog_folder/catalog-transition.json"
+          folder="$RUNNER_TEMP/runtime-evidence/artifact-runtime-$target"
+          mkdir -p "$folder"
+          node scripts/verify-artifact-runtime.mjs "$target" "release-assets/IdleProject-$version-mac-$ARCH.dmg" "$folder/artifact-runtime.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: catalog-evidence-${{ matrix.id }}
+          path: ${{ runner.temp }}/catalog-evidence/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: runtime-evidence-${{ matrix.id }}
+          path: ${{ runner.temp }}/runtime-evidence/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-${{ matrix.id }}
@@ -120,6 +137,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
@@ -133,6 +151,22 @@ jobs:
       - run: node scripts/release-assets.mjs finalize
       - name: Independently verify checksums
         run: cd release-assets && sha256sum -c SHA256SUMS.txt
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: runtime-evidence-*
+          path: runtime-evidence
+          merge-multiple: true
+      - name: Require all five exact packaged runtime reports
+        run: node scripts/check-security-evidence.mjs runtime runtime-evidence release-assets/SHA256SUMS.txt
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: catalog-evidence-*
+          path: catalog-evidence
+          merge-multiple: true
+      - name: Require all five catalog transitions from attested baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/run-catalog-artifact-gate.mjs verify catalog-evidence release-assets/SHA256SUMS.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: distribution-metadata

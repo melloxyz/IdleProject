@@ -3,6 +3,7 @@ import { readFileSync, lstatSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { guardAccountPrivacyProfile } from './accountPrivacyVerify'
+import { validatePrivacyRestartMarker, type PrivacyRestartInvocation } from '@shared/privacyRestartPolicy'
 import { liveViews, syncViews } from './views'
 import { saveSnapshot, retireAccounts, beginSessionClear, pendingRetirements, pendingSessionClears } from './persistence'
 import { partitionForAccount } from '@shared/partition'
@@ -11,14 +12,14 @@ import type { WorkspaceSnapshot } from '@shared/types'
 
 export type PrivacyRestartPhase='seed'|'interrupt'|'check'
 type Fixture={nonce:string;url:string}
-export function guardPrivacyRestart(profile:string|undefined):Fixture{
+export function guardPrivacyRestart(profile:string|undefined,invocation:PrivacyRestartInvocation):Fixture{
   guardAccountPrivacyProfile(profile)
-  if(app.isPackaged||!profile)throw Error('Source verification only')
+  if(!profile)throw Error('Missing isolated privacy restart profile')
   const path=join(dirname(profile),'privacy-restart.json')
   const stat=lstatSync(path)
   if(!stat.isFile()||stat.isSymbolicLink()||stat.size>1024)throw Error('Invalid restart fixture')
-  const data=JSON.parse(readFileSync(path,'utf8')) as Fixture
-  if(!/^[a-f0-9]{32}$/.test(data.nonce)||data.nonce!==process.env.IDLEPROJECT_PRIVACY_RESTART_NONCE||!/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(data.url))throw Error('Invalid restart fixture')
+  const data:unknown=JSON.parse(readFileSync(path,'utf8'))
+  if(!validatePrivacyRestartMarker(data,invocation))throw Error('Invalid restart fixture')
   return data
 }
 function assert(v:unknown,label:string):asserts v{if(!v)throw Error('AS2 recovery: '+label)}

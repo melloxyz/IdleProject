@@ -9,7 +9,9 @@ export function privacyContractReport(input){
   const providerValid=typeof provider?.available==='boolean'&&backend.includes(provider.legacyBackend)&&provider.assurance===(!provider.available?'unavailable':platform==='linux'?'unverified':'platform-available')
   const f=input.fixtureVerified===true
   const outputs=f&&input.outputScanVerified===true
-  const restart=input.privacyRestartVerified===true&&input.packaged===false
+  const r=input.privacyRestartEvidence
+  const packagedRestart=input.packaged===true&&typeof input.portable==='boolean'&&r?.schemaVersion===1&&r.suite==='privacy-restart'&&r.ok===true&&r.platform===platform&&r.arch===arch&&r.version===version&&r.packaged===true&&r.portable===input.portable&&Array.isArray(r.phases)&&r.phases.length===3&&r.phases[0]==='seed'&&r.phases[1]==='interrupt'&&r.phases[2]==='check'&&r.ordinaryRestart===true&&r.outputScan===true&&r.shutdown===true
+  const restart=(input.privacyRestartVerified===true&&input.packaged===false)||packagedRestart
   const persistence=input.persistenceVerified===true
   const flags=[f,f,f,f,f,f,restart&&input.catalogRestartVerified===true,f,f,f,f&&restart,outputs,outputs,outputs&&input.importVerified===true,outputs,outputs&&persistence&&restart&&providerValid&&input.importVerified===true]
   const checks=flags.map((passed,i)=>({id:'PRIV-'+String(i+1).padStart(2,'0'),status:passed?'pass':'not-run'}))
