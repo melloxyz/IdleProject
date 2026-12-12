@@ -414,14 +414,20 @@ public static class ModPickerControls {
     if ($server -and -not $server.WaitForExit(5000)) { $cleanupFailed=$true }
     $trustRemoved=$false
     if($certThumb){
-      $certPath='Cert:\CurrentUser\Root\'+$certThumb
+      $certPath='Cert:\LocalMachine\Root\'+$certThumb
       try {
         if(Test-Path -LiteralPath $certPath){Remove-Item -LiteralPath $certPath -Force}
         $trustRemoved=-not (Test-Path -LiteralPath $certPath)
         if(-not $trustRemoved){$cleanupFailed=$true}
       } catch {$cleanupFailed=$true}
     }
-    if($cleanupFailed -or ($appProcess -and -not $appProcess.HasExited)){$stage='cleanup-failed'}
+    if($fixtureRoot){
+      foreach($file in @('ca.key','leaf.key')){
+        $key=Join-Path $fixtureRoot $file
+        try{if(Test-Path -LiteralPath $key){Remove-Item -LiteralPath $key -Force}}catch{$cleanupFailed=$true}
+      }
+    }
+    if($cleanupFailed -or ($stage -eq 'complete' -and -not $trustRemoved) -or ($appProcess -and -not $appProcess.HasExited)){$stage='cleanup-failed'}
     # This is intentionally a different suite; it cannot satisfy any release gate.
     $result = [ordered]@{schemaVersion=1; suite='historical-native-mod-live-transition-feasibility'; status=$(if($stage -eq 'complete'){'pass'}else{'failed'}); stage=$stage; baselineVersion=$tag.Substring(1); baselineCommit=$commit; baselineSha256=$hash; probeSourceCommit=(git rev-parse HEAD); platform='win32'; arch='x64'; target='win-portable'; completed=@($steps.ToArray()); notRun=@('final-candidate-build','other-native-formats','full-artifact-gate'); candidateCommit='f7303950fe9de553e111604f396335e2a4808d05'; candidateSha256=$candidateHash; installedDigest=$installedDigest; tlsTrustRemoved=$trustRemoved}
     $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $Report -Encoding utf8

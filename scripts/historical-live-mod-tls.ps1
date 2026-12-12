@@ -29,12 +29,33 @@ try {
   if($LASTEXITCODE){throw 'CA encoding failed'}
 }finally{$ErrorActionPreference=$priorErrorPreference}
 Remove-Item -LiteralPath $caKey -Force
+# The runner is a dedicated ephemeral VM. Never change trust on a workstation.
+# LocalMachine avoids interactive CurrentUser root-approval UI; only the fresh
+# synthetic CA is installed, and its signing key has already been destroyed.
+$stage='https-trust-install'
+Write-Host 'TLS_STAGE trust-install'
+$principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+if(-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Disposable runner administrator required'}
 $cert=[Security.Cryptography.X509Certificates.X509Certificate2]::new($caDer)
-if(Test-Path -LiteralPath ('Cert:\CurrentUser\Root\'+$cert.Thumbprint)){throw 'Unexpected existing synthetic CA'}
 $certThumb=$cert.Thumbprint
-$certImported=Import-Certificate -FilePath $caDer -CertStoreLocation 'Cert:\CurrentUser\Root'
-if($certImported.Thumbprint -ne $certThumb){throw 'Unexpected imported certificate'}
+if($certThumb -notmatch '^[0-9A-F]{40}$'){throw 'Invalid CA thumbprint'}
+$certPath='Cert:\LocalMachine\Root\'+$certThumb
+if(Test-Path -LiteralPath $certPath){$certThumb=$null;throw 'Unexpected existing synthetic CA'}
+$certUtil=Join-Path $env:SystemRoot 'System32\certutil.exe'
+if(-not(Test-Path -LiteralPath $certUtil -PathType Leaf)){throw 'Windows certutil missing'}
+$install=Start-Process -FilePath $certUtil -ArgumentList @('-addstore','Root',('"{0}"' -f $caDer)) -WindowStyle Hidden -PassThru
+$null=$install.Handle
+if(-not $install.WaitForExit(30000)){
+  $install.Kill()
+  if(-not $install.WaitForExit(5000)){throw 'Owned certificate installer did not exit'}
+  throw 'Certificate installation timed out'
+}
+if($install.ExitCode -ne 0 -or -not(Test-Path -LiteralPath $certPath)){throw 'Certificate installation failed'}
+$trusted=Get-Item -LiteralPath $certPath
+if($trusted.Thumbprint -ne $certThumb -or $trusted.HasPrivateKey){throw 'Unexpected trusted certificate'}
 $steps.Add('disposable-ca-installed')
+$stage='https-server-start'
+Write-Host 'TLS_STAGE server-start'
 $fixtureScript=Join-Path $PSScriptRoot 'historical-live-mod-fixture.mjs'
 node $fixtureScript package $fixtureRoot
 if($LASTEXITCODE){throw 'Fixture package generation failed'}
@@ -44,9 +65,11 @@ $nodeExe=Get-Command node.exe -CommandType Application -ErrorAction Stop | Selec
 $server=Start-Process -FilePath $nodeExe -ArgumentList @(('"{0}"' -f $fixtureScript),'serve',('"{0}"' -f $fixtureRoot)) -PassThru -WindowStyle Hidden
 $null=$server.Handle
 $null=Wait-Until {if($server.HasExited){throw 'HTTPS server exited'};Test-Path -LiteralPath (Join-Path $fixtureRoot 'ready.txt')} 'loopback HTTPS ready'
+Write-Host 'TLS_STAGE server-ready'
 function Start-LiveAccounts([string]$Prefix){
   foreach($letter in @('A','B')){
     $phase=$Prefix+'-'+$letter
+    Write-Host ("TLS_STAGE receipt-"+$phase)
     [IO.File]::WriteAllText((Join-Path $fixtureRoot 'phase.txt'),$phase,[Text.Encoding]::ASCII)
     Click-Named @('AS4 Fixture '+$letter)
     Click-Named @('Iniciar','Start') 'MenuItem'
