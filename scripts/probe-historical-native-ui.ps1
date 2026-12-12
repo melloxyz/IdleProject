@@ -35,19 +35,14 @@ function Wait-Until([scriptblock]$Probe,[string]$Label,[int]$Seconds=30) {
     } while ([datetime]::UtcNow -lt $until)
     throw "Timeout: $Label"
 }
-function Find-Control([string[]]$Names,[string]$Kind,[bool]$NativeDialog=$false) {
+function Find-Control([string[]]$Names,[string]$Kind) {
     $appProcess.Refresh()
     $controlType = switch ($Kind) {
         'Button' { [System.Windows.Automation.ControlType]::Button }
         'TabItem' { [System.Windows.Automation.ControlType]::TabItem }
         default { throw 'Unsupported accessible control type' }
     }
-    $p = [System.Windows.Automation.PropertyCondition]::new($ae::ProcessIdProperty,$appProcess.Id)
-    $windows = if ($NativeDialog) {
-        $ae::RootElement.FindAll($children,$p) | Where-Object { $_.Current.ClassName -eq '#32770' }
-    } else {
-        $ae::FromHandle($appProcess.MainWindowHandle)
-    }
+    $windows = @($ae::FromHandle($mainWindow))
     $matches = @()
     foreach ($window in $windows) {
         foreach ($name in $Names) {
@@ -74,6 +69,35 @@ function Click-Named([string[]]$Names,[string]$Kind='Button') {
     Invoke-Control $control
 }
 try {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Collections.Generic;
+public static class HistoricalNativeDialog {
+ public delegate bool EnumCallback(IntPtr h, IntPtr l);
+ [DllImport("user32.dll")] static extern bool EnumWindows(EnumCallback f, IntPtr l);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+ [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h,uint command);
+ [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder s,int n);
+ [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
+ [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+ static bool Owned(IntPtr h,IntPtr owner,uint p) {
+  uint a,b; GetWindowThreadProcessId(h,out a); GetWindowThreadProcessId(owner,out b);
+  var s=new StringBuilder(256); GetClassName(h,s,256);
+  return a==p && b==p && GetWindow(h,4)==owner && s.ToString()=="#32770" && IsWindowVisible(h);
+ }
+ public static IntPtr[] Find(IntPtr owner,uint p) {
+  var list=new List<IntPtr>();
+  EnumWindows(delegate(IntPtr h,IntPtr l){if(Owned(h,owner,p))list.Add(h);return true;},IntPtr.Zero);
+  return list.ToArray();
+ }
+ public static bool Dismiss(IntPtr h,IntPtr owner,uint p) {
+  return Owned(h,owner,p) && PostMessage(h,0x0010,IntPtr.Zero,IntPtr.Zero);
+ }
+}
+"@
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
     $ae = [System.Windows.Automation.AutomationElement]
@@ -92,6 +116,9 @@ try {
         $found = @(Get-Process -Name IdleProject -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })
         if ($found.Count -eq 1) { $found[0] }
     } 'native window' 90
+    $mainWindow = $appProcess.MainWindowHandle
+    $null = $appProcess.Handle
+    $null = $launcher.Handle
     if (-not (Test-Path -LiteralPath $profile -PathType Container)) { throw 'Portable profile not created' }
     $steps.Add('ordinary-launch')
     $stage = 'settings'
@@ -100,8 +127,12 @@ try {
     $steps.Add('extensions-tab')
     $stage = 'file-picker'
     Click-Named @('Instalar ou atualizar','Install or update')
-    $cancel = Wait-Until { Find-Control @('Cancel','Cancelar') 'Button' $true } 'native file dialog cancel'
-    Invoke-Control $cancel
+    $dialog = Wait-Until {
+        $dialogs = @([HistoricalNativeDialog]::Find($mainWindow,$appProcess.Id))
+        if ($dialogs.Count -eq 1) { $dialogs[0] }
+    } 'owned native file dialog'
+    if (-not [HistoricalNativeDialog]::Dismiss($dialog,$mainWindow,$appProcess.Id)) { throw 'Owned dialog close failed' }
+    $null = Wait-Until { -not [HistoricalNativeDialog]::IsWindow($dialog) } 'native dialog closed'
     $null = Wait-Until { Find-Control @('Instalar ou atualizar','Install or update') 'Button' } 'extension UI after cancel'
     $steps.Add('native-picker-cancel')
     $stage = 'shutdown'
