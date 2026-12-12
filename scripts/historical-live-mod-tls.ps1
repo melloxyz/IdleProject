@@ -3,7 +3,8 @@ if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted
 $stage='https-fixture'
 $fixtureRoot=Join-Path $root 'tls'
 New-Item -ItemType Directory -Path $fixtureRoot|Out-Null
-$openssl=(Get-Command openssl.exe -CommandType Application -ErrorAction Stop).Source
+$openssl=Get-Command openssl.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1 -ExpandProperty Source
+if(-not (Test-Path -LiteralPath $openssl -PathType Leaf)){throw 'OpenSSL executable missing'}
 $caKey=Join-Path $fixtureRoot 'ca.key'
 $caPem=Join-Path $fixtureRoot 'ca.pem'
 $caDer=Join-Path $fixtureRoot 'ca.cer'
@@ -39,7 +40,8 @@ node $fixtureScript package $fixtureRoot
 if($LASTEXITCODE){throw 'Fixture package generation failed'}
 $fixture=Join-Path $fixtureRoot 'synthetic.idleext'
 $packageHash=(Get-FileHash -LiteralPath $fixture).Hash.ToLowerInvariant()
-$server=Start-Process -FilePath (Get-Command node.exe -CommandType Application).Source -ArgumentList @($fixtureScript,'serve',$fixtureRoot) -PassThru -WindowStyle Hidden
+$nodeExe=Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1 -ExpandProperty Source
+$server=Start-Process -FilePath $nodeExe -ArgumentList @(('"{0}"' -f $fixtureScript),'serve',('"{0}"' -f $fixtureRoot)) -PassThru -WindowStyle Hidden
 $null=$server.Handle
 $null=Wait-Until {if($server.HasExited){throw 'HTTPS server exited'};Test-Path -LiteralPath (Join-Path $fixtureRoot 'ready.txt')} 'loopback HTTPS ready'
 function Start-LiveAccounts([string]$Prefix){
