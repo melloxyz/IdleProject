@@ -37,9 +37,9 @@ jobs:
           New-Item -ItemType Directory -Path $source,$candidate,$out | Out-Null
           gh release download v0.4.34 --repo melloxyz/IdleProject --dir $source --pattern SHA256SUMS.txt --pattern IdleProject-0.4.34-portable-x64.exe
           if ($LASTEXITCODE -ne 0) { throw 'Baseline download failed' }
-          $run = gh run view 48910077294 --repo melloxyz/IdleProject --json headSha,conclusion,status,workflowName | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $run.headSha -ne 'f7303950fe9de553e111604f396335e2a4808d05' -or $run.conclusion -ne 'success' -or $run.status -ne 'completed' -or $run.workflowName -ne 'Build distribution') { throw 'Candidate build identity mismatch' }
-          gh run download 48910077294 --repo melloxyz/IdleProject -n release-win-x64 -D $candidate
+          $run = gh run view 49046186425 --repo melloxyz/IdleProject --json headSha,conclusion,status,workflowName | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.headSha -ne '2f299fc6703abb6003cd01c9368b8adefe89f083' -or $run.conclusion -ne 'success' -or $run.status -ne 'completed' -or $run.workflowName -ne 'Build distribution') { throw 'Candidate build identity mismatch' }
+          gh run download 49046186425 --repo melloxyz/IdleProject -n release-win-x64 -D $candidate
           if ($LASTEXITCODE -ne 0) { throw 'Candidate download failed' }
           & ./scripts/probe-historical-live-mod.ps1 -Artifact (Join-Path $source 'IdleProject-0.4.34-portable-x64.exe') -Manifest (Join-Path $source 'SHA256SUMS.txt') -Candidate (Join-Path $candidate 'IdleProject-0.4.35-portable-x64.exe') -Report (Join-Path $out 'feasibility.json')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

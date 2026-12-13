@@ -25,7 +25,7 @@ $exe = Join-Path $root 'IdleProject-0.4.34-portable-x64.exe'
 Copy-Item -LiteralPath $Artifact -Destination $exe
 if ((Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $hash) { throw 'Staged artifact mismatch' }
 $profile = Join-Path $root 'IdleProject-data'
-$candidateHash='34dcef496d6f81add9e8826ff453d01e918ef2e74a406d29280206f4cb29e877'
+$candidateHash='61231aef35551ed3769e49de03516a724125c4ff4c3653581621d3363e32b7d7'
 if((Get-FileHash -LiteralPath $Candidate).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Candidate hash mismatch'}
 $stage = 'initialize'
 $primaryFailureStage=$null
@@ -357,7 +357,7 @@ public static class ModPickerControls {
         (Get-FileHash -LiteralPath $Artifact).Hash.ToLowerInvariant() -ne $hash) { throw 'Artifact changed' }
     $steps.Add('baseline-graceful-shutdown')
     $stage='candidate-identity'
-    $candidateHash='34dcef496d6f81add9e8826ff453d01e918ef2e74a406d29280206f4cb29e877'
+    $candidateHash='61231aef35551ed3769e49de03516a724125c4ff4c3653581621d3363e32b7d7'
     if((Get-FileHash -LiteralPath $candidate).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Candidate hash mismatch'}
     $nextExe=Join-Path $root 'IdleProject-0.4.35-portable-x64.exe'
     Copy-Item -LiteralPath $candidate -Destination $nextExe
@@ -402,21 +402,13 @@ public static class ModPickerControls {
     Assert-LivePanel $true
     $steps.Add('candidate-explicit-A-reconsent')
     $steps.Add('candidate-live-A-B-positive')
-    $stage='candidate-close-live-accounts'
-    Click-Named @('Salvar','Save')
-    $null=Wait-Until {Find-Control @('Parar esta aba','Stop this tab') 'Button'} 'candidate fixture tab stop action'
-    Click-Named @('Parar esta aba','Stop this tab')
-    Click-Named @('Configurações','Settings')
-    Click-Named @('Extensões','Extensions') 'TabItem'
-    Select-Account A $true
-    Assert-LivePanel $false
-    Select-Account B $true
-    Assert-LivePanel $false
-    Assert-Consents @($a.accountId,$b.accountId)
-    Click-Named @('Salvar','Save')
-    $steps.Add('candidate-live-accounts-closed')
-    $stage='candidate-shutdown'
-    if(-not $appProcess.CloseMainWindow()){throw 'Candidate normal close failed'}
+    # Windows close-to-tray is intentional while accounts are running.
+    # Use the ordinary explicit Quit action, not CloseMainWindow, to test shutdown.
+    $stage='candidate-explicit-quit-active'
+    Click-Named @('Geral','General') 'TabItem'
+    $quit=Wait-Until {Find-Control @('Sair','Quit') 'Button'} 'explicit quit action'
+    $quitWatch=[Diagnostics.Stopwatch]::StartNew()
+    Invoke-Control $quit
     if(-not $appProcess.WaitForExit(30000)){
       $ownedDialogs=@([HistoricalNativeDialog]::Find($mainWindow,$appProcess.Id))
       Write-Host ('SHUTDOWN_DIAGNOSTIC ownedNativeDialogs='+$ownedDialogs.Count)
@@ -425,6 +417,9 @@ public static class ModPickerControls {
     if($appProcess.ExitCode -ne 0){throw 'Candidate exit code nonzero'}
     if(-not $launcher.WaitForExit(30000) -or $launcher.ExitCode -ne 0){throw 'Candidate launcher shutdown failed'}
     $null=Wait-Until { -not (Get-Process -Name IdleProject -ErrorAction SilentlyContinue) } 'candidate processes exited'
+    $quitWatch.Stop()
+    Write-Host ('EXPLICIT_QUIT_MS '+$quitWatch.ElapsedMilliseconds)
+    $steps.Add('candidate-explicit-active-quit')
     $steps.Add('candidate-graceful-shutdown')
     Assert-Consents @($a.accountId,$b.accountId)
     if((Get-FileHash -LiteralPath $nextExe).Hash.ToLowerInvariant() -ne $candidateHash -or (Get-FileHash -LiteralPath $candidate).Hash.ToLowerInvariant() -ne $candidateHash -or (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $hash -or (Get-FileHash -LiteralPath $Artifact).Hash.ToLowerInvariant() -ne $hash){throw 'Artifact changed'}
@@ -463,7 +458,7 @@ public static class ModPickerControls {
     if(($stage -eq 'complete' -and -not $trustRemoved) -or ($appProcess -and -not $appProcess.HasExited) -or ($launcher -and -not $launcher.HasExited)){$cleanupFailed=$true}
     if($cleanupFailed){$stage='cleanup-failed'}
     # This is intentionally a different suite; it cannot satisfy any release gate.
-    $result = [ordered]@{schemaVersion=1; suite='historical-native-mod-live-transition-feasibility'; status=$(if($stage -eq 'complete'){'pass'}else{'failed'}); stage=$stage; baselineVersion=$tag.Substring(1); baselineCommit=$commit; baselineSha256=$hash; probeSourceCommit=(git rev-parse HEAD); platform='win32'; arch='x64'; target='win-portable'; completed=@($steps.ToArray()); notRun=@('final-candidate-build','other-native-formats','full-artifact-gate','candidate-shutdown-with-running-accounts'); candidateCommit='f7303950fe9de553e111604f396335e2a4808d05'; candidateSha256=$candidateHash; installedDigest=$installedDigest; tlsTrustRemoved=$trustRemoved; primaryFailureStage=$primaryFailureStage; cleanupFailed=$cleanupFailed}
+    $result = [ordered]@{schemaVersion=1; suite='historical-native-mod-live-transition-feasibility'; status=$(if($stage -eq 'complete'){'pass'}else{'failed'}); stage=$stage; baselineVersion=$tag.Substring(1); baselineCommit=$commit; baselineSha256=$hash; probeSourceCommit=(git rev-parse HEAD); platform='win32'; arch='x64'; target='win-portable'; completed=@($steps.ToArray()); notRun=@('final-candidate-build','other-native-formats','full-artifact-gate'); candidateCommit='2f299fc6703abb6003cd01c9368b8adefe89f083'; candidateSha256=$candidateHash; installedDigest=$installedDigest; tlsTrustRemoved=$trustRemoved; primaryFailureStage=$primaryFailureStage; cleanupFailed=$cleanupFailed}
     $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $Report -Encoding utf8
     Write-Output "Historical live Mod feasibility stage: $stage"
     if($stage -eq 'cleanup-failed' -and -not $primaryFailureStage){throw 'Disposable cleanup failed'}
