@@ -149,6 +149,22 @@ public static class HistoricalNativeDialog {
             Remove-Item -LiteralPath ("Env:" + $item.Name)
         }
     }
+    $stage='reader-preflight'
+    $readerElectron=node -p "require('electron/package.json').version"
+    if($LASTEXITCODE -ne 0 -or $readerElectron -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$'){throw 'Invalid independent reader Electron version'}
+    # Electron can be lazily installed; electron-builder does not guarantee a stock dist.
+    # Use the locked dependency's own resolver, including its checksum-verified installation.
+    $resolved=@(node -p "require('electron')")
+    if($LASTEXITCODE -ne 0 -or $resolved.Count -lt 1){throw 'Independent reader Electron resolution failed'}
+    $engine=$resolved[-1].Trim()
+    $packagePath=node -p "require('node:fs').realpathSync(require.resolve('electron/package.json'))"
+    if($LASTEXITCODE -ne 0){throw 'Electron package resolution failed'}
+    $expectedEngine=Join-Path (Split-Path -Parent $packagePath) 'dist\electron.exe'
+    if(-not(Test-Path -LiteralPath $engine -PathType Leaf) -or -not(Test-Path -LiteralPath $expectedEngine -PathType Leaf)){throw 'Stock Electron executable missing'}
+    $actualEngine=node -p "require('node:fs').realpathSync(process.argv[1])" $engine
+    if($LASTEXITCODE -ne 0 -or $actualEngine -ine $expectedEngine){throw 'Independent reader executable identity mismatch'}
+    $engine=$actualEngine
+    Write-Host ('STOCK_READER_READY Electron '+$readerElectron)
     $stage = 'launch'
     $launcher = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList '--force-renderer-accessibility' -PassThru
     $appProcess = Wait-Until {
@@ -297,9 +313,7 @@ public static class HistoricalNativeDialog {
     Get-ChildItem -LiteralPath $source -Force | ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination $destination -Recurse -Force}
     if((Inventory $destination) -ne $before){throw 'Copied profile inventory mismatch'}
     $steps.Add('partition-copy-exact')
-    $readerElectron=node -p "require('electron/package.json').version"
-    if($LASTEXITCODE -ne 0 -or $readerElectron -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$'){throw 'Invalid independent reader Electron version'}
-    $engine=(Resolve-Path 'node_modules/electron/dist/electron.exe').Path
+
     $script=Join-Path $PSScriptRoot 'historical-storage-reader.cjs'
     foreach($pair in @(@('audit-empty-A','A'),@('audit-check-B','B'),@('audit-empty-C','C'))){
       $stage=[string]$pair[0]
