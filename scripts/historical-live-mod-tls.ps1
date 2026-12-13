@@ -1,5 +1,5 @@
 ﻿# Only dot-sourced by the guarded hosted live Mod pilot.
-if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_WORKFLOW -ne 'Historical live Mod feasibility' -or $env:GITHUB_REPOSITORY -ne 'melloxyz/IdleProject' -or $env:GITHUB_HEAD_REF -ne 'feat/as4-distribution-security' -or $env:GITHUB_EVENT_NAME -ne 'pull_request' -or $env:RUNNER_OS -ne 'Windows'){throw 'Hosted pilot only'}
+if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_REPOSITORY -ne 'melloxyz/IdleProject' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64' -or (-not $pilot -and -not $collected)){throw 'Hosted historical runner only'}
 $stage='https-fixture'
 $fixtureRoot=Join-Path $root 'tls'
 New-Item -ItemType Directory -Path $fixtureRoot|Out-Null

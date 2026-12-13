@@ -1,17 +1,39 @@
 ﻿# Hosted live Mod transition pilot; NOT full artifact-security acceptance evidence.
 # Uses the actual published Portable executable and the Windows accessibility API.
 param([Parameter(Mandatory)][string]$Artifact,[Parameter(Mandatory)][string]$Manifest,
-      [Parameter(Mandatory)][string]$Report,[Parameter(Mandatory)][string]$Candidate)
+      [Parameter(Mandatory)][string]$Report,[Parameter(Mandatory)][string]$Candidate,
+      [Parameter(Mandatory)][string]$CandidateCommit,[Parameter(Mandatory)][string]$CandidateHash,
+      [Parameter(Mandatory)][string]$BaselineTag,[Parameter(Mandatory)][string]$BaselineCommit)
 $ErrorActionPreference = 'Stop'
+# The caller must be a disposable, same-repository hosted Windows job.
+$pilot=$env:GITHUB_WORKFLOW -eq 'Historical live Mod feasibility' -and $env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:GITHUB_HEAD_REF -eq 'feat/as4-distribution-security'
+$collected=($env:GITHUB_WORKFLOW -eq 'Build distribution' -and $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:GITHUB_REF -eq 'refs/heads/feat/as4-distribution-security') -or ($env:GITHUB_WORKFLOW -eq 'Release' -and $env:GITHUB_EVENT_NAME -in @('push','workflow_dispatch') -and $env:GITHUB_REF -match '^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$')
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
     $env:GITHUB_REPOSITORY -ne 'melloxyz/IdleProject' -or $env:RUNNER_OS -ne 'Windows' -or
-    $env:RUNNER_ARCH -ne 'X64' -or $env:GITHUB_EVENT_NAME -ne 'pull_request' -or
-    $env:GITHUB_HEAD_REF -ne 'feat/as4-distribution-security' -or
-    $env:GITHUB_WORKFLOW -ne 'Historical live Mod feasibility') { throw 'Disposable hosted Windows PR runner required' }
-$tag = 'v0.4.34'
-$commit = '619781e1178fb266033c119c04fff99a7f80a05c'
-if ((git rev-parse "refs/tags/$tag^{commit}") -ne $commit -or $LASTEXITCODE -ne 0) { throw 'Baseline identity mismatch' }
-if ((git status --porcelain --untracked-files=all) -or $LASTEXITCODE -ne 0) { throw 'Clean source required' }
+    $env:RUNNER_ARCH -ne 'X64' -or (-not $pilot -and -not $collected)) { throw 'Disposable hosted Windows historical runner required' }
+if($CandidateCommit -cnotmatch '^[a-f0-9]{40}$' -or $CandidateHash -cnotmatch '^[a-f0-9]{64}$' -or $BaselineCommit -cnotmatch '^[a-f0-9]{40}$' -or $BaselineTag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$'){throw 'Invalid artifact identity'}
+$sourceCommit=(git rev-parse HEAD)
+if($LASTEXITCODE -ne 0 -or $sourceCommit -cnotmatch '^[a-f0-9]{40}$'){throw 'Invalid checkout identity'}
+$dirty=git status --porcelain --untracked-files=all
+if($LASTEXITCODE -ne 0 -or $dirty){throw 'Clean source required'}
+if($collected -and ($CandidateCommit -ne $sourceCommit -or $sourceCommit -ne $env:GITHUB_SHA)){throw 'Collected candidate must match exact source'}
+git merge-base --is-ancestor $CandidateCommit $sourceCommit
+if($LASTEXITCODE){throw 'Candidate source not an ancestor of probe'}
+$tag=$BaselineTag
+$commit=$BaselineCommit
+if((git rev-parse "refs/tags/$tag^{commit}") -ne $commit -or $LASTEXITCODE){throw 'Baseline identity mismatch'}
+git merge-base --is-ancestor $commit $CandidateCommit
+if($LASTEXITCODE -or $commit -eq $CandidateCommit){throw 'Invalid baseline ancestry'}
+$version=(Get-Content package.json -Raw|ConvertFrom-Json).version
+$versionPolicy="import { compareVersions,releaseChannel } from './scripts/release-policy.mjs'; if (releaseChannel(process.argv[1]) !== 'stable' || compareVersions(process.argv[2],process.argv[1]) <= 0) process.exit(1)"
+node --input-type=module -e $versionPolicy ($tag.Substring(1)) $version
+if($LASTEXITCODE -ne 0){throw 'Expected earlier stable baseline'}
+$builtVersion=(git show ($CandidateCommit+':package.json')|Out-String|ConvertFrom-Json).version
+if($LASTEXITCODE -ne 0 -or $builtVersion -cne $version){throw 'Candidate version mismatch'}
+if($collected -and $env:GITHUB_WORKFLOW -eq 'Release' -and $env:GITHUB_REF -cne ('refs/tags/v'+$version)){throw 'Release tag mismatch'}
+$oldName='IdleProject-'+$tag.Substring(1)+'-portable-x64.exe'
+$nextName='IdleProject-'+$version+'-portable-x64.exe'
+if([IO.Path]::GetFileName($Artifact) -cne $oldName -or [IO.Path]::GetFileName($Candidate) -cne $nextName){throw 'Unexpected artifact filename'}
 node scripts/release-trust.mjs verify $Artifact $Manifest $tag $commit
 if ($LASTEXITCODE -ne 0) { throw 'Baseline attestation failed' }
 $hash = (Get-FileHash -LiteralPath $Artifact -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -19,14 +41,13 @@ if (Get-Process -Name IdleProject -ErrorAction SilentlyContinue) { throw 'Existi
 $shortTemp = node -p "require('node:fs').realpathSync.native(process.env.RUNNER_TEMP)"
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $shortTemp -PathType Container) -or $shortTemp.Length -gt 30) { throw 'Short runner temp required' }
 $env:TEMP=$shortTemp; $env:TMP=$shortTemp
+if((Get-FileHash -LiteralPath $Candidate).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Candidate hash mismatch'}
 $root = Join-Path $shortTemp ('ipu-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $root | Out-Null
-$exe = Join-Path $root 'IdleProject-0.4.34-portable-x64.exe'
+$exe = Join-Path $root $oldName
 Copy-Item -LiteralPath $Artifact -Destination $exe
 if ((Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $hash) { throw 'Staged artifact mismatch' }
 $profile = Join-Path $root 'IdleProject-data'
-$candidateHash='61231aef35551ed3769e49de03516a724125c4ff4c3653581621d3363e32b7d7'
-if((Get-FileHash -LiteralPath $Candidate).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Candidate hash mismatch'}
 $stage = 'initialize'
 $primaryFailureStage=$null
 $primaryFailure=$null
@@ -357,9 +378,8 @@ public static class ModPickerControls {
         (Get-FileHash -LiteralPath $Artifact).Hash.ToLowerInvariant() -ne $hash) { throw 'Artifact changed' }
     $steps.Add('baseline-graceful-shutdown')
     $stage='candidate-identity'
-    $candidateHash='61231aef35551ed3769e49de03516a724125c4ff4c3653581621d3363e32b7d7'
     if((Get-FileHash -LiteralPath $candidate).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Candidate hash mismatch'}
-    $nextExe=Join-Path $root 'IdleProject-0.4.35-portable-x64.exe'
+    $nextExe=Join-Path $root $nextName
     Copy-Item -LiteralPath $candidate -Destination $nextExe
     if((Get-FileHash -LiteralPath $nextExe).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Staged candidate mismatch'}
     $stage='candidate-launch'
@@ -428,6 +448,10 @@ public static class ModPickerControls {
     $steps.Add('candidate-graceful-shutdown')
     Assert-Consents @($a.accountId,$b.accountId)
     if((Get-FileHash -LiteralPath $nextExe).Hash.ToLowerInvariant() -ne $candidateHash -or (Get-FileHash -LiteralPath $candidate).Hash.ToLowerInvariant() -ne $candidateHash -or (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $hash -or (Get-FileHash -LiteralPath $Artifact).Hash.ToLowerInvariant() -ne $hash){throw 'Artifact changed'}
+    $afterCommit=git rev-parse HEAD
+    if($LASTEXITCODE -ne 0 -or $afterCommit -ne $sourceCommit){throw 'Probe source changed'}
+    $afterStatus=git status --porcelain --untracked-files=all
+    if($LASTEXITCODE -ne 0 -or $afterStatus){throw 'Probe checkout changed'}
     $stage = 'complete'
 } catch {
     $primaryFailureStage=$stage
@@ -463,7 +487,9 @@ public static class ModPickerControls {
     if(($stage -eq 'complete' -and -not $trustRemoved) -or ($appProcess -and -not $appProcess.HasExited) -or ($launcher -and -not $launcher.HasExited)){$cleanupFailed=$true}
     if($cleanupFailed){$stage='cleanup-failed'}
     # This is intentionally a different suite; it cannot satisfy any release gate.
-    $result = [ordered]@{schemaVersion=1; suite='historical-native-mod-live-transition-feasibility'; status=$(if($stage -eq 'complete'){'pass'}else{'failed'}); stage=$stage; baselineVersion=$tag.Substring(1); baselineCommit=$commit; baselineSha256=$hash; probeSourceCommit=(git rev-parse HEAD); platform='win32'; arch='x64'; target='win-portable'; completed=@($steps.ToArray()); notRun=@('final-candidate-build','other-native-formats','full-artifact-gate','candidate-explicit-quit-with-live-https-mods'); candidateCommit='2f299fc6703abb6003cd01c9368b8adefe89f083'; candidateSha256=$candidateHash; installedDigest=$installedDigest; tlsTrustRemoved=$trustRemoved; primaryFailureStage=$primaryFailureStage; cleanupFailed=$cleanupFailed}
+    $notRun=@('other-native-formats','full-artifact-gate','candidate-explicit-quit-with-live-https-mods')
+    if($CandidateCommit -ne $sourceCommit){$notRun=@('final-candidate-build')+$notRun}
+    $result = [ordered]@{schemaVersion=1; suite='historical-native-mod-live-transition-feasibility'; status=$(if($stage -eq 'complete'){'pass'}else{'failed'}); stage=$stage; baselineVersion=$tag.Substring(1); baselineCommit=$commit; baselineSha256=$hash; probeSourceCommit=$sourceCommit; platform='win32'; arch='x64'; target='win-portable'; completed=@($steps.ToArray()); notRun=$notRun; candidateCommit=$CandidateCommit; candidateVersion=$version; candidateSha256=$candidateHash; installedDigest=$installedDigest; tlsTrustRemoved=$trustRemoved; primaryFailureStage=$primaryFailureStage; cleanupFailed=$cleanupFailed}
     $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $Report -Encoding utf8
     Write-Output "Historical live Mod feasibility stage: $stage"
     if($stage -eq 'cleanup-failed' -and -not $primaryFailureStage){throw 'Disposable cleanup failed'}

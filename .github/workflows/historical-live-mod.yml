@@ -41,7 +41,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $run.headSha -ne '2f299fc6703abb6003cd01c9368b8adefe89f083' -or $run.conclusion -ne 'success' -or $run.status -ne 'completed' -or $run.workflowName -ne 'Build distribution') { throw 'Candidate build identity mismatch' }
           gh run download 49046186425 --repo melloxyz/IdleProject -n release-win-x64 -D $candidate
           if ($LASTEXITCODE -ne 0) { throw 'Candidate download failed' }
-          & ./scripts/probe-historical-live-mod.ps1 -Artifact (Join-Path $source 'IdleProject-0.4.34-portable-x64.exe') -Manifest (Join-Path $source 'SHA256SUMS.txt') -Candidate (Join-Path $candidate 'IdleProject-0.4.35-portable-x64.exe') -Report (Join-Path $out 'feasibility.json')
+          & ./scripts/probe-historical-live-mod.ps1 -Artifact (Join-Path $source 'IdleProject-0.4.34-portable-x64.exe') -Manifest (Join-Path $source 'SHA256SUMS.txt') -Candidate (Join-Path $candidate 'IdleProject-0.4.35-portable-x64.exe') -Report (Join-Path $out 'feasibility.json') -CandidateCommit '2f299fc6703abb6003cd01c9368b8adefe89f083' -CandidateHash '61231aef35551ed3769e49de03516a724125c4ff4c3653581621d3363e32b7d7' -BaselineTag 'v0.4.34' -BaselineCommit '619781e1178fb266033c119c04fff99a7f80a05c'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
