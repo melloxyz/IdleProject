@@ -3,7 +3,8 @@
 param([Parameter(Mandatory)][string]$Artifact,[Parameter(Mandatory)][string]$Manifest,
       [Parameter(Mandatory)][string]$Report,[Parameter(Mandatory)][string]$Candidate,
       [Parameter(Mandatory)][string]$CandidateCommit,[Parameter(Mandatory)][string]$CandidateHash,
-      [Parameter(Mandatory)][string]$BaselineTag,[Parameter(Mandatory)][string]$BaselineCommit)
+      [Parameter(Mandatory)][string]$BaselineTag,[Parameter(Mandatory)][string]$BaselineCommit,
+      [ValidateSet('win-portable','win-setup')][string]$Target='win-portable')
 $ErrorActionPreference = 'Stop'
 # The caller must be a disposable, same-repository hosted Windows job.
 $pilot=$env:GITHUB_WORKFLOW -eq 'Historical live Mod feasibility' -and $env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:GITHUB_HEAD_REF -eq 'feat/as4-distribution-security'
@@ -31,8 +32,12 @@ if($LASTEXITCODE -ne 0){throw 'Expected earlier stable baseline'}
 $builtVersion=(git show ($CandidateCommit+':package.json')|Out-String|ConvertFrom-Json).version
 if($LASTEXITCODE -ne 0 -or $builtVersion -cne $version){throw 'Candidate version mismatch'}
 if($collected -and $env:GITHUB_WORKFLOW -eq 'Release' -and $env:GITHUB_REF -cne ('refs/tags/v'+$version)){throw 'Release tag mismatch'}
-$oldName='IdleProject-'+$tag.Substring(1)+'-portable-x64.exe'
-$nextName='IdleProject-'+$version+'-portable-x64.exe'
+$setup=$Target -eq 'win-setup'
+if($setup -and -not $collected){throw 'Setup requires a collected hosted build'}
+$method=if($setup){'nsis-installed'}else{'portable-launcher'}
+$suffix=if($setup){'setup'}else{'portable'}
+$oldName='IdleProject-'+$tag.Substring(1)+'-'+$suffix+'-x64.exe'
+$nextName='IdleProject-'+$version+'-'+$suffix+'-x64.exe'
 if([IO.Path]::GetFileName($Artifact) -cne $oldName -or [IO.Path]::GetFileName($Candidate) -cne $nextName){throw 'Unexpected artifact filename'}
 node scripts/release-trust.mjs verify $Artifact $Manifest $tag $commit
 if ($LASTEXITCODE -ne 0) { throw 'Baseline attestation failed' }
@@ -48,6 +53,7 @@ $exe = Join-Path $root $oldName
 Copy-Item -LiteralPath $Artifact -Destination $exe
 if ((Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $hash) { throw 'Staged artifact mismatch' }
 $profile = Join-Path $root 'IdleProject-data'
+$oldStaged=$exe;$nextStaged=$null;$ownedSetupProfile=$false;$setupProcess=$null
 $stage = 'initialize'
 $primaryFailureStage=$null
 $primaryFailure=$null
@@ -155,6 +161,12 @@ public static class HistoricalNativeDialog {
         }
     }
     . (Join-Path $PSScriptRoot 'historical-live-mod-tls.ps1')
+    if($setup){
+      $stage='baseline-setup-install'
+      . (Join-Path $PSScriptRoot 'historical-setup-adapter.ps1')
+      $exe=Install-HistoricalSetup $oldStaged $hash ($tag.Substring(1))
+      $oldInstalledHash=(Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant()
+    }
     $stage = 'launch'
     $launcher = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList '--force-renderer-accessibility' -PassThru
     $appProcess = Wait-Until {
@@ -164,7 +176,8 @@ public static class HistoricalNativeDialog {
     $mainWindow = $appProcess.MainWindowHandle
     $null = $appProcess.Handle
     $null = $launcher.Handle
-    if (-not (Test-Path -LiteralPath $profile -PathType Container)) { throw 'Portable profile not created' }
+    if($setup){if($appProcess.Id -ne $launcher.Id -or $appProcess.Path -ine $exe){throw 'Unexpected installed app identity'};Assert-HistoricalSetupProfile}
+    if (-not (Test-Path -LiteralPath $profile -PathType Container)) { throw 'Expected native profile not created' }
     $steps.Add('ordinary-launch')
     $stage='create-closed-accounts'
     function Set-Edit([string[]]$Names,[string]$Value) {
@@ -374,14 +387,22 @@ public static class ModPickerControls {
     if (-not $launcher.WaitForExit(30000) -or $launcher.ExitCode -ne 0) { throw 'Launcher did not shut down normally' }
     $null = Wait-Until { -not (Get-Process -Name IdleProject -ErrorAction SilentlyContinue) } 'all app processes exited'
     $steps.Add('graceful-shutdown')
-    if ((Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $hash -or
+    if ((Get-FileHash -LiteralPath $oldStaged).Hash.ToLowerInvariant() -ne $hash -or
         (Get-FileHash -LiteralPath $Artifact).Hash.ToLowerInvariant() -ne $hash) { throw 'Artifact changed' }
+    if($setup -and (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $oldInstalledHash){throw 'Baseline installed executable changed'}
     $steps.Add('baseline-graceful-shutdown')
     $stage='candidate-identity'
     if((Get-FileHash -LiteralPath $candidate).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Candidate hash mismatch'}
     $nextExe=Join-Path $root $nextName
     Copy-Item -LiteralPath $candidate -Destination $nextExe
     if((Get-FileHash -LiteralPath $nextExe).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Staged candidate mismatch'}
+    $nextStaged=$nextExe
+    if($setup){
+      $stage='candidate-setup-install'
+      $nextExe=Install-HistoricalSetup $nextStaged $candidateHash $version
+      $nextInstalledHash=(Get-FileHash -LiteralPath $nextExe).Hash.ToLowerInvariant()
+      Assert-HistoricalSetupProfile
+    }
     $stage='candidate-launch'
     $launcher=Start-Process -FilePath $nextExe -WorkingDirectory $root -ArgumentList '--force-renderer-accessibility' -PassThru
     $appProcess=Wait-Until {
@@ -391,6 +412,7 @@ public static class ModPickerControls {
     $mainWindow=$appProcess.MainWindowHandle
     $null=$appProcess.Handle
     $null=$launcher.Handle
+    if($setup){if($appProcess.Id -ne $launcher.Id -or $appProcess.Path -ine $nextExe){throw 'Unexpected candidate installed app identity'};Assert-HistoricalSetupProfile}
     Start-LiveAccounts 'next'
     Click-Named @('Configurações','Settings')
     Click-Named @('Extensões','Extensions') 'TabItem'
@@ -445,9 +467,10 @@ public static class ModPickerControls {
     if($appProcess.ExitCode -ne 0){throw 'Candidate exit code nonzero'}
     if(-not $launcher.WaitForExit(30000) -or $launcher.ExitCode -ne 0){throw 'Candidate launcher shutdown failed'}
     $null=Wait-Until { -not (Get-Process -Name IdleProject -ErrorAction SilentlyContinue) } 'candidate processes exited'
+    if($setup -and (Get-FileHash -LiteralPath $nextExe).Hash.ToLowerInvariant() -ne $nextInstalledHash){throw 'Candidate installed executable changed'}
     $steps.Add('candidate-graceful-shutdown')
     Assert-Consents @($a.accountId,$b.accountId)
-    if((Get-FileHash -LiteralPath $nextExe).Hash.ToLowerInvariant() -ne $candidateHash -or (Get-FileHash -LiteralPath $candidate).Hash.ToLowerInvariant() -ne $candidateHash -or (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $hash -or (Get-FileHash -LiteralPath $Artifact).Hash.ToLowerInvariant() -ne $hash){throw 'Artifact changed'}
+    if((Get-FileHash -LiteralPath $nextStaged).Hash.ToLowerInvariant() -ne $candidateHash -or (Get-FileHash -LiteralPath $candidate).Hash.ToLowerInvariant() -ne $candidateHash -or (Get-FileHash -LiteralPath $oldStaged).Hash.ToLowerInvariant() -ne $hash -or (Get-FileHash -LiteralPath $Artifact).Hash.ToLowerInvariant() -ne $hash){throw 'Artifact changed'}
     $afterCommit=git rev-parse HEAD
     if($LASTEXITCODE -ne 0 -or $afterCommit -ne $sourceCommit){throw 'Probe source changed'}
     $afterStatus=git status --porcelain --untracked-files=all
@@ -485,11 +508,15 @@ public static class ModPickerControls {
       }
     }
     if(($stage -eq 'complete' -and -not $trustRemoved) -or ($appProcess -and -not $appProcess.HasExited) -or ($launcher -and -not $launcher.HasExited)){$cleanupFailed=$true}
+    if($setup -and $setupProcess -and -not $setupProcess.HasExited){$cleanupFailed=$true}
+    if($setup -and $ownedSetupProfile -and -not $cleanupFailed){
+      try{Remove-HistoricalSetupProfile}catch{$cleanupFailed=$true}
+    }
     if($cleanupFailed){$stage='cleanup-failed'}
     # This is intentionally a different suite; it cannot satisfy any release gate.
     $notRun=@('other-native-formats','full-artifact-gate','candidate-explicit-quit-with-live-https-mods')
     if($CandidateCommit -ne $sourceCommit){$notRun=@('final-candidate-build')+$notRun}
-    $result = [ordered]@{schemaVersion=1; suite='historical-native-mod-live-transition-feasibility'; status=$(if($stage -eq 'complete'){'pass'}else{'failed'}); stage=$stage; baselineVersion=$tag.Substring(1); baselineCommit=$commit; baselineSha256=$hash; probeSourceCommit=$sourceCommit; platform='win32'; arch='x64'; target='win-portable'; completed=@($steps.ToArray()); notRun=$notRun; candidateCommit=$CandidateCommit; candidateVersion=$version; candidateSha256=$candidateHash; installedDigest=$installedDigest; tlsTrustRemoved=$trustRemoved; primaryFailureStage=$primaryFailureStage; cleanupFailed=$cleanupFailed}
+    $result = [ordered]@{schemaVersion=1; suite='historical-native-mod-live-transition-feasibility'; status=$(if($stage -eq 'complete'){'pass'}else{'failed'}); stage=$stage; baselineVersion=$tag.Substring(1); baselineCommit=$commit; baselineSha256=$hash; probeSourceCommit=$sourceCommit; platform='win32'; arch='x64'; target=$Target;method=$method; completed=@($steps.ToArray()); notRun=$notRun; candidateCommit=$CandidateCommit; candidateVersion=$version; candidateSha256=$candidateHash; installedDigest=$installedDigest; tlsTrustRemoved=$trustRemoved; primaryFailureStage=$primaryFailureStage; cleanupFailed=$cleanupFailed}
     $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $Report -Encoding utf8
     Write-Output "Historical live Mod feasibility stage: $stage"
     if($stage -eq 'cleanup-failed' -and -not $primaryFailureStage){throw 'Disposable cleanup failed'}

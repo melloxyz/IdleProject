@@ -3,7 +3,8 @@
 param([Parameter(Mandatory)][string]$Artifact,[Parameter(Mandatory)][string]$Manifest,
       [Parameter(Mandatory)][string]$Report,[Parameter(Mandatory)][string]$Candidate,
       [Parameter(Mandatory)][string]$CandidateCommit,[Parameter(Mandatory)][string]$CandidateHash,
-      [Parameter(Mandatory)][string]$BaselineTag,[Parameter(Mandatory)][string]$BaselineCommit)
+      [Parameter(Mandatory)][string]$BaselineTag,[Parameter(Mandatory)][string]$BaselineCommit,
+      [ValidateSet('win-portable','win-setup')][string]$Target='win-portable')
 $ErrorActionPreference = 'Stop'
 # The caller must be a disposable, same-repository hosted Windows job.
 $collected=($env:GITHUB_WORKFLOW -eq 'Build distribution' -and $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:GITHUB_REF -eq 'refs/heads/feat/as4-distribution-security') -or ($env:GITHUB_WORKFLOW -eq 'Release' -and $env:GITHUB_EVENT_NAME -in @('push','workflow_dispatch') -and $env:GITHUB_REF -match '^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$')
@@ -30,8 +31,12 @@ if($LASTEXITCODE -ne 0){throw 'Expected earlier stable baseline'}
 $builtVersion=(git show ($CandidateCommit+':package.json')|Out-String|ConvertFrom-Json).version
 if($LASTEXITCODE -ne 0 -or $builtVersion -cne $version){throw 'Candidate version mismatch'}
 if($collected -and $env:GITHUB_WORKFLOW -eq 'Release' -and $env:GITHUB_REF -cne ('refs/tags/v'+$version)){throw 'Release tag mismatch'}
-$oldName='IdleProject-'+$tag.Substring(1)+'-portable-x64.exe'
-$nextName='IdleProject-'+$version+'-portable-x64.exe'
+$setup=$Target -eq 'win-setup'
+if($setup -and -not $collected){throw 'Setup requires a collected hosted build'}
+$method=if($setup){'nsis-installed'}else{'portable-launcher'}
+$suffix=if($setup){'setup'}else{'portable'}
+$oldName='IdleProject-'+$tag.Substring(1)+'-'+$suffix+'-x64.exe'
+$nextName='IdleProject-'+$version+'-'+$suffix+'-x64.exe'
 if([IO.Path]::GetFileName($Artifact) -cne $oldName -or [IO.Path]::GetFileName($Candidate) -cne $nextName){throw 'Unexpected artifact filename'}
 node scripts/release-trust.mjs verify $Artifact $Manifest $tag $commit
 if ($LASTEXITCODE -ne 0) { throw 'Baseline attestation failed' }
@@ -40,7 +45,8 @@ if (Get-Process -Name IdleProject -ErrorAction SilentlyContinue) { throw 'Existi
 $shortTemp = node -p "require('node:fs').realpathSync.native(process.env.RUNNER_TEMP)"
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $shortTemp -PathType Container) -or $shortTemp.Length -gt 30) { throw 'Short runner temp required' }
 $env:TEMP=$shortTemp; $env:TMP=$shortTemp
-$reportDir=Join-Path $env:RUNNER_TEMP 'ip-storage-evidence'
+$reportFolder=if($setup){'ip-storage-evidence-setup'}else{'ip-storage-evidence'}
+$reportDir=Join-Path $env:RUNNER_TEMP $reportFolder
 if([IO.Path]::GetFullPath($Report) -ine (Join-Path ([IO.Path]::GetFullPath($reportDir)) 'feasibility.json') -or -not (Test-Path -LiteralPath $reportDir -PathType Container) -or (Test-Path -LiteralPath $Report)){throw 'Unexpected historical storage report location'}
 if((Get-FileHash -LiteralPath $Candidate).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Candidate hash mismatch'}
 $root = Join-Path $shortTemp ('ipu-' + [guid]::NewGuid().ToString('N').Substring(0,8))
@@ -49,6 +55,7 @@ $exe = Join-Path $root $oldName
 Copy-Item -LiteralPath $Artifact -Destination $exe
 if ((Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $hash) { throw 'Staged artifact mismatch' }
 $profile = Join-Path $root 'IdleProject-data'
+$oldStaged=$exe;$nextStaged=$null;$ownedSetupProfile=$false;$setupProcess=$null
 $stage = 'initialize'
 $launcher = $null
 $appProcess = $null
@@ -165,6 +172,12 @@ public static class HistoricalNativeDialog {
     if($LASTEXITCODE -ne 0 -or $actualEngine -ine $expectedEngine){throw 'Independent reader executable identity mismatch'}
     $engine=$actualEngine
     Write-Host ('STOCK_READER_READY Electron '+$readerElectron)
+    if($setup){
+      $stage='baseline-setup-install'
+      . (Join-Path $PSScriptRoot 'historical-setup-adapter.ps1')
+      $exe=Install-HistoricalSetup $oldStaged $hash ($tag.Substring(1))
+      $oldInstalledHash=(Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant()
+    }
     $stage = 'launch'
     $launcher = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList '--force-renderer-accessibility' -PassThru
     $appProcess = Wait-Until {
@@ -174,7 +187,8 @@ public static class HistoricalNativeDialog {
     $mainWindow = $appProcess.MainWindowHandle
     $null = $appProcess.Handle
     $null = $launcher.Handle
-    if (-not (Test-Path -LiteralPath $profile -PathType Container)) { throw 'Portable profile not created' }
+    if($setup){if($appProcess.Id -ne $launcher.Id -or $appProcess.Path -ine $exe){throw 'Unexpected installed app identity'};Assert-HistoricalSetupProfile}
+    if (-not (Test-Path -LiteralPath $profile -PathType Container)) { throw 'Expected native profile not created' }
     $steps.Add('ordinary-launch')
     $stage = 'fixture-server'
     $fixtureRoot = Join-Path $root 'fixture'
@@ -260,14 +274,22 @@ public static class HistoricalNativeDialog {
     if (-not $launcher.WaitForExit(30000) -or $launcher.ExitCode -ne 0) { throw 'Launcher did not shut down normally' }
     $null = Wait-Until { -not (Get-Process -Name IdleProject -ErrorAction SilentlyContinue) } 'all app processes exited'
     $steps.Add('graceful-shutdown')
-    if ((Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $hash -or
+    if ((Get-FileHash -LiteralPath $oldStaged).Hash.ToLowerInvariant() -ne $hash -or
         (Get-FileHash -LiteralPath $Artifact).Hash.ToLowerInvariant() -ne $hash) { throw 'Artifact changed' }
+    if($setup -and (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $oldInstalledHash){throw 'Baseline installed executable changed'}
     $steps.Add('baseline-graceful-shutdown')
     $stage='candidate-identity'
     if((Get-FileHash -LiteralPath $candidate).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Candidate hash mismatch'}
     $nextExe=Join-Path $root $nextName
     Copy-Item -LiteralPath $candidate -Destination $nextExe
     if((Get-FileHash -LiteralPath $nextExe).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Staged candidate mismatch'}
+    $nextStaged=$nextExe
+    if($setup){
+      $stage='candidate-setup-install'
+      $nextExe=Install-HistoricalSetup $nextStaged $candidateHash $version
+      $nextInstalledHash=(Get-FileHash -LiteralPath $nextExe).Hash.ToLowerInvariant()
+      Assert-HistoricalSetupProfile
+    }
     $stage='candidate-launch'
     $launcher=Start-Process -FilePath $nextExe -WorkingDirectory $root -ArgumentList '--force-renderer-accessibility' -PassThru
     $appProcess=Wait-Until {
@@ -277,6 +299,7 @@ public static class HistoricalNativeDialog {
     $mainWindow=$appProcess.MainWindowHandle
     $null=$appProcess.Handle
     $null=$launcher.Handle
+    if($setup){if($appProcess.Id -ne $launcher.Id -or $appProcess.Path -ine $nextExe){throw 'Unexpected candidate installed app identity'};Assert-HistoricalSetupProfile}
     $null=Wait-Until { Find-Control @('AS4 Fixture B') 'Button' } 'retained neighbor account' 45
     $matchesA=($ae::FromHandle($mainWindow)).FindAll($desc,[System.Windows.Automation.PropertyCondition]::new($ae::NameProperty,'AS4 Fixture A'))
     if($matchesA.Count -ne 0){throw 'Retired account returned in candidate'}
@@ -292,9 +315,10 @@ public static class HistoricalNativeDialog {
     if(-not $appProcess.WaitForExit(30000) -or $appProcess.ExitCode -ne 0){throw 'Candidate did not shut down normally'}
     if(-not $launcher.WaitForExit(30000) -or $launcher.ExitCode -ne 0){throw 'Candidate launcher shutdown failed'}
     $null=Wait-Until { -not (Get-Process -Name IdleProject -ErrorAction SilentlyContinue) } 'candidate processes exited'
+    if($setup -and (Get-FileHash -LiteralPath $nextExe).Hash.ToLowerInvariant() -ne $nextInstalledHash){throw 'Candidate installed executable changed'}
     $steps.Add('candidate-graceful-shutdown')
-    if((Get-FileHash -LiteralPath $nextExe).Hash.ToLowerInvariant() -ne $candidateHash -or (Get-FileHash -LiteralPath $candidate).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Candidate artifact changed'}
-    if((Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -ne $hash -or (Get-FileHash -LiteralPath $Artifact).Hash.ToLowerInvariant() -ne $hash){throw 'Old artifact changed'}
+    if((Get-FileHash -LiteralPath $nextStaged).Hash.ToLowerInvariant() -ne $candidateHash -or (Get-FileHash -LiteralPath $candidate).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Candidate artifact changed'}
+    if((Get-FileHash -LiteralPath $oldStaged).Hash.ToLowerInvariant() -ne $hash -or (Get-FileHash -LiteralPath $Artifact).Hash.ToLowerInvariant() -ne $hash){throw 'Old artifact changed'}
     $stage='copy-partitions'
     $copyRoot=Join-Path $shortTemp ('ipd-'+[guid]::NewGuid().ToString('N').Substring(0,8))
     New-Item -ItemType Directory -Path $copyRoot|Out-Null
@@ -355,6 +379,10 @@ public static class HistoricalNativeDialog {
     if($reader -and -not $reader.HasExited){$cleanupFailed=$true}
     if($fixtureRoot -and (Test-Path -LiteralPath $fixtureRoot)){[IO.File]::WriteAllText((Join-Path $fixtureRoot 'stop.txt'),'stop')}
     if($server -and (-not $server.WaitForExit(5000) -or $server.ExitCode -ne 0)){$cleanupFailed=$true}
+    if($setup -and $setupProcess -and -not $setupProcess.HasExited){$cleanupFailed=$true}
+    if($setup -and $ownedSetupProfile -and -not $cleanupFailed){
+      try{Remove-HistoricalSetupProfile}catch{$cleanupFailed=$true}
+    }
     if(-not $cleanupFailed){
       foreach($owned in @($copyRoot,$root)){
         if($owned){
@@ -371,7 +399,7 @@ public static class HistoricalNativeDialog {
       }
     }
     if($cleanupFailed){$stage='cleanup-failed'}
-    $result=[ordered]@{schemaVersion=1;suite='historical-native-deleted-partition-independent-diagnostic';status=$(if($stage -eq 'complete'){'pass'}else{'failed'});stage=$stage;baselineVersion=$tag.Substring(1);baselineCommit=$commit;baselineSha256=$hash;probeSourceCommit=$sourceCommit;platform='win32';arch='x64';target='win-portable';completed=@($steps.ToArray());notRun=@('removed-account-probe-inside-candidate','live-revocation-transition','full-artifact-gate');candidateCommit=$CandidateCommit;candidateVersion=$version;candidateSha256=$CandidateHash;readerElectron=$readerElectron;primaryFailureStage=$primaryFailure;cleanupFailed=$cleanupFailed}
+    $result=[ordered]@{schemaVersion=1;suite='historical-native-deleted-partition-independent-diagnostic';status=$(if($stage -eq 'complete'){'pass'}else{'failed'});stage=$stage;baselineVersion=$tag.Substring(1);baselineCommit=$commit;baselineSha256=$hash;probeSourceCommit=$sourceCommit;platform='win32';arch='x64';target=$Target;method=$method;completed=@($steps.ToArray());notRun=@('removed-account-probe-inside-candidate','live-revocation-transition','full-artifact-gate');candidateCommit=$CandidateCommit;candidateVersion=$version;candidateSha256=$CandidateHash;readerElectron=$readerElectron;primaryFailureStage=$primaryFailure;cleanupFailed=$cleanupFailed}
     $result|ConvertTo-Json -Depth 4|Set-Content -LiteralPath $Report -Encoding utf8
     Write-Host ('HISTORICAL_STORAGE_STAGE '+$stage)
     if($cleanupFailed -and -not $primaryFailure){throw 'Disposable storage cleanup failed'}

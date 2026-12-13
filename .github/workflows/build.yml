@@ -129,6 +129,56 @@ jobs:
           path: ${{ runner.temp }}/ip-storage-evidence/feasibility.json
           if-no-files-found: warn
           retention-days: 7
+      - name: Historical live Mod transition on exact collected Setup
+        if: runner.os == 'Windows' && github.repository == 'melloxyz/IdleProject' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/as4-distribution-security') || startsWith(github.ref, 'refs/tags/v'))
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $previous = node scripts/run-catalog-artifact-gate.mjs describe | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $previous.tag -or -not $previous.sha) { throw 'Historical baseline selection failed' }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $oldName = "IdleProject-$($previous.version)-setup-x64.exe"
+          $candidate = (Resolve-Path "release-assets/IdleProject-$version-setup-x64.exe").Path
+          $digest = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+          $source = Join-Path $env:RUNNER_TEMP 'ip-setup-old'
+          $out = Join-Path $env:RUNNER_TEMP 'ip-live-evidence-setup'
+          New-Item -ItemType Directory -Path $source,$out | Out-Null
+          gh release download $previous.tag --repo melloxyz/IdleProject --dir $source --pattern SHA256SUMS.txt --pattern $oldName
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline download failed' }
+          & ./scripts/probe-historical-live-mod.ps1 -Target win-setup -Artifact (Join-Path $source $oldName) -Manifest (Join-Path $source 'SHA256SUMS.txt') -Candidate $candidate -Report (Join-Path $out 'feasibility.json') -CandidateCommit $env:GITHUB_SHA -CandidateHash $digest -BaselineTag $previous.tag -BaselineCommit $previous.sha
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && runner.os == 'Windows' && github.repository == 'melloxyz/IdleProject' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/as4-distribution-security') || startsWith(github.ref, 'refs/tags/v'))
+        with:
+          name: historical-live-mod-collected-win-setup
+          path: ${{ runner.temp }}/ip-live-evidence-setup/feasibility.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Historical session removal on exact collected Setup
+        if: runner.os == 'Windows' && github.repository == 'melloxyz/IdleProject' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/as4-distribution-security') || startsWith(github.ref, 'refs/tags/v'))
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $previous = node scripts/run-catalog-artifact-gate.mjs describe | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $previous.tag -or -not $previous.sha) { throw 'Historical baseline selection failed' }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $oldName = "IdleProject-$($previous.version)-setup-x64.exe"
+          $candidate = (Resolve-Path "release-assets/IdleProject-$version-setup-x64.exe").Path
+          $digest = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+          $source = Join-Path $env:RUNNER_TEMP 'ip-setup-old'
+          $out = Join-Path $env:RUNNER_TEMP 'ip-storage-evidence-setup'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          & ./scripts/probe-historical-storage.ps1 -Target win-setup -Artifact (Join-Path $source $oldName) -Manifest (Join-Path $source 'SHA256SUMS.txt') -Candidate $candidate -Report (Join-Path $out 'feasibility.json') -CandidateCommit $env:GITHUB_SHA -CandidateHash $digest -BaselineTag $previous.tag -BaselineCommit $previous.sha
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && runner.os == 'Windows' && github.repository == 'melloxyz/IdleProject' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/as4-distribution-security') || startsWith(github.ref, 'refs/tags/v'))
+        with:
+          name: historical-storage-collected-win-setup
+          path: ${{ runner.temp }}/ip-storage-evidence-setup/feasibility.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: Test exact collected Linux AppImage payload
         if: runner.os == 'Linux'
         shell: bash
