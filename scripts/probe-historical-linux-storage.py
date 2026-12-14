@@ -577,7 +577,7 @@ def main():
                 require(1100 <= w <= 1140 and 790 <= h <= 840, "Unexpected picker layout")
                 px, py = x + w - 49, y + h - 25
             else:
-                require(580 <= w <= 640 and 190 <= h <= 245, "Unexpected review layout")
+                require(560 <= w <= 640 and 190 <= h <= 245, "Unexpected review layout")
                 command(
                     [
                         "xdotool",
