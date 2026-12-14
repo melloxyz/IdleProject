@@ -20,35 +20,42 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.34.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
       - name: Prepare native accessibility session
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-pyatspi at-spi2-core dbus-x11 openbox xdotool wmctrl
-      - name: Verify and start one account in attested baseline AppImage
+      - name: Verify and exercise exact earlier collected AppImage
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           source="$RUNNER_TEMP/ip-linux-old"
-          out="$RUNNER_TEMP/ip-linux-launch-evidence"
-          mkdir "$source" "$out"
+          candidate="$RUNNER_TEMP/ip-linux-next"
+          out="$RUNNER_TEMP/ip-linux-storage-evidence"
+          mkdir "$source" "$candidate" "$out"
           gh release download v0.4.34 --repo melloxyz/IdleProject --dir "$source" --pattern SHA256SUMS.txt --pattern IdleProject-0.4.34-linux-x86_64.AppImage
+          gh run view 49056508278 --repo melloxyz/IdleProject --json headSha,conclusion,status,workflowName | node -e 'let s="";process.stdin.on("data",v=>s+=v).on("end",()=>{const r=JSON.parse(s);if(r.headSha!=="bbe029a5f12e65758732523f73f78c70018d4c48"||r.conclusion!=="success"||r.status!=="completed"||r.workflowName!=="Build distribution")process.exit(1)})'
+          gh run download 49056508278 --repo melloxyz/IdleProject -n release-linux-x64 -D "$candidate"
           dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' bash -c '
             set -euo pipefail
             export NO_AT_BRIDGE=0
             openbox >/dev/null 2>&1 &
             wm=$!
             trap "kill $wm 2>/dev/null || true" EXIT
-            /usr/bin/python3 scripts/probe-historical-linux-storage.py --launch-only "$@"
-          ' bash "$source/IdleProject-0.4.34-linux-x86_64.AppImage" "$source/SHA256SUMS.txt" "$out/feasibility.json"
+            /usr/bin/python3 scripts/probe-historical-linux-storage.py "$@"
+          ' bash "$source/IdleProject-0.4.34-linux-x86_64.AppImage" "$source/SHA256SUMS.txt" "$candidate/IdleProject-0.4.35-linux-x86_64.AppImage" "$out/feasibility.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: historical-account-launch-feasibility-linux-appimage
-          path: ${{ runner.temp }}/ip-linux-launch-evidence/feasibility.json
+          name: historical-storage-feasibility-linux-appimage
+          path: ${{ runner.temp }}/ip-linux-storage-evidence/feasibility.json
           if-no-files-found: warn
           retention-days: 7

@@ -222,15 +222,22 @@ def main():
                    if action.getName(i).lower() in ("click", "press", "activate", "open", "toggle", "expand")]
         require(len(choices) == 1 and action.doAction(choices[0]), "Accessible activation failed")
 
-    def pointer_activate(names, roles):
-        element = control(names, roles)
-        rect = element.queryComponent().getExtents(ax.DESKTOP_COORDS)
-        if all(hasattr(rect, name) for name in ("x", "y", "width", "height")):
-            x, y, width, height = rect.x, rect.y, rect.width, rect.height
-        else:
-            x, y, width, height = tuple(rect)
-        require(all(isinstance(v, int) for v in (x, y, width, height)) and
-                x >= 0 and y >= 0 and width > 0 and height > 0, "Invalid accessible bounds")
+    def click_menu_item(names):
+        # The empty stage also exposes a Start button while the menu is opening.
+        previous = None
+
+        def stable_bounds():
+            nonlocal previous
+            item = find(names, ("menu item",))
+            bounds = tuple(item.queryComponent().getExtents(ax.DESKTOP_COORDS)) if item is not None else None
+            last, previous = previous, bounds
+            if bounds and bounds == last:
+                x, y, width, height = bounds
+                if all(isinstance(v, int) for v in bounds) and x >= 0 and y >= 0 and width > 0 and height > 0:
+                    return bounds
+            return None
+
+        x, y, width, height = wait(stable_bounds, "stable menu item " + names[-1])
         px, py = x + width // 2, y + height // 2
         screen = command(["xdotool", "getdisplaygeometry"], env=env).split()
         require(len(screen) == 2 and 0 <= px < int(screen[0]) and 0 <= py < int(screen[1]),
@@ -239,7 +246,7 @@ def main():
         require(command(["xdotool", "getwindowpid", window], env=env) == str(app.pid),
                 "Unexpected active window owner")
         # Real X11 pointer click, rather than relying on AT-SPI doAction acknowledgement.
-        command(["xdotool", "mousemove", "--sync", str(px), str(py), "click", "1"], env=env)
+        command(["xdotool", "mousemove", str(px), str(py), "click", "1"], env=env)
         print("LINUX_POINTER_ACTIVATED " + names[-1], flush=True)
 
     def diagnostic_codes():
@@ -280,7 +287,7 @@ def main():
 
     def account_action(letter, names):
         activate(("AS4 Fixture " + letter,))
-        activate(names, ("menu item", "push button"))
+        click_menu_item(names)
 
     def receipt(name):
         file = fixture / (name + ".json")
@@ -309,7 +316,7 @@ def main():
         receipt(name)
         mark(name)
         account_action(letter, ("Fechar painel", "Close panel"))
-        wait(lambda: find(("Fechar painel", "Close panel"), ("menu item", "push button")) is None,
+        wait(lambda: find(("Fechar painel", "Close panel"), ("menu item",)) is None,
              "panel close acknowledged")
 
     def partition_ids():
@@ -431,9 +438,8 @@ def main():
             require(not before, "Unexpected pre-existing account partition")
             stage = "single-account-start"
             (fixture / "phase.txt").write_text("seed-A", encoding="ascii")
-            activate(("AS4 Fixture A",))
-            pointer_activate(("Iniciar", "Start"), ("menu item", "push button"))
-            wait(lambda: find(("Iniciar", "Start"), ("menu item", "push button")) is None,
+            account_action("A", ("Iniciar", "Start"))
+            wait(lambda: find(("Iniciar", "Start"), ("menu item",)) is None,
                  "start menu dismissed", 10)
             mark("native-start-menu-dismissed")
             stage = "single-account-partition"
@@ -446,9 +452,8 @@ def main():
             receipt("seed-A")
             mark("single-account-receipt")
             stage = "single-account-stop"
-            activate(("AS4 Fixture A",))
-            pointer_activate(("Fechar painel", "Close panel"), ("menu item", "push button"))
-            wait(lambda: find(("Fechar painel", "Close panel"), ("menu item", "push button")) is None,
+            account_action("A", ("Fechar painel", "Close panel"))
+            wait(lambda: find(("Fechar painel", "Close panel"), ("menu item",)) is None,
                  "stop menu dismissed", 10)
             stage = "single-account-shutdown"
             shutdown()
