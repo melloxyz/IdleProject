@@ -880,12 +880,12 @@ def main():
         require("<true>" in enabled, "Accessibility bridge not enabled")
         ax.Registry.getDesktop(0)
         print("AX_BRIDGE_READY", flush=True)
-        stage = "old-launch"
-        launch(old_exe, "old-app")
-        mark("ordinary-launch")
         if live_mod:
             live_transition()
         else:
+            stage = "old-launch"
+            launch(old_exe, "old-app")
+            mark("ordinary-launch")
             stage = "fixture-server"
             server = process(["node", P(__file__).resolve().with_name("historical-storage-fixture.mjs"), fixture],
                              "fixture", environment={**env, "IP_HISTORICAL_TRACE": "1"})
