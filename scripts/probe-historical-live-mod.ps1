@@ -446,7 +446,9 @@ public static class ModPickerControls {
     $steps.Add('candidate-live-A-B-positive')
     if($collected){
       $stage='candidate-explicit-quit-active'
-      Click-Named @('Geral','General') 'TabItem'
+      Click-Named @('Salvar','Save')
+      $null=Wait-Until {Find-Control @('Configurações','Settings') 'Button'} 'settings reopened from live accounts'
+      Click-Named @('Configurações','Settings')
       Click-Named @('Sair','Quit')
       $steps.Add('candidate-explicit-quit-active')
     }else{
