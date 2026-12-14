@@ -89,7 +89,7 @@ def main():
     env = {k: v for k, v in os.environ.items()
            if not re.match(r"^(IDLEPROJECT_|ELECTRON_|PORTABLE_EXECUTABLE_DIR$|NODE_OPTIONS$|GH_TOKEN$|GITHUB_TOKEN$|ACTIONS_ID_TOKEN_REQUEST_|ACTIONS_RUNTIME_TOKEN$|SYSTEM_ACCESSTOKEN$)", k, re.I)}
     env.update(XDG_CONFIG_HOME=str(config), GTK_MODULES="gail:atk-bridge",
-               NO_AT_BRIDGE="0", TMPDIR=str(temp))
+               NO_AT_BRIDGE="0", ACCESSIBILITY_ENABLED="1", TMPDIR=str(temp))
     steps = []
     stage = "initialize"
     app = server = reader = None
@@ -233,7 +233,32 @@ def main():
     def launch(exe, name):
         nonlocal app
         app = process([exe, "--force-renderer-accessibility"], name)
-        wait(application, "owned native accessibility tree", 60)
+        try:
+            wait(application, "owned native accessibility tree", 60)
+        except RuntimeError:
+            # Only counts/booleans from the owned disposable application, never text or markers.
+            desktop = ax.Registry.getDesktop(0)
+            registered = 0
+            pid_matches = 0
+            pid_errors = 0
+            for entry in desktop:
+                registered += 1
+                try:
+                    pid_matches += entry.get_process_id() == app.pid
+                except Exception:
+                    pid_errors += 1
+            windows = command(["wmctrl", "-lp"], env=env).splitlines()
+            owned_windows = sum(len(row.split()) >= 4 and row.split()[2] == str(app.pid)
+                                for row in windows)
+            log = (root / (name + ".log")).read_text(errors="replace")[-65536:]
+            print("AX_LAUNCH_DIAGNOSTIC " + json.dumps(dict(
+                appAlive=app.poll() is None, profileCreated=profile.is_dir(),
+                registeredApplications=registered, pidMatches=pid_matches,
+                pidErrors=pid_errors, ownedWindows=owned_windows,
+                atspiError=bool(re.search(r"at-spi|atspi|a11y|atk-bridge", log, re.I)),
+                sandboxError="sandbox" in log.lower(), fatalError="fatal" in log.lower())),
+                flush=True)
+            raise
         wait(profile.is_dir, "native profile")
         require(P("/proc").joinpath(str(app.pid), "exe").resolve() == exe.resolve(),
                 "Native process identity mismatch")
@@ -273,6 +298,18 @@ def main():
         require(helper.is_file() and not helper.is_symlink(), "Reader sandbox helper missing")
         command(["sudo", "-n", "chown", "root:root", helper])
         command(["sudo", "-n", "chmod", "4755", helper])
+        stage = "accessibility-preflight"
+        # The isolated D-Bus session has no desktop settings daemon.
+        # Enable its accessibility bridge before launching the actual artifact.
+        bus = ["gdbus", "call", "--session", "--dest", "org.a11y.Bus",
+               "--object-path", "/org/a11y/bus"]
+        command(bus + ["--method", "org.freedesktop.DBus.Properties.Set",
+                       "org.a11y.Status", "IsEnabled", "<true>"], env=env)
+        enabled = command(bus + ["--method", "org.freedesktop.DBus.Properties.Get",
+                                 "org.a11y.Status", "IsEnabled"], env=env)
+        require("<true>" in enabled, "Accessibility bridge not enabled")
+        ax.Registry.getDesktop(0)
+        print("AX_BRIDGE_READY", flush=True)
         stage = "old-launch"
         launch(old_exe, "old-app")
         mark("ordinary-launch")
