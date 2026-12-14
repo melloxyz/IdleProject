@@ -5,16 +5,19 @@ const {app,BrowserWindow,session}=require('electron')
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- CommonJS reader entry point.
 const fs=require('node:fs'), path=require('node:path')
 const env=process.env
-if(process.platform!=='win32'||process.arch!=='x64'||env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!=='melloxyz/IdleProject')throw Error('Hosted Windows reader only')
+const linux=process.platform==='linux'&&env.RUNNER_OS==='Linux'&&env.GITHUB_WORKFLOW==='Historical Linux storage feasibility'&&env.GITHUB_EVENT_NAME==='pull_request'&&env.GITHUB_HEAD_REF==='feat/as4-distribution-security'
+if((process.platform!=='win32'&&!linux)||process.arch!=='x64'||env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!=='melloxyz/IdleProject')throw Error('Hosted native reader only')
+const equalPath=(a,b)=>linux?a===b:a.toLowerCase()===b.toLowerCase()
 const runnerTemp=fs.realpathSync(env.RUNNER_TEMP)
 const config=fs.realpathSync(process.argv[2])
 const fixture=path.dirname(config)
-if(path.basename(fixture)!=='fixture'||!/^ipu-[a-f0-9]{8}$/.test(path.basename(path.dirname(fixture)))||path.dirname(path.dirname(fixture)).toLowerCase()!==runnerTemp.toLowerCase()||!/^audit-(empty-[AC]|check-B)-reader-config\.json$/.test(path.basename(config)))throw Error('Invalid disposable configuration path')
+if(path.basename(fixture)!=='fixture'||!/^ipu-[a-f0-9]{8}$/.test(path.basename(path.dirname(fixture)))||!equalPath(path.dirname(path.dirname(fixture)),runnerTemp)||!/^audit-(empty-[AC]|check-B)-reader-config\.json$/.test(path.basename(config)))throw Error('Invalid disposable configuration path')
 const {root,origin,partition,report,electronVersion}=JSON.parse(fs.readFileSync(config,'utf8').replace(/^\uFEFF/,''))
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 const copy=fs.realpathSync(root)
 const expectedReport=path.join(fixture,path.basename(config).replace('-reader-config.json','.json'))
-if(process.versions.electron!==electronVersion||!/^ipd-[a-f0-9]{8}$/.test(path.basename(copy))||path.dirname(copy).toLowerCase()!==runnerTemp.toLowerCase()||!fs.statSync(copy).isDirectory()||!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/$/.test(origin)||!uuid.test(partition)||path.resolve(report).toLowerCase()!==expectedReport.toLowerCase()||fs.existsSync(report))throw Error('Invalid disposable reader invocation')
+if(process.versions.electron!==electronVersion||!/^ipd-[a-f0-9]{8}$/.test(path.basename(copy))||!equalPath(path.dirname(copy),runnerTemp)||!fs.statSync(copy).isDirectory()||!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/$/.test(origin)||!uuid.test(partition)||!equalPath(path.resolve(report),expectedReport)||fs.existsSync(report))throw Error('Invalid disposable reader invocation')
+if(linux)app.setName('IdleProject')
 app.setPath('userData',copy)
 app.setPath('sessionData',copy)
 app.on('window-all-closed',()=>{})
