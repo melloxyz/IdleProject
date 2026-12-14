@@ -51,6 +51,7 @@ import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgrade
 import { guardCatalogRestart, verifyCatalogRestart, type CatalogRestartPhase } from './catalogRestartVerify'
 import { verifyCoreSecurity } from './securityVerify'
 import { guardAccountPrivacyProfile, verifyAccountPrivacyFixture } from './accountPrivacyVerify'
+import { guardHistoricalRemoval, verifyHistoricalRemoval } from './historicalRemovalVerify'
 import { guardPrivacyRestart, verifyPrivacyRestart, type PrivacyRestartPhase } from './privacyRestartVerify'
 import { validatePrivacyRestartInvocation } from '@shared/privacyRestartPolicy'
 import { verifyUi } from './uiVerify'
@@ -101,6 +102,8 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 app.setName('IdleProject')
 
 const verifying = process.argv.includes('--verify-isolation')
+const removalCheck = process.argv.includes('--verify-historical-removal')
+let removalFixture: ReturnType<typeof guardHistoricalRemoval> | undefined
 const privacyFixtureOnly = process.argv.includes('--verify-account-privacy-fixture')
 if(privacyFixtureOnly && (!verifying || app.isPackaged || process.env.IDLEPROJECT_VERIFY_RESULT!=='1' || !process.env.IDLEPROJECT_VERIFY_PROFILE || process.env.PORTABLE_EXECUTABLE_DIR)) throw new Error('Invalid focused privacy verification invocation')
 const privacyRestartArgs=process.argv.filter(arg=>arg.startsWith('--verify-account-privacy-restart-'))
@@ -127,6 +130,7 @@ try {
   const portablePath = portableDataPath(process.platform, process.env.PORTABLE_EXECUTABLE_DIR)
   portable = portablePath !== null
   const profile = portablePath ?? (verifying ? process.env.IDLEPROJECT_VERIFY_PROFILE : undefined)
+  if (removalCheck) removalFixture = guardHistoricalRemoval(profile, portable)
   if(privacyFixtureOnly)guardAccountPrivacyProfile(profile)
   if(privacyRestartPhase){
     if(portable!==privacyRestartInvocation.portable)throw Error('Privacy restart portable identity mismatch')
@@ -134,7 +138,7 @@ try {
   }
   if (upgradePhase) upgradeFixture = guardUpgradeProfile(profile, portable, upgradePhase)
   if(restartPhase) restartFixture=guardCatalogRestart(profile,portable)
-  if(shouldCapturePortableVerification({packaged:app.isPackaged,portable,verifying,result:process.env.IDLEPROJECT_VERIFY_RESULT,specialPhase:!!(upgradePhase||restartPhase||privacyFixtureOnly)})){
+  if(shouldCapturePortableVerification({packaged:app.isPackaged,portable,verifying,result:process.env.IDLEPROJECT_VERIFY_RESULT,specialPhase:!!(upgradePhase||restartPhase||privacyFixtureOnly||removalCheck)})){
     guardAccountPrivacyProfile(profile)
     const output=createPortableVerificationConsole(dirname(profile!))
     globalThis.console=output.console
@@ -146,7 +150,8 @@ try {
     app.setPath('sessionData', profile)
   }
 } catch (error) {
-  dialog.showErrorBox('IdleProject', 'Unable to initialize the portable data directory. Check write permissions.')
+  if (removalCheck) app.exit(1)
+  else dialog.showErrorBox('IdleProject', 'Unable to initialize the portable data directory. Check write permissions.')
   throw error
 }
 const preloadPath = fileURLToPath(new URL('../preload/index.cjs', import.meta.url))
@@ -1060,7 +1065,13 @@ async function startPrimary(): Promise<void> {
 }
 
 if (!gotTheLock) {
-  app.quit()
+  if (removalCheck) app.exit(1)
+  else app.quit()
+} else if (removalFixture) {
+  // Inspect before any normal startup, persistence or pending cleanup can touch the historical profile.
+  const fixture = removalFixture
+  app.on('window-all-closed', () => {})
+  app.whenReady().then(() => verifyHistoricalRemoval(fixture)).then(() => app.quit(), () => app.exit(1))
 } else {
   let fatalPending = false
   process.on('uncaughtException', () => {
