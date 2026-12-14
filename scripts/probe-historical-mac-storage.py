@@ -133,6 +133,20 @@ def main():
         return subprocess.Popen(args, env=env, cwd=root, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
+    def diagnostics():
+        events = profile / "diagnostics" / "events.jsonl"
+        if not events.is_file() or events.stat().st_size > 1024 * 1024:
+            return
+        rows = []
+        for line in events.read_text(errors="replace").splitlines()[-20:]:
+            try:
+                data = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(data, dict) and data.get("id") in ("GAME-001", "DATA-004", "CORE-008", "CORE-009"):
+                rows.append((data["id"], data.get("code") if type(data.get("code")) is int else None))
+        print("MAC_APP_DIAGNOSTICS", rows, flush=True)
+
     def mark(step):
         steps.append(step)
         print("MAC_HISTORICAL_PASS", step, flush=True)
@@ -330,6 +344,7 @@ def main():
         stage = "complete"
     except Exception as error:
         print("MAC_HISTORICAL_FAILURE", stage, type(error).__name__, flush=True)
+        diagnostics()
         if isinstance(error, RuntimeError):
             print(str(error), flush=True)
     finally:
