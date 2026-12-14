@@ -39,6 +39,8 @@ Os pacotes não são assinados. Consulte o [guia de download e atualização](do
 2. Selecione **Adicionar conta**, dê um nome à conta e escolha **Iniciar**.
 3. Entre na sua conta do jogo nessa sessão. Repita para cada conta que quiser usar.
 
+Veja [dados de sessão e verificações de segurança](docs/sessions.md#dados-de-sess%C3%A3o-e-verifica%C3%A7%C3%B5es-de-seguran%C3%A7a) para saber o que fica no dispositivo e como limpar uma conta.
+
 ### Em desenvolvimento
 
 O IdleProject está em desenvolvimento na série 0.x. Veja no [changelog](CHANGELOG.md) as mudanças na `main`. As versões marcadas como **Pre-release** no [histórico de releases](https://github.com/melloxyz/IdleProject/releases) são prévias.
