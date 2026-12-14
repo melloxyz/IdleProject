@@ -287,11 +287,18 @@ while Date() < deadline {
             print("AX_CONFIRM_FOCUS_FAILURE")
             exit(1)
         }
-        key(36)
-        exit(0)
     }
     let point = CGPoint(x: rect.midX, y: rect.midY)
     guard CGDisplayBounds(CGMainDisplayID()).contains(point) else { exit(1) }
+    if action == "click", targets.allSatisfy({ $0 == "Confirm" || $0 == "Confirmar" }) {
+        var hit: AXUIElement?
+        let result = AXUIElementCopyElementAtPosition(root, Float(point.x), Float(point.y), &hit)
+        guard result == .success, let hit,
+              CFEqual(hit, node) || names(hit).contains(where: { targets.contains($0) }) else {
+            print("AX_CONFIRM_HIT_TEST_FAILURE")
+            exit(1)
+        }
+    }
     for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         guard app.isActive, let event = CGEvent(mouseEventSource: nil, mouseType: kind,
                                                mouseCursorPosition: point, mouseButton: .left) else { exit(1) }

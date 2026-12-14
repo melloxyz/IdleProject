@@ -143,8 +143,8 @@ def main():
                 data = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(data, dict) and data.get("id") in ("GAME-001", "DATA-004", "CORE-008", "CORE-009"):
-                rows.append((data["id"], data.get("code") if type(data.get("code")) is int else None))
+            if isinstance(data, dict) and data.get("diagnosticId") in ("GAME-001", "DATA-004", "CORE-008", "CORE-009", "SEC-001"):
+                rows.append((data["diagnosticId"], data.get("code") if type(data.get("code")) is int else None))
         print("MAC_APP_DIAGNOSTICS", rows, flush=True)
 
     def mark(step):
@@ -313,6 +313,10 @@ def main():
             command("node", FIXTURE, "package", fixture)
             server = start("node", FIXTURE, "serve", fixture)
             wait((fixture / "ready.txt").is_file)
+            native_tls = subprocess.run(["/usr/bin/curl", "--noproxy", "*", "--max-time", "8",
+                                         "--silent", "--output", "/dev/null", ORIGIN],
+                                        timeout=12, capture_output=True, env=env)
+            print("MAC_NATIVE_TLS_EXIT", native_tls.returncode, flush=True)
             origin = ORIGIN
             mark("https-fixture-ready")
         else:
