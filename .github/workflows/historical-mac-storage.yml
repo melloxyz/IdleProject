@@ -5,6 +5,8 @@ on:
       - '.github/workflows/historical-mac-storage.yml'
       - 'scripts/probe-historical-mac-storage.py'
       - 'scripts/historical-mac-ax.swift'
+      - 'scripts/historical_mac_mod.py'
+      - 'scripts/historical-live-mod-fixture.mjs'
       - 'scripts/historical-storage-reader.cjs'
       - 'scripts/historical-storage-fixture.mjs'
       - 'scripts/historical-storage-client.js'
@@ -13,18 +15,21 @@ permissions:
   attestations: read
   actions: read
 jobs:
-  historical-storage:
+  historical-transition:
     if: github.repository == 'melloxyz/IdleProject' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/as4-distribution-security'
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { arch: x64, os: macos-15-intel }
-          - { arch: arm64, os: macos-15 }
+          - { arch: x64, os: macos-15-intel, suite: storage }
+          - { arch: arm64, os: macos-15, suite: storage }
+          - { arch: x64, os: macos-15-intel, suite: mods }
+          - { arch: arm64, os: macos-15, suite: mods }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       ARCH: ${{ matrix.arch }}
+      SUITE: ${{ matrix.suite }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -59,11 +64,11 @@ jobs:
           gh release download v0.4.34 --repo melloxyz/IdleProject --dir "$RUNNER_TEMP/ip-mac-old" --pattern SHA256SUMS.txt --pattern "IdleProject-0.4.34-mac-$ARCH.dmg"
           gh run view 49056508278 --repo melloxyz/IdleProject --json headSha,conclusion,status,workflowName | node -e 'let s="";process.stdin.on("data",v=>s+=v).on("end",()=>{const r=JSON.parse(s);if(r.headSha!=="bbe029a5f12e65758732523f73f78c70018d4c48"||r.conclusion!=="success"||r.status!=="completed"||r.workflowName!=="Build distribution")process.exit(1)})'
           gh run download 49056508278 --repo melloxyz/IdleProject -n "release-mac-$ARCH" -D "$RUNNER_TEMP/ip-mac-next"
-          python3 scripts/probe-historical-mac-storage.py "$ARCH"
+          python3 -B scripts/probe-historical-mac-storage.py "$ARCH" "$SUITE"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: historical-storage-feasibility-mac-${{ matrix.arch }}
+          name: historical-${{ matrix.suite }}-feasibility-mac-${{ matrix.arch }}
           path: ${{ runner.temp }}/ip-mac-report/feasibility.json
           if-no-files-found: warn
           retention-days: 7

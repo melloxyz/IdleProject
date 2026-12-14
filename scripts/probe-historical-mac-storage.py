@@ -1,4 +1,5 @@
 """Disposable hosted macOS historical storage feasibility. Never use a personal profile."""
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -61,7 +62,8 @@ def wait(probe):
 
 
 def main():
-    arch = sys.argv[1]
+    arch, suite = sys.argv[1:]
+    require(suite in ("storage", "mods"), "Invalid historical suite")
     native = {"x64": "x86_64", "arm64": "arm64"}[arch]
     checks = dict(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted", RUNNER_OS="macOS",
                   RUNNER_ARCH=arch.upper(), GITHUB_REPOSITORY="melloxyz/IdleProject",
@@ -103,6 +105,8 @@ def main():
     files = {}
     steps = []
     app = server = reader = None
+    tls = ExitStack()
+    installed = None
     cleanup_failed = False
     stage = "initialize"
     env = {k: v for k, v in os.environ.items() if not re.match(
@@ -168,36 +172,14 @@ def main():
         return {p.name.removeprefix("idleproject-account-") for p in folder.iterdir() if p.is_dir() and
                 re.fullmatch(r"idleproject-account-[a-f0-9-]{36}", p.name)} if folder.is_dir() else set()
 
-    def retired():
-        path = profile / "workspace.retired-accounts.json"
-        if not path.is_file():
-            return False
-        return json.loads(path.read_text()).get("entries", []).count([ids["A"], "cleared"]) == 1
+    def launch_next():
+        nonlocal app
+        app = start(candidate, "--force-renderer-accessibility")
 
-    try:
-        fixture.mkdir(mode=0o700)
-        home.mkdir(mode=0o700)
-        profile.parent.mkdir(parents=True)
-        stage = "mount"
-        baseline = mount(old, "baseline")
-        candidate = mount(new, "candidate")
-        stage = "server"
-        server = start("node", SCRIPTS / "historical-storage-fixture.mjs", fixture)
-        portfile = fixture / "port.txt"
-        wait(portfile.is_file)
-        port = int(portfile.read_text())
-        require(0 < port < 65536, "Fixture port")
-        origin = f"http://127.0.0.1:{port}/"
-        stage = "ordinary-launch"
-        app = start(baseline, "--force-renderer-accessibility")
-        ui("click", "Add by URL|Adicionar por URL")
-        require(profile.is_dir() and not partitions(), "Disposable profile missing or not empty")
-        mark(stage)
-        stage = "create-tab"
-        ui("edit", "Tab name|Nome da aba", "AXTextField", "AS4 synthetic tab")
-        ui("edit", "Base URL|URL base", "AXTextField", origin)
-        ui("click", "Create|Criar")
-        ids = {}
+    ids = {}
+
+    def storage():
+        nonlocal stage, reader
         for letter in "ABC":
             stage = "create-" + letter
             before = partitions()
@@ -228,7 +210,7 @@ def main():
         mark("graceful-shutdown")
         mark(stage)
         stage = "candidate-launch"
-        app = start(candidate, "--force-renderer-accessibility")
+        launch_next()
         ui("present", "AS4 Fixture B")
         ui("absent", "AS4 Fixture A")
         require(retired(), "Deleted identity reappeared")
@@ -255,6 +237,51 @@ def main():
         stage = "original-partitions-unchanged"
         require(inventory(profile) == original, "Original profile changed")
         mark(stage)
+
+    def retired():
+        path = profile / "workspace.retired-accounts.json"
+        if not path.is_file():
+            return False
+        return json.loads(path.read_text()).get("entries", []).count([ids["A"], "cleared"]) == 1
+
+    try:
+        fixture.mkdir(mode=0o700)
+        home.mkdir(mode=0o700)
+        profile.parent.mkdir(parents=True)
+        stage = "mount"
+        baseline = mount(old, "baseline")
+        candidate = mount(new, "candidate")
+        stage = "server"
+        if suite == "mods":
+            from historical_mac_mod import trusted_loopback, ORIGIN, FIXTURE, live_transition
+            stage = "tls"
+            tls.enter_context(trusted_loopback(fixture, command, require, mark))
+            command("node", FIXTURE, "package", fixture)
+            server = start("node", FIXTURE, "serve", fixture)
+            wait((fixture / "ready.txt").is_file)
+            origin = ORIGIN
+            mark("https-fixture-ready")
+        else:
+            server = start("node", SCRIPTS / "historical-storage-fixture.mjs", fixture)
+            portfile = fixture / "port.txt"
+            wait(portfile.is_file)
+            port = int(portfile.read_text())
+            require(0 < port < 65536, "Fixture port")
+            origin = f"http://127.0.0.1:{port}/"
+        stage = "ordinary-launch"
+        app = start(baseline, "--force-renderer-accessibility")
+        ui("click", "Add by URL|Adicionar por URL")
+        require(profile.is_dir() and not partitions(), "Disposable profile missing or not empty")
+        mark(stage)
+        stage = "create-tab"
+        ui("edit", "Tab name|Nome da aba", "AXTextField", "AS4 synthetic tab")
+        ui("edit", "Base URL|URL base", "AXTextField", origin)
+        ui("click", "Create|Criar")
+        if suite == "mods":
+            stage = "live-mod-transition"
+            installed = live_transition(fixture, profile, ui, menu, partitions, mark, wait, require, launch_next, shutdown)
+        else:
+            storage()
         stage = "integrity"
         require((digest(old), digest(new)) == hashes and all(digest(f) == h for f, h in files.items()),
                 "Artifact changed")
@@ -280,6 +307,11 @@ def main():
                 cleanup_failed = True
                 os.killpg(child.pid, signal.SIGKILL)
                 child.wait(timeout=10)
+        try:
+            tls.close()
+        except Exception:
+            cleanup_failed = True
+            print("MAC_TLS_CLEANUP_FAILURE", flush=True)
         for volume in reversed(mounted):
             try:
                 command("hdiutil", "detach", volume)
@@ -293,13 +325,16 @@ def main():
                 except (OSError, RuntimeError):
                     cleanup_failed = True
         ok = stage == "complete" and not cleanup_failed
-        report = dict(schemaVersion=1, suite="historical-macos-storage-feasibility", stage=stage,
+        report = dict(schemaVersion=1, suite=f"historical-macos-{suite}-feasibility", stage=stage,
                       status="pass" if ok else "failed", target="mac-" + arch, platform="darwin", arch=arch,
                       baselineVersion="0.4.34", baselineCommit=BASELINE, baselineSha256=hashes[0],
                       candidateVersion="0.4.35", candidateCommit=CANDIDATE, candidateSha256=hashes[1],
                       baselineArtifact=old.name, candidateArtifact=new.name, readerElectron=version,
                       probeSourceCommit=source, completed=steps, cleanupFailed=cleanup_failed,
                       notRun=["final-candidate-build", "live-revocation-transition", "full-artifact-gate"])
+        if suite == "mods":
+            report.update(tlsTrustRemoved="isolated-ca-removed" in steps, installedDigest=installed,
+                          notRun=["final-candidate-build", "removed-session-transition", "full-artifact-gate"])
         with output.open("x") as handle:
             json.dump(report, handle, indent=2)
     return 0 if ok else 1
