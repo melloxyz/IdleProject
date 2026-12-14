@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import time
+import traceback
 
 P = pathlib.Path
 REPO = "melloxyz/IdleProject"
@@ -37,7 +38,7 @@ def wait(probe, label, seconds=30):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         result = probe()
-        if result:
+        if result is not None and result is not False:
             return result
         time.sleep(.25)
     raise RuntimeError("Timeout: " + label)
@@ -143,45 +144,63 @@ def main():
                 continue
         return matches[0] if len(matches) == 1 else None
 
+    class TreeChanged(RuntimeError):
+        pass
+
     def nodes(start):
         stack, count = [start], 0
         while stack:
             element = stack.pop()
             count += 1
             require(count < 20000, "Accessible tree limit")
-            yield element
+            if element is None:
+                raise TreeChanged("Missing accessible child")
             try:
-                stack.extend(reversed(list(element)))
-            except (RuntimeError, AttributeError):
-                continue
+                child_count = element.childCount
+                children = [element.getChildAtIndex(i) for i in range(child_count)]
+            except (RuntimeError, AttributeError, TypeError, IndexError) as exc:
+                raise TreeChanged("Accessible children changed") from exc
+            stack.extend(reversed(children))
+            yield element
 
     def matches_for(names, roles, *, hidden=False):
-        instance = application()
-        if instance is None:
-            raise RuntimeError("Owned accessibility application unavailable")
-        matches = []
-        for element in nodes(instance):
+        def snapshot():
+            instance = application()
+            if instance is None:
+                return None
+            matches = []
             try:
-                if element.name not in names or element.getRoleName() not in roles:
-                    continue
-                state = element.getState()
-                if not hidden and not (state.contains(ax.STATE_SHOWING) and
-                                       state.contains(ax.STATE_ENABLED)):
-                    continue
-                matches.append(element)
-            except (RuntimeError, AttributeError):
-                continue
-        return matches
+                for element in nodes(instance):
+                    if element.name not in names or element.getRoleName() not in roles:
+                        continue
+                    state = element.getState()
+                    if not hidden and not (state.contains(ax.STATE_SHOWING) and
+                                           state.contains(ax.STATE_ENABLED)):
+                        continue
+                    matches.append(element)
+            except (TreeChanged, RuntimeError, AttributeError, TypeError, IndexError):
+                return None
+            # Empty list is a successful, complete scan; None means no evidence.
+            return matches
+        return wait(snapshot, "complete accessible snapshot", 8)
 
     def find(names, roles, *, hidden=False):
         matches = matches_for(names, roles, hidden=hidden)
         if len(matches) == 2 and "Add account" in names:
-            # The two controls are the sidebar and main empty-state buttons.
-            # Only choose the sidebar if their visible geometry distinguishes them.
-            coords = sorted([(e.queryComponent().getExtents(ax.DESKTOP_COORDS).x, i)
-                             for i, e in enumerate(matches)])
-            if coords[0][0] >= 0 and coords[1][0] - coords[0][0] > 100:
-                return matches[coords[0][1]]
+            try:
+                coords = []
+                for i, element in enumerate(matches):
+                    rect = element.queryComponent().getExtents(ax.DESKTOP_COORDS)
+                    # pyatspi BoundingBox can expose a sequence rather than a named field.
+                    x = rect.x if hasattr(rect, "x") else rect[0]
+                    if not isinstance(x, int):
+                        return None
+                    coords.append((x, i))
+                coords.sort()
+                if coords[0][0] >= 0 and coords[1][0] - coords[0][0] > 100:
+                    return matches[coords[0][1]]
+            except (RuntimeError, AttributeError, TypeError, IndexError):
+                return None
         return matches[0] if len(matches) == 1 else None
 
     def control(names, roles=("push button", "toggle button", "menu item", "page tab")):
@@ -351,11 +370,12 @@ def main():
         activate(("Criar", "Create"))
         ids = {}
         for letter in "ABC":
-            stage = "seed-" + letter
+            stage = "create-account-" + letter
             before = partition_ids()
             activate(("Adicionar conta", "Add account"))
             edit(("Nome de exibição", "Display name"), "AS4 Fixture " + letter)
             activate(("Criar", "Create"))
+            stage = "seed-" + letter
             phase(stage, letter)
             new = partition_ids() - before
             require(len(new) == 1, "Expected distinct partition")
@@ -419,6 +439,9 @@ def main():
         failure = stage
         # Keep fixed stage and exception category. Actual fixture values never appear.
         print("PRIMARY_FAILURE_STAGE " + stage + " " + type(exc).__name__, flush=True)
+        for frame in traceback.extract_tb(exc.__traceback__):
+            if P(frame.filename).name == P(__file__).name:
+                print("PROBE_FRAME " + frame.name + ":" + str(frame.lineno), flush=True)
         if isinstance(exc, RuntimeError):
             print(str(exc), flush=True)
     finally:
