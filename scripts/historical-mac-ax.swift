@@ -4,10 +4,18 @@ import ApplicationServices
 
 let args = CommandLine.arguments
 let env = ProcessInfo.processInfo.environment
-guard env["GITHUB_WORKFLOW"] == "Historical macOS storage feasibility",
+let workflow = env["GITHUB_WORKFLOW"]
+let event = env["GITHUB_EVENT_NAME"]
+let ref = env["GITHUB_REF"] ?? ""
+let pilot = workflow == "Historical macOS storage feasibility" && event == "pull_request"
+    && env["GITHUB_HEAD_REF"] == "feat/as4-distribution-security"
+let build = workflow == "Build distribution" && event == "workflow_dispatch"
+    && ref == "refs/heads/feat/as4-distribution-security"
+let release = workflow == "Release" && (event == "push" || event == "workflow_dispatch")
+    && ref.range(of: #"^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil
+guard (pilot || build || release), env["GITHUB_ACTIONS"] == "true",
       env["GITHUB_REPOSITORY"] == "melloxyz/IdleProject",
-      env["RUNNER_ENVIRONMENT"] == "github-hosted",
-      env["GITHUB_HEAD_REF"] == "feat/as4-distribution-security", args.count >= 2 else { exit(1) }
+      env["RUNNER_ENVIRONMENT"] == "github-hosted", args.count >= 2 else { exit(1) }
 let trusted = AXIsProcessTrusted()
 let canPost = CGPreflightPostEventAccess()
 if args[1] == "probe" {

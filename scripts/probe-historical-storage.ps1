@@ -1,5 +1,4 @@
-﻿# Hosted historical session removal diagnostic; NOT full artifact-security acceptance evidence.
-# Uses the actual published Portable executable and the Windows accessibility API.
+﻿# Hosted Windows removal transition using exact binaries and the Windows accessibility API.
 param([Parameter(Mandatory)][string]$Artifact,[Parameter(Mandatory)][string]$Manifest,
       [Parameter(Mandatory)][string]$Report,[Parameter(Mandatory)][string]$Candidate,
       [Parameter(Mandatory)][string]$CandidateCommit,[Parameter(Mandatory)][string]$CandidateHash,
@@ -47,6 +46,8 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $shortTemp -PathType Co
 $env:TEMP=$shortTemp; $env:TMP=$shortTemp
 $reportFolder=if($setup){'ip-storage-evidence-setup'}else{'ip-storage-evidence'}
 $reportDir=Join-Path $env:RUNNER_TEMP $reportFolder
+$storageReport=Join-Path $reportDir 'storage.json'
+if((Test-Path -LiteralPath $storageReport) -or ((Get-Item -LiteralPath $reportDir).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe storage evidence destination'}
 if([IO.Path]::GetFullPath($Report) -ine (Join-Path ([IO.Path]::GetFullPath($reportDir)) 'feasibility.json') -or -not (Test-Path -LiteralPath $reportDir -PathType Container) -or (Test-Path -LiteralPath $Report)){throw 'Unexpected historical storage report location'}
 if((Get-FileHash -LiteralPath $Candidate).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Candidate hash mismatch'}
 $root = Join-Path $shortTemp ('ipu-' + [guid]::NewGuid().ToString('N').Substring(0,8))
@@ -361,6 +362,49 @@ public static class HistoricalNativeDialog {
     if((Inventory $source) -ne $before){throw 'Original partition inventory changed'}
     $steps.Add('original-partitions-unchanged')
     if(Get-Process -Name IdleProject -ErrorAction SilentlyContinue){throw 'Unexpected app process after independent audit'}
+    # Preserve the independent audit before opening the retired partition in the candidate.
+    $stage='candidate-empty-A'
+    if($setup){Assert-HistoricalSetupProfile}
+    foreach($path in @($root,$fixtureRoot,$profile)){
+      if((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected candidate verification path'}
+    }
+    $nonce=[guid]::NewGuid().ToString('N')
+    $marker=@{nonce=$nonce;version=$version;origin=('http://127.0.0.1:'+$port+'/');accountId=$ids.A}
+    $receipt=Join-Path $fixtureRoot 'candidate-empty-A.json'
+    if(Test-Path -LiteralPath $receipt){throw 'Candidate receipt already exists'}
+    function Write-ExclusiveText([string]$Path,[string]$Text){
+      $stream=[IO.File]::Open($Path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+      try{
+        $bytes=[Text.Encoding]::UTF8.GetBytes($Text)
+        $stream.Write($bytes,0,$bytes.Length)
+      }finally{$stream.Dispose()}
+    }
+    Write-ExclusiveText (Join-Path $fixtureRoot 'removal-check.json') ($marker|ConvertTo-Json -Compress)
+    Write-ExclusiveText (Join-Path $profile '.as4-removal-owner') $nonce
+    $env:IDLEPROJECT_VERIFY_RESULT='1'
+    $env:IDLEPROJECT_REMOVAL_NONCE=$nonce
+    $env:IDLEPROJECT_REMOVAL_ROOT=$root
+    if($setup){$env:IDLEPROJECT_VERIFY_PROFILE=$profile}
+    try{
+      $launcher=Start-Process -FilePath $nextExe -WorkingDirectory $root -ArgumentList @('--verify-isolation','--verify-historical-removal') -PassThru
+      $null=$launcher.Handle
+      if(-not $launcher.WaitForExit(90000) -or $launcher.ExitCode -ne 0){throw 'Candidate removal inspection failed'}
+    }finally{
+      $env:IDLEPROJECT_VERIFY_RESULT=$null
+      $env:IDLEPROJECT_VERIFY_PROFILE=$null
+      $env:IDLEPROJECT_REMOVAL_NONCE=$null
+      $env:IDLEPROJECT_REMOVAL_ROOT=$null
+    }
+    $null=Wait-Until { -not (Get-Process -Name IdleProject -ErrorAction SilentlyContinue) } 'candidate inspection exited'
+    $receiptFile=Get-Item -LiteralPath $receipt
+    if($receiptFile.Length -gt 1024 -or ($receiptFile.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid candidate receipt file'}
+    $proof=Get-Content -LiteralPath $receipt -Raw|ConvertFrom-Json -NoEnumerate
+    if((($proof.PSObject.Properties.Name|Sort-Object) -join ',') -cne 'cookie,nonce,ok,phase,storage,version' -or
+       -not $stage.Equals($proof.phase) -or -not $nonce.Equals($proof.nonce) -or -not $version.Equals($proof.version) -or
+       -not $true.Equals($proof.ok) -or -not $true.Equals($proof.cookie) -or -not $true.Equals($proof.storage)){throw 'Candidate removal receipt mismatch'}
+    if($setup -and (Get-FileHash -LiteralPath $nextExe).Hash.ToLowerInvariant() -ne $nextInstalledHash){throw 'Candidate installed executable changed during audit'}
+    if((Get-FileHash -LiteralPath $nextStaged).Hash.ToLowerInvariant() -ne $candidateHash -or (Get-FileHash -LiteralPath $Candidate).Hash.ToLowerInvariant() -ne $candidateHash){throw 'Candidate changed during audit'}
+    $steps.Add($stage)
     $afterCommit=git rev-parse HEAD
     if($LASTEXITCODE -ne 0 -or $afterCommit -ne $sourceCommit){throw 'Probe source changed'}
     $afterStatus=git status --porcelain --untracked-files=all
@@ -400,6 +444,17 @@ public static class HistoricalNativeDialog {
     }
     if($cleanupFailed){$stage='cleanup-failed'}
     $result=[ordered]@{schemaVersion=1;suite='historical-native-deleted-partition-independent-diagnostic';status=$(if($stage -eq 'complete'){'pass'}else{'failed'});stage=$stage;baselineVersion=$tag.Substring(1);baselineCommit=$commit;baselineSha256=$hash;probeSourceCommit=$sourceCommit;platform='win32';arch='x64';target=$Target;method=$method;completed=@($steps.ToArray());notRun=@('removed-account-probe-inside-candidate','live-revocation-transition','full-artifact-gate');candidateCommit=$CandidateCommit;candidateVersion=$version;candidateSha256=$CandidateHash;readerElectron=$readerElectron;primaryFailureStage=$primaryFailure;cleanupFailed=$cleanupFailed}
+    if($collected -and $stage -eq 'complete' -and -not $cleanupFailed){
+        $proof=[ordered]@{}
+        foreach($key in $result.Keys){if($key -ne 'notRun'){$proof[$key]=$result[$key]}}
+        $proof.suite='historical-storage-transition'
+        $destination=Join-Path (Split-Path -Parent $Report) 'storage.json'
+        $stream=[IO.File]::Open($destination,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try{
+            $bytes=[Text.Encoding]::UTF8.GetBytes(($proof|ConvertTo-Json -Depth 4))
+            $stream.Write($bytes,0,$bytes.Length)
+        }finally{$stream.Dispose()}
+    }
     $result|ConvertTo-Json -Depth 4|Set-Content -LiteralPath $Report -Encoding utf8
     Write-Host ('HISTORICAL_STORAGE_STAGE '+$stage)
     if($cleanupFailed -and -not $primaryFailure){throw 'Disposable storage cleanup failed'}

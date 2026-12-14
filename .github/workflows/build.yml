@@ -192,6 +192,30 @@ jobs:
           folder="$RUNNER_TEMP/runtime-evidence/artifact-runtime-linux-appimage"
           mkdir -p "$folder"
           xvfb-run -a node scripts/verify-artifact-runtime.mjs linux-appimage "release-assets/IdleProject-$version-linux-x86_64.AppImage" "$folder/artifact-runtime.json"
+      - name: Verify storage and live revocation in the collected AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-pyatspi at-spi2-core dbus-x11 openbox xdotool wmctrl libnss3-tools x11-utils xclip fonts-liberation
+          old="$RUNNER_TEMP/ip-linux-old"
+          mkdir "$old" "$RUNNER_TEMP/ip-linux-storage-evidence" "$RUNNER_TEMP/ip-linux-mod-evidence"
+          gh release download v0.4.34 --repo melloxyz/IdleProject --dir "$old" --pattern SHA256SUMS.txt --pattern IdleProject-0.4.34-linux-x86_64.AppImage
+          for suite in storage mod; do
+            flags=()
+            if [[ "$suite" == mod ]]; then flags+=(--live-mod); fi
+            dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' bash -c '
+              set -euo pipefail
+              export NO_AT_BRIDGE=0
+              openbox >/dev/null 2>&1 &
+              wm=$!
+              trap "kill $wm 2>/dev/null || true" EXIT
+              /usr/bin/python3 scripts/probe-historical-linux-storage.py "$@"
+            ' bash "${flags[@]}" "$old/IdleProject-0.4.34-linux-x86_64.AppImage" "$old/SHA256SUMS.txt" "release-assets/IdleProject-0.4.35-linux-x86_64.AppImage" "$RUNNER_TEMP/ip-linux-$suite-evidence/feasibility.json"
+          done
       - name: Test exact collected macOS DMG
         if: runner.os == 'macOS'
         shell: bash
@@ -207,6 +231,49 @@ jobs:
           folder="$RUNNER_TEMP/runtime-evidence/artifact-runtime-$target"
           mkdir -p "$folder"
           node scripts/verify-artifact-runtime.mjs "$target" "release-assets/IdleProject-$version-mac-$ARCH.dmg" "$folder/artifact-runtime.json"
+      - name: Verify historical transitions in the collected DMG
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          xcrun swiftc scripts/historical-mac-ax.swift -o "$RUNNER_TEMP/ip-mac-ax"
+          old="$RUNNER_TEMP/ip-mac-old"
+          mkdir "$old"
+          gh release download v0.4.34 --repo melloxyz/IdleProject --dir "$old" --pattern SHA256SUMS.txt --pattern "IdleProject-0.4.34-mac-$ARCH.dmg"
+          for suite in storage mods; do
+            out="$RUNNER_TEMP/ip-mac-$suite-evidence"
+            mkdir "$out"
+            python3 -B scripts/probe-historical-mac-storage.py "$ARCH" "$suite" "$PWD/release-assets/IdleProject-0.4.35-mac-$ARCH.dmg" "$out"
+          done
+      - name: Collect native historical evidence
+        shell: bash
+        env:
+          BUILD_TARGET: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          temp="$(node -p 'process.env.RUNNER_TEMP.replaceAll(String.fromCharCode(92), "/")')"
+          copy_proofs() {
+            mkdir -p "$temp/native-evidence/$1"
+            cp "$temp/$2/storage.json" "$temp/native-evidence/$1/storage.json"
+            cp "$temp/$3/revocation.json" "$temp/native-evidence/$1/revocation.json"
+          }
+          case "$BUILD_TARGET" in
+            win-x64)
+              copy_proofs win-portable ip-storage-evidence ip-live-evidence
+              copy_proofs win-setup ip-storage-evidence-setup ip-live-evidence-setup ;;
+            linux-x64) copy_proofs linux-appimage ip-linux-storage-evidence ip-linux-mod-evidence ;;
+            mac-x64|mac-arm64) copy_proofs "$BUILD_TARGET" ip-mac-storage-evidence ip-mac-mods-evidence ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-evidence-${{ matrix.id }}
+          path: ${{ runner.temp }}/native-evidence/
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: catalog-evidence-${{ matrix.id }}
@@ -267,6 +334,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/run-catalog-artifact-gate.mjs verify catalog-evidence release-assets/SHA256SUMS.txt
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: native-evidence-*
+          path: native-evidence
+          merge-multiple: true
+      - name: Require all nine distribution checks for all five exact artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          old="$RUNNER_TEMP/distribution-baseline"
+          mkdir "$old"
+          previous="$(node scripts/run-catalog-artifact-gate.mjs describe)"
+          tag="$(jq -er .tag <<< "$previous")"
+          commit="$(jq -er .sha <<< "$previous")"
+          gh release download "$tag" --repo melloxyz/IdleProject --pattern SHA256SUMS.txt --dir "$old"
+          node scripts/consolidate-distribution.mjs release-assets/SHA256SUMS.txt "$old/SHA256SUMS.txt" "$tag" "$commit" artifact-security-evidence
+          node scripts/run-catalog-artifact-gate.mjs distribution artifact-security-evidence release-assets/SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: artifact-security-distribution
+          path: artifact-security-evidence/
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: distribution-metadata

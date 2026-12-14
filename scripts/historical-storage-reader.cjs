@@ -5,8 +5,9 @@ const {app,BrowserWindow,session}=require('electron')
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- CommonJS reader entry point.
 const fs=require('node:fs'), path=require('node:path')
 const env=process.env
-const linux=process.platform==='linux'&&env.RUNNER_OS==='Linux'&&env.GITHUB_WORKFLOW==='Historical Linux storage feasibility'&&env.GITHUB_EVENT_NAME==='pull_request'&&env.GITHUB_HEAD_REF==='feat/as4-distribution-security'
-const mac=process.platform==='darwin'&&env.RUNNER_OS==='macOS'&&env.GITHUB_WORKFLOW==='Historical macOS storage feasibility'&&env.GITHUB_EVENT_NAME==='pull_request'&&env.GITHUB_HEAD_REF==='feat/as4-distribution-security'&&['x64','arm64'].includes(process.arch)&&env.RUNNER_ARCH===process.arch.toUpperCase()
+const distribution=(env.GITHUB_WORKFLOW==='Build distribution'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_REF==='refs/heads/feat/as4-distribution-security')||(env.GITHUB_WORKFLOW==='Release'&&['push','workflow_dispatch'].includes(env.GITHUB_EVENT_NAME)&&/^refs\/tags\/v\d+\.\d+\.\d+$/.test(env.GITHUB_REF))
+const linux=process.platform==='linux'&&env.RUNNER_OS==='Linux'&&(distribution||(env.GITHUB_WORKFLOW==='Historical Linux storage feasibility'&&env.GITHUB_EVENT_NAME==='pull_request'&&env.GITHUB_HEAD_REF==='feat/as4-distribution-security'))
+const mac=process.platform==='darwin'&&env.RUNNER_OS==='macOS'&&(distribution||(env.GITHUB_WORKFLOW==='Historical macOS storage feasibility'&&env.GITHUB_EVENT_NAME==='pull_request'&&env.GITHUB_HEAD_REF==='feat/as4-distribution-security'))&&['x64','arm64'].includes(process.arch)&&env.RUNNER_ARCH===process.arch.toUpperCase()
 if((!mac&&((process.platform!=='win32'&&!linux)||process.arch!=='x64'))||env.GITHUB_ACTIONS!=='true'||env.RUNNER_ENVIRONMENT!=='github-hosted'||env.GITHUB_REPOSITORY!=='melloxyz/IdleProject')throw Error('Hosted native reader only')
 const equalPath=(a,b)=>linux||mac?a===b:a.toLowerCase()===b.toLowerCase()
 const runnerTemp=fs.realpathSync(env.RUNNER_TEMP)

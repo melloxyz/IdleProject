@@ -45,18 +45,25 @@ def wait(probe, label, seconds=30):
 
 def guard():
     e = os.environ
+    distribution = (e.get("GITHUB_WORKFLOW") == "Build distribution" and e.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+                    and e.get("GITHUB_REF") == "refs/heads/feat/as4-distribution-security") or (
+                    e.get("GITHUB_WORKFLOW") == "Release" and e.get("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch")
+                    and bool(re.fullmatch(r"refs/tags/v[0-9]+\.[0-9]+\.[0-9]+", e.get("GITHUB_REF", ""))))
+    pilot = (e.get("GITHUB_WORKFLOW") == WORKFLOW and e.get("GITHUB_EVENT_NAME") == "pull_request"
+             and e.get("GITHUB_HEAD_REF") == "feat/as4-distribution-security")
     require(sys.platform == "linux" and os.uname().machine == "x86_64"
             and e.get("GITHUB_ACTIONS") == "true"
             and e.get("RUNNER_ENVIRONMENT") == "github-hosted"
             and e.get("GITHUB_REPOSITORY") == REPO
             and e.get("RUNNER_OS") == "Linux" and e.get("RUNNER_ARCH") == "X64"
-            and e.get("GITHUB_WORKFLOW") == WORKFLOW
-            and e.get("GITHUB_EVENT_NAME") == "pull_request"
-            and e.get("GITHUB_HEAD_REF") == "feat/as4-distribution-security",
+            and (distribution or pilot),
             "Disposable hosted Linux historical runner required")
 
+    return distribution
+
+
 def main():
-    guard()
+    distribution = guard()
     import pyatspi as ax
     live_mod = len(sys.argv) == 6 and sys.argv[1] == "--live-mod"
     launch_only = len(sys.argv) == 5 and sys.argv[1] == "--launch-only"
@@ -76,22 +83,28 @@ def main():
     require(re.fullmatch(r"[a-f0-9]{40}", source) and
             not command(["git", "status", "--porcelain", "--untracked-files=all"]),
             "Expected clean checkout")
+    candidate_commit, candidate_hash = CANDIDATE, CANDIDATE_SHA
+    if distribution:
+        require(not launch_only and source == os.environ.get("GITHUB_SHA") and
+                candidate == (P.cwd() / "release-assets" / "IdleProject-0.4.35-linux-x86_64.AppImage") and
+                candidate.is_file() and not candidate.is_symlink(), "Unexpected collected artifact")
+        candidate_commit, candidate_hash = source, digest(candidate)
     require(command(["git", "rev-parse", "refs/tags/" + BASE_TAG + "^{commit}"]) == BASE_COMMIT,
             "Baseline tag mismatch")
     command(["git", "merge-base", "--is-ancestor", BASE_COMMIT, source])
     require(old.name == "IdleProject-0.4.34-linux-x86_64.AppImage", "Baseline filename mismatch")
     if not launch_only:
-        command(["git", "merge-base", "--is-ancestor", CANDIDATE, source])
-        command(["git", "merge-base", "--is-ancestor", BASE_COMMIT, CANDIDATE])
-        require(json.loads(command(["git", "show", CANDIDATE + ":package.json"]))["version"] == "0.4.35",
+        command(["git", "merge-base", "--is-ancestor", candidate_commit, source])
+        command(["git", "merge-base", "--is-ancestor", BASE_COMMIT, candidate_commit])
+        require(json.loads(command(["git", "show", candidate_commit + ":package.json"]))["version"] == "0.4.35",
                 "Candidate version mismatch")
         require(candidate.name == "IdleProject-0.4.35-linux-x86_64.AppImage" and
-                digest(candidate) == CANDIDATE_SHA, "Artifact identity mismatch")
+                digest(candidate) == candidate_hash, "Artifact identity mismatch")
     command(["node", "scripts/release-trust.mjs", "verify", old, manifest, BASE_TAG, BASE_COMMIT])
     old_hash = digest(old)
     require(old_hash == "800cf5f62f5b7d62c0274493292670f39c0120551e335dd71406171134965bee", "Unexpected baseline digest")
     if not launch_only:
-        require(old_hash != CANDIDATE_SHA, "Same artifact")
+        require(old_hash != candidate_hash, "Same artifact")
     root = temp / ("ipu-" + secrets.token_hex(4))
     root.mkdir(mode=0o700)
     copied = temp / ("ipd-" + secrets.token_hex(4))
@@ -106,6 +119,7 @@ def main():
                NO_AT_BRIDGE="0", ACCESSIBILITY_ENABLED="1", TMPDIR=str(temp))
     # Request diagnostics belong only to the synthetic loopback server.
     env.pop("IP_HISTORICAL_TRACE", None)
+    installed_digest = None
     steps = []
     stage = "initialize"
     app = server = reader = None
@@ -390,7 +404,7 @@ def main():
         return values
 
     def live_transition():
-        nonlocal stage, server
+        nonlocal stage, server, installed_digest
         # Enable selection of actual GTK review text in the disposable X11 session.
         (config / "gtk-3.0").mkdir()
         (config / "gtk-3.0/settings.ini").write_text("[Settings]\ngtk-keynav-use-caret=true\n")
@@ -669,6 +683,7 @@ def main():
             entry["digest"] == package_hash and entry["consents"] == [],
             "Unexpected installation identity or consent",
         )
+        installed_digest = entry["digest"]
         mark("installed-without-consent")
 
         def assert_consents(letters):
@@ -856,7 +871,7 @@ def main():
         stage = "prepare"
         old_exe = prepare(old, old_hash, "old")
         if not launch_only:
-            next_exe = prepare(candidate, CANDIDATE_SHA, "next")
+            next_exe = prepare(candidate, candidate_hash, "next")
         if not launch_only and not live_mod:
             stage = "reader-preflight"
             reader_version = command(["node", "-p", "require('electron/package.json').version"], env=env)
@@ -991,6 +1006,21 @@ def main():
                     mark(stage)
                 require(inventory(profile) == before, "Original profile changed")
                 mark("original-partitions-unchanged")
+                if distribution:
+                    stage = "candidate-empty-A"
+                    nonce = secrets.token_hex(16)
+                    with (profile / ".as4-removal-owner").open("x") as owner:
+                        owner.write(nonce)
+                    with (fixture / "removal-check.json").open("x") as marker:
+                        json.dump(dict(nonce=nonce, version="0.4.35", origin=origin, accountId=ids["A"]), marker)
+                    verify_env = dict(env, IDLEPROJECT_VERIFY_RESULT="1", IDLEPROJECT_VERIFY_PROFILE=str(profile),
+                                      IDLEPROJECT_REMOVAL_ROOT=str(root), IDLEPROJECT_REMOVAL_NONCE=nonce)
+                    app = process([next_exe, "--verify-isolation", "--verify-historical-removal"], stage, environment=verify_env)
+                    require(app.wait(timeout=45) == 0, "Candidate inspection failed")
+                    proof = json.loads((fixture / "candidate-empty-A.json").read_text())
+                    require(proof == dict(phase=stage, nonce=nonce, version="0.4.35", ok=True,
+                                          cookie=True, storage=True), "Candidate inspection receipt mismatch")
+                    mark(stage)
         for artifact, copy, expected in staged:
             require(digest(artifact) == digest(copy) == expected, "Artifact changed")
         require(command(["git", "rev-parse", "HEAD"]) == source and
@@ -1046,8 +1076,8 @@ def main():
                       status="pass" if stage == "complete" else "failed", stage=stage,
                       target="linux-appimage", platform="linux", arch="x64",
                       baselineVersion="0.4.34", baselineCommit=BASE_COMMIT, baselineSha256=old_hash,
-                      candidateVersion=None if launch_only else "0.4.35", candidateCommit=None if launch_only else CANDIDATE,
-                      candidateSha256=None if launch_only else CANDIDATE_SHA,
+                      candidateVersion=None if launch_only else "0.4.35", candidateCommit=None if launch_only else candidate_commit,
+                      candidateSha256=None if launch_only else candidate_hash,
                       probeSourceCommit=source, completed=steps, readerElectron=reader_version,
                       primaryFailureStage=failure, cleanupFailed=cleanup_failed,
                       notRun=(["candidate-upgrade", "removed-session-transition", "independent-partition-inspection", "live-revocation-transition", "full-artifact-gate"] if launch_only else ["final-candidate-build", "live-revocation-transition", "full-artifact-gate"]))
@@ -1055,6 +1085,17 @@ def main():
             result.update(suite="historical-linux-live-mod-feasibility",
                           trustRemoved="isolated-ca-removed" in steps,
                           notRun=["final-candidate-build","storage-transition","full-artifact-gate"])
+        if distribution and stage == "complete":
+            proof = {key: result[key] for key in ("schemaVersion", "status", "stage", "target", "platform", "arch",
+                     "baselineVersion", "baselineCommit", "baselineSha256", "candidateVersion", "candidateCommit",
+                     "candidateSha256", "probeSourceCommit", "completed", "primaryFailureStage", "cleanupFailed")}
+            proof["method"] = "appimage-extracted"
+            if live_mod:
+                proof.update(suite="historical-mod-transition", installedDigest=installed_digest, tlsTrustRemoved=True)
+            else:
+                proof.update(suite="historical-storage-transition", readerElectron=reader_version)
+            with (report.parent / ("revocation.json" if live_mod else "storage.json")).open("x") as output:
+                json.dump(proof, output, indent=2)
         with report.open("x") as f:
             json.dump(result, f, indent=2)
         print(("LINUX_HISTORICAL_MOD_STAGE " if live_mod else "LINUX_HISTORICAL_STORAGE_STAGE ") + stage, flush=True)

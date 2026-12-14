@@ -444,21 +444,28 @@ public static class ModPickerControls {
     Assert-LivePanel $true
     $steps.Add('candidate-explicit-A-reconsent')
     $steps.Add('candidate-live-A-B-positive')
-    $stage='candidate-close-live-accounts'
-    Click-Named @('Salvar','Save')
-    $null=Wait-Until {Find-Control @('Parar esta aba','Stop this tab') 'Button'} 'candidate fixture tab stop action'
-    Click-Named @('Parar esta aba','Stop this tab')
-    Click-Named @('Configurações','Settings')
-    Click-Named @('Extensões','Extensions') 'TabItem'
-    Select-Account A $true
-    Assert-LivePanel $false
-    Select-Account B $true
-    Assert-LivePanel $false
-    Assert-Consents @($a.accountId,$b.accountId)
-    Click-Named @('Salvar','Save')
-    $steps.Add('candidate-live-accounts-closed')
-    $stage='candidate-shutdown'
-    if(-not $appProcess.CloseMainWindow()){throw 'Candidate normal close failed'}
+    if($collected){
+      $stage='candidate-explicit-quit-active'
+      Click-Named @('Geral','General') 'TabItem'
+      Click-Named @('Sair','Quit')
+      $steps.Add('candidate-explicit-quit-active')
+    }else{
+      $stage='candidate-close-live-accounts'
+      Click-Named @('Salvar','Save')
+      $null=Wait-Until {Find-Control @('Parar esta aba','Stop this tab') 'Button'} 'candidate fixture tab stop action'
+      Click-Named @('Parar esta aba','Stop this tab')
+      Click-Named @('Configurações','Settings')
+      Click-Named @('Extensões','Extensions') 'TabItem'
+      Select-Account A $true
+      Assert-LivePanel $false
+      Select-Account B $true
+      Assert-LivePanel $false
+      Assert-Consents @($a.accountId,$b.accountId)
+      Click-Named @('Salvar','Save')
+      $steps.Add('candidate-live-accounts-closed')
+      $stage='candidate-shutdown'
+      if(-not $appProcess.CloseMainWindow()){throw 'Candidate normal close failed'}
+    }
     if(-not $appProcess.WaitForExit(30000)){
       $ownedDialogs=@([HistoricalNativeDialog]::Find($mainWindow,$appProcess.Id))
       Write-Host ('SHUTDOWN_DIAGNOSTIC ownedNativeDialogs='+$ownedDialogs.Count)
@@ -515,8 +522,20 @@ public static class ModPickerControls {
     if($cleanupFailed){$stage='cleanup-failed'}
     # This is intentionally a different suite; it cannot satisfy any release gate.
     $notRun=@('other-native-formats','full-artifact-gate','candidate-explicit-quit-with-live-https-mods')
+    if($collected){$notRun=@('other-native-formats','full-artifact-gate')}
     if($CandidateCommit -ne $sourceCommit){$notRun=@('final-candidate-build')+$notRun}
     $result = [ordered]@{schemaVersion=1; suite='historical-native-mod-live-transition-feasibility'; status=$(if($stage -eq 'complete'){'pass'}else{'failed'}); stage=$stage; baselineVersion=$tag.Substring(1); baselineCommit=$commit; baselineSha256=$hash; probeSourceCommit=$sourceCommit; platform='win32'; arch='x64'; target=$Target;method=$method; completed=@($steps.ToArray()); notRun=$notRun; candidateCommit=$CandidateCommit; candidateVersion=$version; candidateSha256=$candidateHash; installedDigest=$installedDigest; tlsTrustRemoved=$trustRemoved; primaryFailureStage=$primaryFailureStage; cleanupFailed=$cleanupFailed}
+    if($collected -and $stage -eq 'complete' -and -not $cleanupFailed){
+        $proof=[ordered]@{}
+        foreach($key in $result.Keys){if($key -ne 'notRun'){$proof[$key]=$result[$key]}}
+        $proof.suite='historical-mod-transition'
+        $destination=Join-Path (Split-Path -Parent $Report) 'revocation.json'
+        $stream=[IO.File]::Open($destination,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try{
+            $bytes=[Text.Encoding]::UTF8.GetBytes(($proof|ConvertTo-Json -Depth 4))
+            $stream.Write($bytes,0,$bytes.Length)
+        }finally{$stream.Dispose()}
+    }
     $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $Report -Encoding utf8
     Write-Output "Historical live Mod feasibility stage: $stage"
     if($stage -eq 'cleanup-failed' -and -not $primaryFailureStage){throw 'Disposable cleanup failed'}

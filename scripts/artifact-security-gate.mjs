@@ -35,8 +35,8 @@ function matches(r,suite,version,sha){
 // The stock reader examines a copy after shutdown. It cannot attest to the live candidate's view of A.
 const storageSteps=[
   'ordinary-launch','seed-A','seed-B','seed-C','delete-A-acknowledged','empty-C','check-B','graceful-shutdown',
-  'baseline-graceful-shutdown','candidate-retired-identity-absent','after-empty-C','after-check-B','candidate-empty-A',
-  'candidate-graceful-shutdown','partition-copy-exact','audit-empty-A','audit-check-B','audit-empty-C','original-partitions-unchanged'
+  'baseline-graceful-shutdown','candidate-retired-identity-absent','after-empty-C','after-check-B',
+  'candidate-graceful-shutdown','partition-copy-exact','audit-empty-A','audit-check-B','audit-empty-C','original-partitions-unchanged','candidate-empty-A'
 ]
 const consentSteps=['package-file-selected','installed-without-consent','A-consent-persisted','independent-A-B-consents']
 const windowsModSteps=[
@@ -44,7 +44,7 @@ const windowsModSteps=[
   'old-live-A-B-positive','old-A-revoked-B-retained','old-live-A-denied-B-positive','old-live-accounts-closed',
   'graceful-shutdown','baseline-graceful-shutdown','https-next-A','https-next-B','candidate-A-disabled-B-enabled',
   'candidate-live-A-denied-B-positive','candidate-cancel-no-consent','candidate-explicit-A-reconsent','candidate-live-A-B-positive',
-  'candidate-live-accounts-closed','candidate-graceful-shutdown'
+  'candidate-explicit-quit-active','candidate-graceful-shutdown'
 ]
 const linuxModSteps=[
   'isolated-tls-chain-and-nss','https-fixture-ready','ordinary-launch','old-A-secure-cookie','old-B-secure-cookie',

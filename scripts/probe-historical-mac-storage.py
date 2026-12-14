@@ -62,13 +62,19 @@ def wait(probe):
 
 
 def main():
-    arch, suite = sys.argv[1:]
+    arch, suite, *collected = sys.argv[1:]
+    workflow, event, ref = (os.getenv(key, "") for key in ("GITHUB_WORKFLOW", "GITHUB_EVENT_NAME", "GITHUB_REF"))
+    distribution = (workflow == "Build distribution" and event == "workflow_dispatch" and
+                    ref == "refs/heads/feat/as4-distribution-security") or (
+                    workflow == "Release" and event in ("push", "workflow_dispatch") and
+                    bool(re.fullmatch(r"refs/tags/v[0-9]+\.[0-9]+\.[0-9]+", ref)))
+    pilot = (workflow == "Historical macOS storage feasibility" and event == "pull_request" and
+             os.getenv("GITHUB_HEAD_REF") == "feat/as4-distribution-security")
+    require(len(collected) == (2 if distribution else 0) and (distribution or pilot), "Unexpected workflow mode")
     require(suite in ("storage", "mods"), "Invalid historical suite")
     native = {"x64": "x86_64", "arm64": "arm64"}[arch]
     checks = dict(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted", RUNNER_OS="macOS",
-                  RUNNER_ARCH=arch.upper(), GITHUB_REPOSITORY="melloxyz/IdleProject",
-                  GITHUB_EVENT_NAME="pull_request", GITHUB_HEAD_REF="feat/as4-distribution-security",
-                  GITHUB_WORKFLOW="Historical macOS storage feasibility")
+                  RUNNER_ARCH=arch.upper(), GITHUB_REPOSITORY="melloxyz/IdleProject")
     require(sys.platform == "darwin" and platform.machine() == native and
             all(os.getenv(k) == v for k, v in checks.items()), "Disposable hosted native macOS runner required")
     require(command("sysctl", "-in", "sysctl.proc_translated") != "1", "Translated architecture")
@@ -77,13 +83,21 @@ def main():
     require(re.fullmatch(r"[a-f0-9]{40}", source) and not command("git", "status", "--porcelain"),
             "Expected clean checkout")
     require(command("git", "rev-parse", "refs/tags/v0.4.34^{commit}") == BASELINE, "Unexpected tag")
-    command("git", "merge-base", "--is-ancestor", BASELINE, CANDIDATE)
-    command("git", "merge-base", "--is-ancestor", CANDIDATE, source)
-    require(json.loads(command("git", "show", CANDIDATE + ":package.json"))["version"] == "0.4.35",
+    commit = source if distribution else CANDIDATE
+    if distribution:
+        require(source == os.getenv("GITHUB_SHA"), "Collected checkout identity mismatch")
+    command("git", "merge-base", "--is-ancestor", BASELINE, commit)
+    command("git", "merge-base", "--is-ancestor", commit, source)
+    require(json.loads(command("git", "show", commit + ":package.json"))["version"] == "0.4.35",
             "Candidate version")
     old = temp / "ip-mac-old" / f"IdleProject-0.4.34-mac-{arch}.dmg"
     new = temp / "ip-mac-next" / f"IdleProject-0.4.35-mac-{arch}.dmg"
     hashes = HASHES[arch]
+    if distribution:
+        new = Path(collected[0])
+        require(new == Path.cwd() / "release-assets" / f"IdleProject-0.4.35-mac-{arch}.dmg" and
+                new.is_file() and not new.is_symlink(), "Unexpected collected DMG")
+        hashes = (hashes[0], digest(new))
     require((digest(old), digest(new)) == hashes, "DMG identity mismatch")
     command("node", SCRIPTS / "release-trust.mjs", "verify", old, old.parent / "SHA256SUMS.txt",
             "v0.4.34", BASELINE)
@@ -93,7 +107,9 @@ def main():
     require(engine == package / "dist/Electron.app/Contents/MacOS/Electron" and
             native in command("lipo", "-archs", engine).split(), "Reader identity")
     helper = temp / "ip-mac-ax"
-    output = temp / "ip-mac-report" / "feasibility.json"
+    output = temp / (f"ip-mac-{suite}-evidence" if distribution else "ip-mac-report") / "feasibility.json"
+    if distribution:
+        require(Path(collected[1]).resolve(strict=True) == output.parent, "Unexpected collected report path")
     require(output.parent.is_dir() and not output.exists(), "Unexpected evidence destination")
     root = temp / ("ipu-" + secrets.token_hex(4))
     copy = temp / ("ipd-" + secrets.token_hex(4))
@@ -195,7 +211,13 @@ def main():
         stage = "delete-A"
         menu("A", "Delete account|Excluir conta")
         ui("click", "Confirm|Confirmar")
-        wait(retired)
+        try:
+            wait(retired)
+        except RuntimeError:
+            journal = profile / "workspace.retired-accounts.json"
+            print("MAC_RETIREMENT journal=" + str(journal.is_file()) +
+                  " partition=" + str(ids["A"] in partitions()), flush=True)
+            raise
         ui("present", "AS4 Fixture B")
         ui("absent", "AS4 Fixture A")
         mark("delete-A-acknowledged")
@@ -237,6 +259,24 @@ def main():
         stage = "original-partitions-unchanged"
         require(inventory(profile) == original, "Original profile changed")
         mark(stage)
+        if distribution:
+            stage = "candidate-empty-A"
+            nonce = secrets.token_hex(16)
+            with (profile / ".as4-removal-owner").open("x") as owner:
+                owner.write(nonce)
+            with (fixture / "removal-check.json").open("x") as marker:
+                json.dump(dict(nonce=nonce, version="0.4.35", origin=origin, accountId=ids["A"]), marker)
+            verify_env = dict(env, IDLEPROJECT_VERIFY_RESULT="1", IDLEPROJECT_VERIFY_PROFILE=str(profile),
+                              IDLEPROJECT_REMOVAL_ROOT=str(root), IDLEPROJECT_REMOVAL_NONCE=nonce)
+            reader = subprocess.Popen([candidate, "--verify-isolation", "--verify-historical-removal"],
+                                      cwd=root, env=verify_env, start_new_session=True,
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            require(reader.wait(timeout=45) == 0, "Candidate inspection failed")
+            reader = None
+            proof = json.loads((fixture / "candidate-empty-A.json").read_text())
+            require(proof == dict(phase=stage, nonce=nonce, version="0.4.35", ok=True,
+                                  cookie=True, storage=True), "Candidate inspection receipt mismatch")
+            mark(stage)
 
     def retired():
         path = profile / "workspace.retired-accounts.json"
@@ -328,13 +368,24 @@ def main():
         report = dict(schemaVersion=1, suite=f"historical-macos-{suite}-feasibility", stage=stage,
                       status="pass" if ok else "failed", target="mac-" + arch, platform="darwin", arch=arch,
                       baselineVersion="0.4.34", baselineCommit=BASELINE, baselineSha256=hashes[0],
-                      candidateVersion="0.4.35", candidateCommit=CANDIDATE, candidateSha256=hashes[1],
+                      candidateVersion="0.4.35", candidateCommit=commit, candidateSha256=hashes[1],
                       baselineArtifact=old.name, candidateArtifact=new.name, readerElectron=version,
                       probeSourceCommit=source, completed=steps, cleanupFailed=cleanup_failed,
                       notRun=["final-candidate-build", "live-revocation-transition", "full-artifact-gate"])
         if suite == "mods":
             report.update(tlsTrustRemoved="isolated-ca-removed" in steps, installedDigest=installed,
                           notRun=["final-candidate-build", "removed-session-transition", "full-artifact-gate"])
+        if distribution and ok:
+            proof = {key: report[key] for key in ("schemaVersion", "status", "stage", "target", "platform", "arch",
+                     "baselineVersion", "baselineCommit", "baselineSha256", "candidateVersion", "candidateCommit",
+                     "candidateSha256", "probeSourceCommit", "completed", "cleanupFailed")}
+            proof.update(method="dmg-readonly-mounted", primaryFailureStage=None)
+            if suite == "mods":
+                proof.update(suite="historical-mod-transition", installedDigest=installed, tlsTrustRemoved=True)
+            else:
+                proof.update(suite="historical-storage-transition", readerElectron=version)
+            with (output.parent / ("revocation.json" if suite == "mods" else "storage.json")).open("x") as handle:
+                json.dump(proof, handle, indent=2)
         with output.open("x") as handle:
             json.dump(report, handle, indent=2)
     return 0 if ok else 1
