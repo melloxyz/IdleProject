@@ -33,7 +33,7 @@ def trusted_loopback(fixture, command, require, mark):
     command(openssl, "verify", "-CAfile", ca, "-verify_ip", "127.0.0.1", "-purpose", "sslserver", leaf)
     key.unlink()
     # Chromium's trust evaluation uses the runner's native system keychain. Scope the
-    # disposable CA to SSL for loopback and remove both its policy and exact certificate.
+    # disposable CA to SSL. The CA name constraint and leaf SAN restrict it to loopback.
     keychain = "/Library/Keychains/System.keychain"
     fingerprint = command(openssl, "x509", "-in", ca, "-noout", "-fingerprint", "-sha256")
     fingerprint = fingerprint.split("=", 1)[-1].replace(":", "").strip()
@@ -45,7 +45,7 @@ def trusted_loopback(fixture, command, require, mark):
     require(not listed(), "Unexpected existing test CA")
     try:
         command("sudo", "-n", "security", "add-trusted-cert", "-d", "-r", "trustRoot", "-p", "ssl",
-                "-s", "127.0.0.1", "-k", keychain, ca, timeout=20)
+                "-k", keychain, ca, timeout=20)
         require(listed(), "Test CA missing from native keychain")
         mark("isolated-tls-chain-and-keychain")
         yield

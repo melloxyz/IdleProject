@@ -277,8 +277,17 @@ while Date() < deadline {
         continue
     }
     guard get(node, "AXEnabled") as? Bool != false else { continue }
-    if action == "click", targets.allSatisfy({ $0 == "Confirm" || $0 == "Confirmar" }),
-       AXUIElementPerformAction(node, kAXPressAction as CFString) == .success {
+    if action == "click", targets.allSatisfy({ $0 == "Confirm" || $0 == "Confirmar" }) {
+        _ = AXUIElementSetAttributeValue(node, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        let focusDeadline = Date().addingTimeInterval(2)
+        while get(node, "AXFocused") as? Bool != true && app.isActive && Date() < focusDeadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        guard app.isActive, get(node, "AXFocused") as? Bool == true else {
+            print("AX_CONFIRM_FOCUS_FAILURE")
+            exit(1)
+        }
+        key(49)
         exit(0)
     }
     let point = CGPoint(x: rect.midX, y: rect.midY)
