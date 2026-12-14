@@ -398,7 +398,9 @@ public static class HistoricalNativeDialog {
     $null=Wait-Until { -not (Get-Process -Name IdleProject -ErrorAction SilentlyContinue) } 'candidate inspection exited'
     $receiptFile=Get-Item -LiteralPath $receipt
     if($receiptFile.Length -gt 1024 -or ($receiptFile.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid candidate receipt file'}
-    $proof=Get-Content -LiteralPath $receipt -Raw|ConvertFrom-Json -NoEnumerate
+    $receiptText=Get-Content -LiteralPath $receipt -Raw
+    if(-not $receiptText.TrimStart().StartsWith('{')){throw 'Expected candidate receipt object'}
+    $proof=ConvertFrom-Json -InputObject $receiptText
     if((($proof.PSObject.Properties.Name|Sort-Object) -join ',') -cne 'cookie,nonce,ok,phase,storage,version' -or
        -not $stage.Equals($proof.phase) -or -not $nonce.Equals($proof.nonce) -or -not $version.Equals($proof.version) -or
        -not $true.Equals($proof.ok) -or -not $true.Equals($proof.cookie) -or -not $true.Equals($proof.storage)){throw 'Candidate removal receipt mismatch'}
