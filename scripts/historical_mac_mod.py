@@ -73,7 +73,8 @@ def live_transition(fixture, profile, ui, menu, partitions, mark, wait, require,
         try:
             wait(receipt.is_file)
         except RuntimeError:
-            print("MAC_HTTPS_RECEIPT_TIMEOUT", phase, "partitions", len(partitions()), flush=True)
+            signals = [name for name in ("tls-ok", "tls-error", "http") if (fixture / (phase + "-" + name)).is_file()]
+            print("MAC_HTTPS_RECEIPT_TIMEOUT", phase, "partitions", len(partitions()), "signals", signals, flush=True)
             raise
         result = json.loads(receipt.read_text())
         require(result.get("phase") == phase and all(result.get(k) is True for k in ("ok", "secure", "isolatedCookie")),

@@ -25,6 +25,11 @@ if (mode === 'package') {
   const phase = () => existsSync(join(root, 'phase.txt')) ? readFileSync(join(root, 'phase.txt'), 'utf8').trim() : ''
   const markers = Object.fromEntries(['A', 'B'].map(id => [id, randomBytes(24).toString('hex')]))
   let pending = null
+const recordMacTrace = (kind) => {
+  if (process.platform !== 'darwin') return
+  const name = phase()
+  if (allowed.has(name)) writeFileSync(join(root, name + '-' + kind), '')
+}
   const server = createServer({
     key: readFileSync(join(root, 'leaf.key')),
     cert: readFileSync(join(root, 'leaf.pem')),
@@ -35,6 +40,7 @@ if (mode === 'package') {
     const current = phase()
     if (!allowed.has(current)) { res.writeHead(404).end(); return }
     if (req.method === 'GET' && req.url === '/') {
+    recordMacTrace('http')
       const id = current.at(-1), old = current.startsWith('old-')
       const cookie = req.headers.cookie || ''
       const cookies = cookie.split(';').map(x => x.trim()).filter(x => x.startsWith('as4live='))
@@ -64,7 +70,9 @@ if (mode === 'package') {
     }
     res.writeHead(404).end()
   })
-  server.on('error', () => { process.exitCode = 1 })
+  server.on('secureConnection', () => recordMacTrace('tls-ok'))
+server.on('tlsClientError', () => recordMacTrace('tls-error'))
+server.on('error', () => { process.exitCode = 1 })
   server.listen(44333, '127.0.0.1', () => writeFileSync(join(root, 'ready.txt'), 'ready', { flag: 'wx' }))
   const timer = setInterval(() => {
     if (existsSync(join(root, 'stop.txt'))) {

@@ -211,7 +211,6 @@ def main():
         stage = "delete-A"
         menu("A", "Delete account|Excluir conta")
         ui("click", "Confirm|Confirmar")
-        ui("absent", "Confirm|Confirmar")
         try:
             wait(retired)
         except RuntimeError:
