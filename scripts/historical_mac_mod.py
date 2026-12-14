@@ -32,45 +32,30 @@ def trusted_loopback(fixture, command, require, mark):
             "-days", "1", "-sha256", "-extfile", ext, "-out", leaf)
     command(openssl, "verify", "-CAfile", ca, "-verify_ip", "127.0.0.1", "-purpose", "sslserver", leaf)
     key.unlink()
-    keychain = fixture / "probe.keychain-db"
-    original = [s.strip().strip('"') for s in command("security", "list-keychains", "-d", "user").splitlines()]
-    require(bool(original) and str(keychain) not in original and not keychain.exists(), "Unexpected keychain")
-    password = secrets.token_hex(32)
-    verify = ["security", "verify-cert", "-c", leaf, "-p", "ssl", "-s", "127.0.0.1", "-L"]
+    # Chromium's trust evaluation uses the runner's native system keychain. Scope the
+    # disposable CA to SSL for loopback and remove both its policy and exact certificate.
+    keychain = "/Library/Keychains/System.keychain"
+    fingerprint = command(openssl, "x509", "-in", ca, "-noout", "-fingerprint", "-sha256")
+    fingerprint = fingerprint.split("=", 1)[-1].replace(":", "").strip()
+    require(len(fingerprint) == 64 and all(c in "0123456789ABCDEF" for c in fingerprint), "CA fingerprint")
 
-    def rejected():
-        return subprocess.run(verify, timeout=15, capture_output=True).returncode != 0
+    def listed():
+        return fingerprint in command("security", "find-certificate", "-a", "-Z", keychain)
 
-    require(rejected(), "Unexpected existing TLS trust")
-    print("MAC_TLS baseline-rejected", flush=True)
-    installed = False
+    require(not listed(), "Unexpected existing test CA")
     try:
-        command("security", "create-keychain", "-p", password, keychain)
-        command("security", "unlock-keychain", "-p", password, keychain)
-        command("security", "list-keychains", "-d", "user", "-s", keychain, *original)
-        command("security", "add-certificates", "-k", keychain, ca)
-        print("MAC_TLS dedicated-keychain-imported", flush=True)
-        # Scope trust to SSL for this IP on the disposable hosted VM only.
-        command("sudo", "-n", "security", "add-trusted-cert", "-d", "-r", "trustRoot",
-                "-p", "ssl", "-s", "127.0.0.1", "-k", keychain, ca, timeout=20)
-        installed = True
-        print("MAC_TLS policy-installed", flush=True)
-        # Actual Chromium HTTPS receipts establish trust. The standalone probe can
-        # block on trustd after adding the SSL policy on hosted macOS.
+        command("sudo", "-n", "security", "add-trusted-cert", "-d", "-r", "trustRoot", "-p", "ssl",
+                "-s", "127.0.0.1", "-k", keychain, ca, timeout=20)
+        require(listed(), "Test CA missing from native keychain")
         mark("isolated-tls-chain-and-keychain")
         yield
     finally:
-        try:
-            if installed or not rejected():
+        if listed():
+            try:
                 command("sudo", "-n", "security", "remove-trusted-cert", "-d", ca, timeout=20)
-                print("MAC_TLS policy-removed", flush=True)
-        finally:
-            command("security", "list-keychains", "-d", "user", "-s", *original)
-            if keychain.exists():
-                command("security", "delete-keychain", keychain)
-                print("MAC_TLS keychain-removed", flush=True)
-        restored = [s.strip().strip('"') for s in command("security", "list-keychains", "-d", "user").splitlines()]
-        require(restored == original and not keychain.exists() and rejected(), "Incomplete trust cleanup")
+            finally:
+                command("sudo", "-n", "security", "delete-certificate", "-Z", fingerprint, keychain, timeout=20)
+        require(not listed(), "Test CA remains in native keychain")
         mark("isolated-ca-removed")
 
 

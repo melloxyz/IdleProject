@@ -277,6 +277,10 @@ while Date() < deadline {
         continue
     }
     guard get(node, "AXEnabled") as? Bool != false else { continue }
+    if action == "click", targets.allSatisfy({ $0 == "Confirm" || $0 == "Confirmar" }),
+       AXUIElementPerformAction(node, kAXPressAction as CFString) == .success {
+        exit(0)
+    }
     let point = CGPoint(x: rect.midX, y: rect.midY)
     guard CGDisplayBounds(CGMainDisplayID()).contains(point) else { exit(1) }
     for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
