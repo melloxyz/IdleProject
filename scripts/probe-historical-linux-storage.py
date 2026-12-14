@@ -58,15 +58,18 @@ def guard():
 def main():
     guard()
     import pyatspi as ax
+    live_mod = len(sys.argv) == 6 and sys.argv[1] == "--live-mod"
     launch_only = len(sys.argv) == 5 and sys.argv[1] == "--launch-only"
-    require(len(sys.argv) == 5, "Expected old artifact, old manifest, candidate and report, or --launch-only old manifest report")
+    require(live_mod or len(sys.argv) == 5, "Expected old artifact, old manifest, candidate and report, or --launch-only old manifest report")
     if launch_only:
         old, manifest, report = map(lambda v: P(v).resolve(), sys.argv[2:])
         candidate = None
     else:
-        old, manifest, candidate, report = map(lambda v: P(v).resolve(), sys.argv[1:])
+        old, manifest, candidate, report = map(lambda v: P(v).resolve(), sys.argv[2:] if live_mod else sys.argv[1:])
     temp = P(os.environ["RUNNER_TEMP"]).resolve()
     report_dir = "ip-linux-launch-evidence" if launch_only else "ip-linux-storage-evidence"
+    if live_mod:
+        report_dir = "ip-linux-mod-evidence"
     require(report == temp / report_dir / "feasibility.json"
             and report.parent.is_dir() and not report.exists(), "Unexpected report path")
     source = command(["git", "rev-parse", "HEAD"])
@@ -86,6 +89,7 @@ def main():
                 digest(candidate) == CANDIDATE_SHA, "Artifact identity mismatch")
     command(["node", "scripts/release-trust.mjs", "verify", old, manifest, BASE_TAG, BASE_COMMIT])
     old_hash = digest(old)
+    require(old_hash == "800cf5f62f5b7d62c0274493292670f39c0120551e335dd71406171134965bee", "Unexpected baseline digest")
     if not launch_only:
         require(old_hash != CANDIDATE_SHA, "Same artifact")
     root = temp / ("ipu-" + secrets.token_hex(4))
@@ -385,11 +389,475 @@ def main():
                 require(item.is_dir(), "Unexpected profile item")
         return values
 
+    def live_transition():
+        nonlocal stage, server
+        # Enable selection of actual GTK review text in the disposable X11 session.
+        (config / "gtk-3.0").mkdir()
+        (config / "gtk-3.0/settings.ini").write_text("[Settings]\ngtk-keynav-use-caret=true\n")
+        isolated_home = root / "home"
+        data_dir = isolated_home / ".local/share"
+        data_dir.mkdir(parents=True, mode=0o700)
+        env.update(HOME=str(isolated_home), XDG_DATA_HOME=str(data_dir))
+        stage = "isolated-tls"
+        ca_key = fixture / "ca.key"
+        ca = fixture / "ca.pem"
+        leaf = fixture / "leaf.pem"
+        csr = fixture / "leaf.csr"
+        leaf_key = fixture / "leaf.key"
+        ext = fixture / "leaf.ext"
+        ext.write_text(
+            "basicConstraints=critical,CA:FALSE\\nkeyUsage=critical,digitalSignature,keyEncipherment\\nextendedKeyUsage=serverAuth\\nsubjectAltName=IP:127.0.0.1\\n".replace(
+                "\\n", "\n"
+            )
+        )
+        command(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-days",
+                "1",
+                "-sha256",
+                "-subj",
+                "/CN=IdleProject AS4 disposable local CA",
+                "-addext",
+                "basicConstraints=critical,CA:TRUE,pathlen:0",
+                "-addext",
+                "keyUsage=critical,keyCertSign,cRLSign",
+                "-keyout",
+                ca_key,
+                "-out",
+                ca,
+            ],
+            env=env,
+        )
+        command(
+            [
+                "openssl",
+                "req",
+                "-new",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-subj",
+                "/CN=127.0.0.1",
+                "-keyout",
+                leaf_key,
+                "-out",
+                csr,
+            ],
+            env=env,
+        )
+        command(
+            [
+                "openssl",
+                "x509",
+                "-req",
+                "-in",
+                csr,
+                "-CA",
+                ca,
+                "-CAkey",
+                ca_key,
+                "-CAcreateserial",
+                "-days",
+                "1",
+                "-sha256",
+                "-extfile",
+                ext,
+                "-out",
+                leaf,
+            ],
+            env=env,
+        )
+        command(
+            ["openssl", "verify", "-CAfile", ca, "-verify_ip", "127.0.0.1", "-purpose", "sslserver", leaf], env=env
+        )
+        ca_key.unlink()
+        # Isolated HOME only. Cover the legacy and newer NSS path without touching system trust.
+        for db in (isolated_home / ".pki/nssdb", data_dir / "pki/nssdb"):
+            db.mkdir(parents=True, mode=0o700)
+            command(["certutil", "-N", "--empty-password", "-d", "sql:" + str(db)], env=env)
+            command(
+                ["certutil", "-A", "-d", "sql:" + str(db), "-n", "AS4 disposable CA", "-t", "C,,", "-i", ca],
+                env=env,
+            )
+            command(["certutil", "-L", "-d", "sql:" + str(db), "-n", "AS4 disposable CA"], env=env)
+        mark("isolated-tls-chain-and-nss")
+        stage = "https-fixture"
+        fixture_script = P("scripts/historical-live-mod-fixture.mjs").resolve()
+        command(["node", fixture_script, "package", fixture], env=env)
+        server = process(["node", fixture_script, "serve", fixture], "fixture")
+        wait((fixture / "ready.txt").is_file, "HTTPS server ready")
+        origin = "https://127.0.0.1:44333"
+        mark("https-fixture-ready")
+        stage = "old-launch"
+        launch(old_exe, "old-app")
+        mark("ordinary-launch")
+        activate(("Adicionar por URL", "Add by URL"))
+        edit(("Nome da aba", "Tab name"), "AS4 synthetic tab")
+        edit(("URL base", "Base URL"), origin)
+        activate(("Criar", "Create"))
+
+        def live_phase(name, letter):
+            (fixture / "phase.txt").write_text(name, encoding="ascii")
+            account_action(letter, ("Iniciar", "Start"))
+            file = fixture / (name + ".json")
+            wait(file.is_file, "HTTPS browser receipt " + name, 30)
+            result = json.loads(file.read_text())
+            require(
+                result.get("phase") == name
+                and all(result.get(k) is True for k in ("ok", "secure", "isolatedCookie")),
+                "HTTPS assertion failed " + name,
+            )
+            mark(name + "-secure-cookie")
+
+        ids = {}
+        for letter in "AB":
+            stage = "old-" + letter
+            before = partition_ids()
+            activate(("Adicionar conta", "Add account"))
+            edit(("Nome de exibição", "Display name"), "AS4 Fixture " + letter)
+            activate(("Criar", "Create"))
+            live_phase(stage, letter)
+            delta = partition_ids() - before
+            require(len(delta) == 1, "Expected separate native partition")
+            ids[letter] = next(iter(delta))
+        stage = "settings-extensions"
+        activate(("Configurações", "Settings"))
+        activate(("Extensões", "Extensions"), ("page tab",))
+        activate(("Instalar ou atualizar", "Install or update"))
+
+        def owned_focus():
+            window = command(["xdotool", "getactivewindow"], env=env)
+            require(
+                command(["xdotool", "getwindowpid", window], env=env) == str(app.pid),
+                "Unexpected modal window owner",
+            )
+
+        def native_window(titles):
+            found = []
+            for row in command(["wmctrl", "-lp"], env=env).splitlines():
+                cols = row.split(maxsplit=4)
+                if len(cols) >= 5 and cols[2] == str(app.pid) and cols[4] in titles:
+                    found.append(cols[0])
+            return found[0] if len(found) == 1 else None
+
+        def exact_active(window):
+            current = command(["xdotool", "getactivewindow"], env=env)
+            require(
+                int(current) == int(window, 16)
+                and command(["xdotool", "getwindowpid", current], env=env) == str(app.pid),
+                "Native modal focus changed",
+            )
+
+        def native_click(window, kind, accept=True, expected=()):
+            exact_active(window)
+
+            def geometry():
+                info = command(["/usr/bin/xwininfo", "-id", window], env=env)
+                keys = ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height")
+                vals = []
+                for key in keys:
+                    m = re.search(r"^\s*" + re.escape(key) + r":\s*(-?\d+)\s*$", info, re.M)
+                    require(m is not None, "Unknown native geometry")
+                    vals.append(int(m.group(1)))
+                return tuple(vals)
+
+            first = geometry()
+            time.sleep(0.25)
+            require(first == geometry(), "Native geometry unstable")
+            x, y, w, h = first
+            print("LINUX_NATIVE_GEOMETRY " + kind + " " + str(first), flush=True)
+            require(x >= 0 and y >= 0 and x + w <= 1440 and y + h <= 900, "Unexpected dialog geometry")
+            if kind == "picker":
+                require(1100 <= w <= 1140 and 790 <= h <= 840, "Unexpected picker layout")
+                px, py = x + w - 49, y + h - 25
+            else:
+                require(580 <= w <= 640 and 190 <= h <= 245, "Unexpected review layout")
+                command(
+                    [
+                        "xdotool",
+                        "mousemove",
+                        str(x + w // 2),
+                        str(y + h // 2),
+                        "click",
+                        "1",
+                        "sleep",
+                        "0.2",
+                        "key",
+                        "ctrl+a",
+                    ],
+                    env=env,
+                )
+                time.sleep(0.25)
+                value = command(["xclip", "-selection", "primary", "-o"], env=env)
+                require(tuple(value.splitlines()) in expected, "Wrong review")
+                px, py = x + w * (3 if accept else 1) // 4, y + h - 17
+            exact_active(window)
+            require(geometry() == first, "Native geometry changed")
+            command(["xdotool", "mousemove", str(px), str(py), "click", "1"], env=env)
+
+        stage = "native-file-picker"
+        titles = ("Revisar extensão local", "Review local extension")
+        picker = wait(lambda: native_window(titles), "owned X11 file picker", 15)
+        exact_active(picker)
+        package = fixture / "synthetic.idleext"
+        package_hash = digest(package)
+        command(["xdotool", "key", "ctrl+l"], env=env)
+        time.sleep(0.7)
+        exact_active(picker)
+        command(["xdotool", "type", "--delay", "35", "--clearmodifiers", "--", str(package)], env=env)
+        time.sleep(0.7)
+        exact_active(picker)
+        command(["xdotool", "key", "ctrl+a", "key", "ctrl+c"], env=env)
+        time.sleep(0.2)
+        require(command(["xclip", "-selection", "clipboard", "-o"], env=env) == str(package), "Wrong picker")
+        command(["xdotool", "key", "End"], env=env)
+        time.sleep(0.5)
+        native_click(picker, "picker")
+
+        wait(lambda: native_window(titles) is None, "file picker closed", 15)
+        mark("package-file-selected")
+        stage = "native-package-review"
+
+        def visual_review(label, expected, accept=True):
+            window = wait(lambda: native_window(("Extensões", "Extensions")), "owned X11 review", 20)
+            time.sleep(0.7)
+            exact_active(window)
+            native_click(window, "review", accept, expected)
+            wait(lambda: native_window(("Extensões", "Extensions")) is None, "native review dismissed", 15)
+            print("LINUX_NATIVE_REVIEW_ACTION " + label, flush=True)
+
+        identity = ("example.as4-probe", "1.0.0", "AS4 synthetic panel", "Static diagnostic only")
+        visual_review(
+            "install-review",
+            [
+                identity
+                + (
+                    "Escopo: " + origin,
+                    "Permissões solicitadas: panel.render",
+                    "A identidade do publicador não foi verificada. Atualizações revogam consentimentos anteriores.",
+                ),
+                identity
+                + (
+                    "Scope: " + origin,
+                    "Requested permissions: panel.render",
+                    "Publisher identity is not verified. Updates revoke prior consent.",
+                ),
+            ],
+        )
+
+        def registry():
+            file = profile / "extensions.registry.json"
+            if not file.is_file():
+                return None
+            envelope = json.loads(file.read_text())
+            require(
+                envelope.get("format") == 1
+                and hashlib.sha256(envelope["payload"].encode()).hexdigest() == envelope["sha256"],
+                "Registry integrity mismatch",
+            )
+            entries = [e for e in json.loads(envelope["payload"]) if e["id"] == "example.as4-probe"]
+            return entries[0] if len(entries) == 1 else None
+
+        entry = wait(registry, "installed registry entry", 15)
+        require(
+            entry["digest"] == package_hash and entry["consents"] == [],
+            "Unexpected installation identity or consent",
+        )
+        mark("installed-without-consent")
+
+        def assert_consents(letters):
+            entry = registry()
+            require(entry is not None and entry["digest"] == package_hash, "Package identity mismatch")
+            require(
+                sorted(c["accountId"] for c in entry["consents"]) == sorted(ids[l] for l in letters),
+                "Consent identities mismatch",
+            )
+            require(
+                all(c["origin"] == origin and c["permissions"] == ["panel.render"] for c in entry["consents"]),
+                "Consent scope mismatch",
+            )
+
+        def selected_scope():
+            combo = control(("Escopo", "Scope"), ("combo box",))
+            selected = [
+                el.name
+                for el in nodes(combo)
+                if el.getRoleName() == "menu item" and el.getState().contains(ax.STATE_SELECTED)
+            ]
+            return selected[0] if len(selected) == 1 else None
+
+        def select_account(letter, enabled):
+            labels = (
+                "AS4 Fixture " + letter + " · " + ("Enabled" if enabled else "Disabled"),
+                "AS4 Fixture " + letter + " · " + ("Ativado" if enabled else "Desativado"),
+            )
+            if selected_scope() not in labels:
+                previous = None
+                stable_count = 0
+
+                def stable_combo():
+                    nonlocal previous, stable_count
+                    combo = find(("Escopo", "Scope"), ("combo box",))
+                    bounds = (
+                        tuple(combo.queryComponent().getExtents(ax.DESKTOP_COORDS)) if combo is not None else None
+                    )
+                    if bounds is None or len(bounds) != 4 or not all(isinstance(v, int) for v in bounds):
+                        previous = None
+                        stable_count = 0
+                        return None
+                    stable_count = stable_count + 1 if bounds == previous else 1
+                    previous = bounds
+                    return bounds if stable_count >= 3 and bounds[2] > 0 and bounds[3] > 0 else None
+
+                x, y, w, h = wait(stable_combo, "stable scope selector", 12)
+                require(
+                    x >= 0 and y >= 0 and w > 0 and h > 0 and x + w <= 1440 and y + h <= 900,
+                    "Unexpected combo geometry",
+                )
+                owned_focus()
+                command(["xdotool", "mousemove", str(x + w // 2), str(y + h // 2), "click", "1"], env=env)
+                time.sleep(0.4)
+                click_menu_item(labels)
+            wait(lambda: selected_scope() in labels, "exact selected scope " + letter, 10)
+            print("SCOPE_SELECTED " + letter, flush=True)
+
+        def panel_state(positive, label):
+            def stable_state():
+                app_tree = application()
+                if app_tree is None:
+                    return None
+                names = set()
+                shown = set()
+                try:
+                    for el in nodes(app_tree):
+                        if el.name in (
+                            "AS4 live panel receipt",
+                            "Synthetic capability visible",
+                            "Nenhum painel suportado",
+                            "No supported panel",
+                        ):
+                            names.add(el.name)
+                            if el.getState().contains(ax.STATE_SHOWING):
+                                shown.add(el.name)
+                except (RuntimeError, AttributeError, TypeError, IndexError):
+                    return None
+                present = {"AS4 live panel receipt", "Synthetic capability visible"}
+                absent = {"Nenhum painel suportado", "No supported panel"}
+                return (
+                    (present <= shown and not names & absent)
+                    if positive
+                    else (not names & present and bool(shown & absent))
+                )
+
+            for _ in range(4):
+                wait(stable_state, "live panel " + label, 12)
+                time.sleep(0.25)
+
+        def grant(letter, accept=True, tag="old"):
+            activate(("Ativar painel", "Enable panel"))
+            visual_review(
+                tag + "-consent-" + letter,
+                [("example.as4-probe", "AS4 Fixture " + letter, ids[letter], origin, "panel.render")],
+                accept,
+            )
+
+        stage = "grant-A"
+        select_account("A", False)
+        grant("A")
+        wait(lambda: registry() if registry() and len(registry()["consents"]) == 1 else None, "A grant", 15)
+        assert_consents("A")
+        mark("A-consent-persisted")
+        stage = "grant-B"
+        select_account("B", False)
+        grant("B")
+        wait(lambda: registry() if registry() and len(registry()["consents"]) == 2 else None, "B grant", 15)
+        assert_consents("AB")
+        mark("independent-A-B-consents")
+        stage = "old-live-positive"
+        select_account("B", True)
+        panel_state(True, "positive-B")
+        mark("old-live-B-positive")
+        select_account("A", True)
+        panel_state(True, "positive-A")
+        mark("old-live-A-positive")
+        stage = "revoke-A"
+        activate(("Desativar", "Disable"))
+        wait(lambda: registry() if registry() and len(registry()["consents"]) == 1 else None, "A revoked", 15)
+        assert_consents("B")
+        select_account("A", False)
+        panel_state(False, "revoked-A")
+        mark("old-A-revoked")
+        select_account("B", True)
+        panel_state(True, "retained-B")
+        assert_consents("B")
+        mark("old-B-retained")
+        activate(("Salvar", "Save"))
+        for letter in "AB":
+            account_action(letter, ("Fechar painel", "Close panel"))
+        assert_consents("B")
+        mark("old-live-accounts-closed")
+        stage = "baseline-shutdown"
+        shutdown()
+        assert_consents("B")
+        mark("baseline-graceful-shutdown")
+        stage = "candidate-launch"
+        launch(next_exe, "candidate-app")
+        control(("AS4 Fixture B",))
+        assert_consents("B")
+        mark("candidate-retained-registry")
+        for letter in "AB":
+            stage = "next-" + letter
+            live_phase(stage, letter)
+        require(partition_ids() == set(ids.values()), "Candidate partitions changed")
+        stage = "candidate-live-state"
+        activate(("Configurações", "Settings"))
+        activate(("Extensões", "Extensions"), ("page tab",))
+        select_account("A", False)
+        panel_state(False, "candidate-A-denied")
+        select_account("B", True)
+        panel_state(True, "candidate-B-positive")
+        mark("candidate-live-A-denied-B-positive")
+        stage = "candidate-cancel"
+        select_account("A", False)
+        grant("A", False, "next-cancel")
+        assert_consents("B")
+        panel_state(False, "candidate-A-cancelled")
+        mark("candidate-cancel-retains-revocation")
+        stage = "candidate-reconsent"
+        grant("A", True, "next-confirm")
+        wait(lambda: registry() if registry() and len(registry()["consents"]) == 2 else None, "A reconsent", 15)
+        assert_consents("AB")
+        select_account("A", True)
+        panel_state(True, "candidate-A-reconsented")
+        select_account("B", True)
+        panel_state(True, "candidate-B-retained")
+        mark("candidate-explicit-reconsent-both-positive")
+        stage = "candidate-close"
+        activate(("Salvar", "Save"))
+        for letter in "AB":
+            account_action(letter, ("Fechar painel", "Close panel"))
+        shutdown()
+        assert_consents("AB")
+        mark("candidate-graceful-shutdown")
+        for db in (isolated_home / ".pki/nssdb", data_dir / "pki/nssdb"):
+            command(["certutil", "-D", "-d", "sql:" + str(db), "-n", "AS4 disposable CA"], env=env)
+            listed = command(["certutil", "-L", "-d", "sql:" + str(db)], env=env)
+            require("AS4 disposable CA" not in listed, "Disposable CA still trusted")
+        mark("isolated-ca-removed")
+        require(len(steps) == 23, "Incomplete live transition")
+
     try:
         stage = "prepare"
         old_exe = prepare(old, old_hash, "old")
         if not launch_only:
             next_exe = prepare(candidate, CANDIDATE_SHA, "next")
+        if not launch_only and not live_mod:
             stage = "reader-preflight"
             reader_version = command(["node", "-p", "require('electron/package.json').version"], env=env)
             engine = P(command(["node", "-p", "require('electron')"], env=env).splitlines()[-1]).resolve()
@@ -415,111 +883,114 @@ def main():
         stage = "old-launch"
         launch(old_exe, "old-app")
         mark("ordinary-launch")
-        stage = "fixture-server"
-        server = process(["node", P(__file__).resolve().with_name("historical-storage-fixture.mjs"), fixture],
-                         "fixture", environment={**env, "IP_HISTORICAL_TRACE": "1"})
-        wait((fixture / "port.txt").is_file, "fixture port")
-        port = int((fixture / "port.txt").read_text())
-        require(0 < port < 65536, "Invalid fixture port")
-        origin = "http://127.0.0.1:" + str(port) + "/"
-        stage = "create-tab"
-        activate(("Adicionar por URL", "Add by URL"))
-        edit(("Nome da aba", "Tab name"), "AS4 synthetic tab")
-        edit(("URL base", "Base URL"), origin)
-        activate(("Criar", "Create"))
-        if launch_only:
-            stage = "create-single-account"
-            activate(("Adicionar conta", "Add account"))
-            edit(("Nome de exibição", "Display name"), "AS4 Fixture A")
-            activate(("Criar", "Create"))
-            control(("AS4 Fixture A",))
-            mark("single-account-created")
-            before = partition_ids()
-            require(not before, "Unexpected pre-existing account partition")
-            stage = "single-account-start"
-            (fixture / "phase.txt").write_text("seed-A", encoding="ascii")
-            account_action("A", ("Iniciar", "Start"))
-            wait(lambda: find(("Iniciar", "Start"), ("menu item",)) is None,
-                 "start menu dismissed", 10)
-            mark("native-start-menu-dismissed")
-            stage = "single-account-partition"
-            def new_partition():
-                delta = partition_ids() - before
-                return next(iter(delta)) if len(delta) == 1 else None
-            wait(new_partition, "new native partition", 15)
-            mark("native-partition-created")
-            stage = "single-account-receipt"
-            receipt("seed-A")
-            mark("single-account-receipt")
-            stage = "single-account-stop"
-            account_action("A", ("Fechar painel", "Close panel"))
-            wait(lambda: find(("Fechar painel", "Close panel"), ("menu item",)) is None,
-                 "stop menu dismissed", 10)
-            stage = "single-account-shutdown"
-            shutdown()
-            mark("graceful-shutdown")
+        if live_mod:
+            live_transition()
         else:
-            ids = {}
-            for letter in "ABC":
-                stage = "create-account-" + letter
-                before = partition_ids()
+            stage = "fixture-server"
+            server = process(["node", P(__file__).resolve().with_name("historical-storage-fixture.mjs"), fixture],
+                             "fixture", environment={**env, "IP_HISTORICAL_TRACE": "1"})
+            wait((fixture / "port.txt").is_file, "fixture port")
+            port = int((fixture / "port.txt").read_text())
+            require(0 < port < 65536, "Invalid fixture port")
+            origin = "http://127.0.0.1:" + str(port) + "/"
+            stage = "create-tab"
+            activate(("Adicionar por URL", "Add by URL"))
+            edit(("Nome da aba", "Tab name"), "AS4 synthetic tab")
+            edit(("URL base", "Base URL"), origin)
+            activate(("Criar", "Create"))
+            if launch_only:
+                stage = "create-single-account"
                 activate(("Adicionar conta", "Add account"))
-                edit(("Nome de exibição", "Display name"), "AS4 Fixture " + letter)
+                edit(("Nome de exibição", "Display name"), "AS4 Fixture A")
                 activate(("Criar", "Create"))
-                stage = "seed-" + letter
-                phase(stage, letter)
-                new = partition_ids() - before
-                require(len(new) == 1, "Expected distinct partition")
-                ids[letter] = new.pop()
-            stage = "delete-A"
-            account_action("A", ("Excluir conta", "Delete account"))
-            activate(("Confirmar", "Confirm"))
-            wait(lambda: retired(ids["A"]), "retirement acknowledgement")
-            require(not matches_for(("AS4 Fixture A",), ("push button", "toggle button"), hidden=True),
-                    "Removed account still visible")
-            mark("delete-A-acknowledged")
-            stage = "clear-C"
-            account_action("C", ("Limpar sessão", "Clear session"))
-            activate(("Confirmar", "Confirm"))
-            wait(lambda: find(("Confirmar", "Confirm"), ("push button",)) is None, "clear acknowledged")
-            phase("empty-C", "C")
-            stage = "neighbor"
-            phase("check-B", "B")
-            stage = "baseline-shutdown"
-            shutdown()
-            mark("graceful-shutdown")
-            mark("baseline-graceful-shutdown")
-            stage = "candidate-launch"
-            launch(next_exe, "candidate-app")
-            control(("AS4 Fixture B",))
-            require(retired(ids["A"]) and not matches_for(("AS4 Fixture A",), ("push button", "toggle button"), hidden=True),
-                    "Candidate restored retired identity")
-            mark("candidate-retired-identity-absent")
-            stage = "candidate-clear-C"
-            phase("after-empty-C", "C")
-            stage = "candidate-neighbor-B"
-            phase("after-check-B", "B")
-            stage = "candidate-shutdown"
-            shutdown()
-            mark("candidate-graceful-shutdown")
-            stage = "copy-partitions"
-            before = inventory(profile)
-            require(bool(before), "Empty profile inventory")
-            shutil.copytree(profile, copied)
-            require(inventory(copied) == before, "Copy mismatch")
-            mark("partition-copy-exact")
-            for stage, letter in (("audit-empty-A", "A"), ("audit-check-B", "B"), ("audit-empty-C", "C")):
-                (fixture / "phase.txt").write_text(stage, encoding="ascii")
-                args = fixture / (stage + "-reader-config.json")
-                args.write_text(json.dumps(dict(root=str(copied), origin=origin, partition=ids[letter],
-                                           report=str(fixture / (stage + ".json")), electronVersion=reader_version)))
-                reader = process([engine, P(__file__).resolve().with_name("historical-storage-reader.cjs"), args], stage)
-                require(reader.wait(timeout=35) == 0, "Independent reader failed")
-                reader = None
-                receipt(stage)
-                mark(stage)
-            require(inventory(profile) == before, "Original profile changed")
-            mark("original-partitions-unchanged")
+                control(("AS4 Fixture A",))
+                mark("single-account-created")
+                before = partition_ids()
+                require(not before, "Unexpected pre-existing account partition")
+                stage = "single-account-start"
+                (fixture / "phase.txt").write_text("seed-A", encoding="ascii")
+                account_action("A", ("Iniciar", "Start"))
+                wait(lambda: find(("Iniciar", "Start"), ("menu item",)) is None,
+                     "start menu dismissed", 10)
+                mark("native-start-menu-dismissed")
+                stage = "single-account-partition"
+                def new_partition():
+                    delta = partition_ids() - before
+                    return next(iter(delta)) if len(delta) == 1 else None
+                wait(new_partition, "new native partition", 15)
+                mark("native-partition-created")
+                stage = "single-account-receipt"
+                receipt("seed-A")
+                mark("single-account-receipt")
+                stage = "single-account-stop"
+                account_action("A", ("Fechar painel", "Close panel"))
+                wait(lambda: find(("Fechar painel", "Close panel"), ("menu item",)) is None,
+                     "stop menu dismissed", 10)
+                stage = "single-account-shutdown"
+                shutdown()
+                mark("graceful-shutdown")
+            else:
+                ids = {}
+                for letter in "ABC":
+                    stage = "create-account-" + letter
+                    before = partition_ids()
+                    activate(("Adicionar conta", "Add account"))
+                    edit(("Nome de exibição", "Display name"), "AS4 Fixture " + letter)
+                    activate(("Criar", "Create"))
+                    stage = "seed-" + letter
+                    phase(stage, letter)
+                    new = partition_ids() - before
+                    require(len(new) == 1, "Expected distinct partition")
+                    ids[letter] = new.pop()
+                stage = "delete-A"
+                account_action("A", ("Excluir conta", "Delete account"))
+                activate(("Confirmar", "Confirm"))
+                wait(lambda: retired(ids["A"]), "retirement acknowledgement")
+                require(not matches_for(("AS4 Fixture A",), ("push button", "toggle button"), hidden=True),
+                        "Removed account still visible")
+                mark("delete-A-acknowledged")
+                stage = "clear-C"
+                account_action("C", ("Limpar sessão", "Clear session"))
+                activate(("Confirmar", "Confirm"))
+                wait(lambda: find(("Confirmar", "Confirm"), ("push button",)) is None, "clear acknowledged")
+                phase("empty-C", "C")
+                stage = "neighbor"
+                phase("check-B", "B")
+                stage = "baseline-shutdown"
+                shutdown()
+                mark("graceful-shutdown")
+                mark("baseline-graceful-shutdown")
+                stage = "candidate-launch"
+                launch(next_exe, "candidate-app")
+                control(("AS4 Fixture B",))
+                require(retired(ids["A"]) and not matches_for(("AS4 Fixture A",), ("push button", "toggle button"), hidden=True),
+                        "Candidate restored retired identity")
+                mark("candidate-retired-identity-absent")
+                stage = "candidate-clear-C"
+                phase("after-empty-C", "C")
+                stage = "candidate-neighbor-B"
+                phase("after-check-B", "B")
+                stage = "candidate-shutdown"
+                shutdown()
+                mark("candidate-graceful-shutdown")
+                stage = "copy-partitions"
+                before = inventory(profile)
+                require(bool(before), "Empty profile inventory")
+                shutil.copytree(profile, copied)
+                require(inventory(copied) == before, "Copy mismatch")
+                mark("partition-copy-exact")
+                for stage, letter in (("audit-empty-A", "A"), ("audit-check-B", "B"), ("audit-empty-C", "C")):
+                    (fixture / "phase.txt").write_text(stage, encoding="ascii")
+                    args = fixture / (stage + "-reader-config.json")
+                    args.write_text(json.dumps(dict(root=str(copied), origin=origin, partition=ids[letter],
+                                               report=str(fixture / (stage + ".json")), electronVersion=reader_version)))
+                    reader = process([engine, P(__file__).resolve().with_name("historical-storage-reader.cjs"), args], stage)
+                    require(reader.wait(timeout=35) == 0, "Independent reader failed")
+                    reader = None
+                    receipt(stage)
+                    mark(stage)
+                require(inventory(profile) == before, "Original profile changed")
+                mark("original-partitions-unchanged")
         for artifact, copy, expected in staged:
             require(digest(artifact) == digest(copy) == expected, "Artifact changed")
         require(command(["git", "rev-parse", "HEAD"]) == source and
@@ -580,9 +1051,13 @@ def main():
                       probeSourceCommit=source, completed=steps, readerElectron=reader_version,
                       primaryFailureStage=failure, cleanupFailed=cleanup_failed,
                       notRun=(["candidate-upgrade", "removed-session-transition", "independent-partition-inspection", "live-revocation-transition", "full-artifact-gate"] if launch_only else ["final-candidate-build", "live-revocation-transition", "full-artifact-gate"]))
+        if live_mod:
+            result.update(suite="historical-linux-live-mod-feasibility",
+                          trustRemoved="isolated-ca-removed" in steps,
+                          notRun=["final-candidate-build","storage-transition","full-artifact-gate"])
         with report.open("x") as f:
             json.dump(result, f, indent=2)
-        print("LINUX_HISTORICAL_STORAGE_STAGE " + stage, flush=True)
+        print(("LINUX_HISTORICAL_MOD_STAGE " if live_mod else "LINUX_HISTORICAL_STORAGE_STAGE ") + stage, flush=True)
     return 0 if stage == "complete" else 1
 
 if __name__ == "__main__":

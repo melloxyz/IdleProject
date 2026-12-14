@@ -5,6 +5,7 @@ on:
       - 'scripts/probe-historical-linux-storage.py'
       - '.github/workflows/historical-linux-storage.yml'
       - 'scripts/historical-storage-reader.cjs'
+      - 'scripts/historical-live-mod-fixture.mjs'
 permissions:
   contents: read
   attestations: read
@@ -31,8 +32,9 @@ jobs:
       - name: Prepare native accessibility session
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-pyatspi at-spi2-core dbus-x11 openbox xdotool wmctrl
-      - name: Verify and exercise exact earlier collected AppImage
+          sudo apt-get install -y --no-install-recommends python3-pyatspi at-spi2-core dbus-x11 openbox xdotool wmctrl libnss3-tools x11-utils xclip fonts-liberation
+      - name: Download exact historical AppImages
+        id: download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -44,6 +46,14 @@ jobs:
           gh release download v0.4.34 --repo melloxyz/IdleProject --dir "$source" --pattern SHA256SUMS.txt --pattern IdleProject-0.4.34-linux-x86_64.AppImage
           gh run view 49056508278 --repo melloxyz/IdleProject --json headSha,conclusion,status,workflowName | node -e 'let s="";process.stdin.on("data",v=>s+=v).on("end",()=>{const r=JSON.parse(s);if(r.headSha!=="bbe029a5f12e65758732523f73f78c70018d4c48"||r.conclusion!=="success"||r.status!=="completed"||r.workflowName!=="Build distribution")process.exit(1)})'
           gh run download 49056508278 --repo melloxyz/IdleProject -n release-linux-x64 -D "$candidate"
+      - name: Verify historical storage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/ip-linux-old"
+          candidate="$RUNNER_TEMP/ip-linux-next"
+          out="$RUNNER_TEMP/ip-linux-storage-evidence"
           dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' bash -c '
             set -euo pipefail
             export NO_AT_BRIDGE=0
@@ -57,5 +67,30 @@ jobs:
         with:
           name: historical-storage-feasibility-linux-appimage
           path: ${{ runner.temp }}/ip-linux-storage-evidence/feasibility.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Verify historical live Mod revocation
+        if: ${{ !cancelled() && steps.download.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/ip-linux-old"
+          candidate="$RUNNER_TEMP/ip-linux-next"
+          out="$RUNNER_TEMP/ip-linux-mod-evidence"
+          mkdir "$out"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' bash -c '
+            set -euo pipefail
+            export NO_AT_BRIDGE=0
+            openbox >/dev/null 2>&1 &
+            wm=$!
+            trap "kill $wm 2>/dev/null || true" EXIT
+            /usr/bin/python3 scripts/probe-historical-linux-storage.py --live-mod "$@"
+          ' bash "$source/IdleProject-0.4.34-linux-x86_64.AppImage" "$source/SHA256SUMS.txt" "$candidate/IdleProject-0.4.35-linux-x86_64.AppImage" "$out/feasibility.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: historical-live-mod-feasibility-linux-appimage
+          path: ${{ runner.temp }}/ip-linux-mod-evidence/feasibility.json
           if-no-files-found: warn
           retention-days: 7
