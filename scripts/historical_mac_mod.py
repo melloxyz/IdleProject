@@ -42,15 +42,19 @@ def trusted_loopback(fixture, command, require, mark):
         return subprocess.run(verify, timeout=15, capture_output=True).returncode != 0
 
     require(rejected(), "Unexpected existing TLS trust")
+    print("MAC_TLS baseline-rejected", flush=True)
     installed = False
     try:
         command("security", "create-keychain", "-p", password, keychain)
         command("security", "unlock-keychain", "-p", password, keychain)
         command("security", "list-keychains", "-d", "user", "-s", keychain, *original)
+        command("security", "add-certificates", "-k", keychain, ca)
+        print("MAC_TLS dedicated-keychain-imported", flush=True)
         # Scope trust to SSL for this IP on the disposable hosted VM only.
         command("sudo", "-n", "security", "add-trusted-cert", "-d", "-r", "trustRoot",
                 "-p", "ssl", "-s", "127.0.0.1", "-k", keychain, ca, timeout=20)
         installed = True
+        print("MAC_TLS policy-installed", flush=True)
         command(*verify)
         mark("isolated-tls-chain-and-keychain")
         yield

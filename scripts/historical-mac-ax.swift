@@ -54,7 +54,9 @@ func names(_ node: AXUIElement) -> [String] {
 
 guard args.count >= 6 else { exit(1) }
 let action = args[1]
-let roles = args[4].components(separatedBy: "|")
+let account = ["AS4 Fixture A", "AS4 Fixture B", "AS4 Fixture C"].contains(args[5]) && args[4] == "AXButton"
+// Chromium exposes buttons with aria-haspopup=menu as AXPopUpButton on macOS.
+let roles = account ? ["AXPopUpButton", "AXMenuButton", "AXButton"] : args[4].components(separatedBy: "|")
 let targets = args[5].components(separatedBy: "|")
 func key(_ code: CGKeyCode, flags: CGEventFlags = []) {
     for down in [true, false] {
@@ -167,6 +169,8 @@ var fields = 0
 var menus = 0
 var web = 0
 var inputSent = false
+var observedRoles = Set<String>()
+var lastCount = 0
 while Date() < deadline {
     RunLoop.current.run(until: Date().addingTimeInterval(0.2))
     guard !app.isTerminated else { exit(1) }
@@ -203,7 +207,9 @@ while Date() < deadline {
                 visibleLabels.formUnion(labels)
             }
         }
-        if roles.contains(role), names(node).contains(where: { targets.contains($0) }) {
+        let named = (roles.contains(role) || account) && names(node).contains(where: { targets.contains($0) })
+        if named { observedRoles.insert(role) }
+        if roles.contains(role), named {
             if let rect = nodeRect(node), windowRect.contains(CGPoint(x: rect.midX, y: rect.midY)) {
                 matches.append((node, rect))
             } else {
@@ -219,6 +225,7 @@ while Date() < deadline {
             break
         }
     }
+    lastCount = matches.count
     if !complete || web == 0 || buttons == 0 {
         last = nil
         stable = 0
@@ -237,6 +244,10 @@ while Date() < deadline {
         stable = matches.isEmpty ? stable + 1 : 0
         if stable >= 3 { exit(0) }
         continue
+    }
+    if account && matches.count == 2 {
+        let triggers = matches.filter { ["AXPopUpButton", "AXMenuButton"].contains(get($0.0, "AXRole") as? String ?? "") }
+        if triggers.count == 1 { matches = triggers }
     }
     if targets.contains("Add account") && matches.count == 2 {
         matches.sort { $0.1.minX < $1.1.minX }
@@ -287,6 +298,6 @@ while Date() < deadline {
     }
     inputSent = true
 }
-print("AX_STATE active=\(app.isActive) windows=\((get(root, "AXWindows") as? [AXUIElement])?.count ?? -1)")
+print("AX_STATE active=\(app.isActive) windows=\((get(root, "AXWindows") as? [AXUIElement])?.count ?? -1) targetRoles=\(observedRoles.sorted()) count=\(lastCount)")
 print("AX_TIMEOUT web=\(web) buttons=\(buttons) fields=\(fields) menus=\(menus) matches=\(stable) inputSent=\(inputSent)")
 exit(1)
