@@ -90,6 +90,8 @@ def main():
            if not re.match(r"^(IDLEPROJECT_|ELECTRON_|PORTABLE_EXECUTABLE_DIR$|NODE_OPTIONS$|GH_TOKEN$|GITHUB_TOKEN$|ACTIONS_ID_TOKEN_REQUEST_|ACTIONS_RUNTIME_TOKEN$|SYSTEM_ACCESSTOKEN$)", k, re.I)}
     env.update(XDG_CONFIG_HOME=str(config), GTK_MODULES="gail:atk-bridge",
                NO_AT_BRIDGE="0", ACCESSIBILITY_ENABLED="1", TMPDIR=str(temp))
+    # Request diagnostics belong only to the synthetic loopback server.
+    env.pop("IP_HISTORICAL_TRACE", None)
     steps = []
     stage = "initialize"
     app = server = reader = None
@@ -102,10 +104,10 @@ def main():
         steps.append(value)
         print("LINUX_HISTORICAL_PASS " + value, flush=True)
 
-    def process(args, name, cwd=root):
+    def process(args, name, cwd=root, environment=None):
         # Logs stay in the disposable root. No marker values or user paths in reports.
         with (root / (name + ".log")).open("wb") as log:
-            return subprocess.Popen([str(a) for a in args], env=env, cwd=cwd,
+            return subprocess.Popen([str(a) for a in args], env=env if environment is None else environment, cwd=cwd,
                                     stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
 
     def prepare(artifact, expected, side):
@@ -197,6 +199,14 @@ def main():
         require(element.queryComponent().grabFocus(), "Editable focus failed")
         command(["xdotool", "key", "ctrl+a"], env=env)
         command(["xdotool", "type", "--clearmodifiers", "--", value], env=env)
+        def exact_value():
+            target = find(names, ("text", "entry", "password text"))
+            if target is None:
+                return False
+            text = target.queryText()
+            return text.getText(0, text.characterCount) == value
+        wait(exact_value, "exact input readback " + names[-1], 10)
+        print("LINUX_INPUT_CONFIRMED " + names[-1], flush=True)
 
     def account_action(letter, names):
         activate(("AS4 Fixture " + letter,))
@@ -204,7 +214,20 @@ def main():
 
     def receipt(name):
         file = fixture / (name + ".json")
-        wait(file.is_file, "fixture receipt " + name, 45)
+        try:
+            wait(file.is_file, "fixture receipt " + name, 45)
+        except RuntimeError:
+            log = root / "fixture.log"
+            if log.is_file():
+                # Only fixed allowlisted records emitted by the synthetic fixture.
+                for line in log.read_text(errors="replace")[-65536:].splitlines()[-100:]:
+                    if re.fullmatch(r"IP_TRACE (seed-[ABC]|empty-C|check-B|after-empty-C|after-check-B|audit-empty-[AC]|audit-check-B|inactive) (page|script|worker|report|client-initial|client-inspect|client-local|client-db|client-cache|client-worker-register|client-worker-ready|client-final|client-report|client-error)", line):
+                        print(line, flush=True)
+            print("LINUX_RECEIPT_DIAGNOSTIC " + json.dumps(dict(
+                phase=name, serverAlive=server is not None and server.poll() is None,
+                appAlive=app is not None and app.poll() is None,
+                partitionCount=len(partition_ids()))), flush=True)
+            raise
         value = json.loads(file.read_text())
         require(value.get("phase") == name and all(value.get(k) is True for k in ("ok", "cookie", "storage")),
                 "Fixture assertion failed " + name)
@@ -212,6 +235,7 @@ def main():
     def phase(name, letter):
         (fixture / "phase.txt").write_text(name, encoding="ascii")
         account_action(letter, ("Iniciar", "Start"))
+        print("LINUX_START_INVOKED " + name, flush=True)
         receipt(name)
         mark(name)
         account_action(letter, ("Fechar painel", "Close panel"))
@@ -314,7 +338,8 @@ def main():
         launch(old_exe, "old-app")
         mark("ordinary-launch")
         stage = "fixture-server"
-        server = process(["node", P(__file__).resolve().with_name("historical-storage-fixture.mjs"), fixture], "fixture")
+        server = process(["node", P(__file__).resolve().with_name("historical-storage-fixture.mjs"), fixture],
+                         "fixture", environment={**env, "IP_HISTORICAL_TRACE": "1"})
         wait((fixture / "port.txt").is_file, "fixture port")
         port = int((fixture / "port.txt").read_text())
         require(0 < port < 65536, "Invalid fixture port")
