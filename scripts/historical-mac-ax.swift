@@ -293,8 +293,16 @@ while Date() < deadline {
         stable = 0
         continue
     }
-    guard action == "edit", args.count == 7, get(node, "AXFocused") as? Bool == true,
-          get(node, "AXValue") as? String == "" else { exit(1) }
+    guard action == "edit", args.count == 7 else { exit(1) }
+    let focusDeadline = Date().addingTimeInterval(2)
+    while get(node, "AXFocused") as? Bool != true && app.isActive && Date() < focusDeadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    }
+    guard app.isActive, get(node, "AXFocused") as? Bool == true,
+          get(node, "AXValue") as? String == "" else {
+        print("AX_EDIT_FOCUS_FAILURE")
+        exit(1)
+    }
     for unit in args[6].utf16 {
         var character = unit
         for down in [true, false] {

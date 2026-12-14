@@ -63,10 +63,12 @@ def trusted_loopback(fixture, command, require, mark):
         try:
             if installed or not rejected():
                 command("sudo", "-n", "security", "remove-trusted-cert", "-d", ca, timeout=20)
+                print("MAC_TLS policy-removed", flush=True)
         finally:
             command("security", "list-keychains", "-d", "user", "-s", *original)
             if keychain.exists():
                 command("security", "delete-keychain", keychain)
+                print("MAC_TLS keychain-removed", flush=True)
         restored = [s.strip().strip('"') for s in command("security", "list-keychains", "-d", "user").splitlines()]
         require(restored == original and not keychain.exists() and rejected(), "Incomplete trust cleanup")
         mark("isolated-ca-removed")
@@ -83,7 +85,11 @@ def live_transition(fixture, profile, ui, menu, partitions, mark, wait, require,
         (fixture / "phase.txt").write_text(phase)
         menu(letter, "Start|Iniciar")
         receipt = fixture / (phase + ".json")
-        wait(receipt.is_file)
+        try:
+            wait(receipt.is_file)
+        except RuntimeError:
+            print("MAC_HTTPS_RECEIPT_TIMEOUT", phase, "partitions", len(partitions()), flush=True)
+            raise
         result = json.loads(receipt.read_text())
         require(result.get("phase") == phase and all(result.get(k) is True for k in ("ok", "secure", "isolatedCookie")),
                 "Isolated HTTPS receipt failed")

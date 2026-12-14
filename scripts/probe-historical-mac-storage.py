@@ -211,6 +211,7 @@ def main():
         stage = "delete-A"
         menu("A", "Delete account|Excluir conta")
         ui("click", "Confirm|Confirmar")
+        ui("absent", "Confirm|Confirmar")
         try:
             wait(retired)
         except RuntimeError:
@@ -349,9 +350,9 @@ def main():
                 child.wait(timeout=10)
         try:
             tls.close()
-        except Exception:
+        except Exception as error:
             cleanup_failed = True
-            print("MAC_TLS_CLEANUP_FAILURE", flush=True)
+            print("MAC_TLS_CLEANUP_FAILURE", type(error).__name__, flush=True)
         for volume in reversed(mounted):
             try:
                 command("hdiutil", "detach", volume)
