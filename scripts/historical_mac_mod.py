@@ -32,6 +32,8 @@ def trusted_loopback(fixture, command, require, mark):
             "-days", "1", "-sha256", "-extfile", ext, "-out", leaf)
     command(openssl, "verify", "-CAfile", ca, "-verify_ip", "127.0.0.1", "-purpose", "sslserver", leaf)
     key.unlink()
+    # Send the complete test chain so Chromium can identify the installed anchor.
+    leaf.write_bytes(leaf.read_bytes() + ca.read_bytes())
     # Chromium's trust evaluation uses the runner's native system keychain. Scope the
     # disposable CA to SSL. The CA name constraint and leaf SAN restrict it to loopback.
     keychain = "/Library/Keychains/System.keychain"
@@ -74,7 +76,10 @@ def live_transition(fixture, profile, ui, menu, partitions, mark, wait, require,
             wait(receipt.is_file)
         except RuntimeError:
             signals = [name for name in ("tls-ok", "tls-error", "http") if (fixture / (phase + "-" + name)).is_file()]
-            print("MAC_HTTPS_RECEIPT_TIMEOUT", phase, "partitions", len(partitions()), "signals", signals, flush=True)
+            error_code = fixture / "tls-error-code.txt"
+            code = error_code.read_text() if error_code.is_file() else None
+            print("MAC_HTTPS_RECEIPT_TIMEOUT", phase, "partitions", len(partitions()), "signals", signals,
+                  "error", code, flush=True)
             raise
         result = json.loads(receipt.read_text())
         require(result.get("phase") == phase and all(result.get(k) is True for k in ("ok", "secure", "isolatedCookie")),

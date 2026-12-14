@@ -287,7 +287,7 @@ while Date() < deadline {
             print("AX_CONFIRM_FOCUS_FAILURE")
             exit(1)
         }
-        key(49)
+        key(36)
         exit(0)
     }
     let point = CGPoint(x: rect.midX, y: rect.midY)

@@ -71,7 +71,13 @@ const recordMacTrace = (kind) => {
     res.writeHead(404).end()
   })
   server.on('secureConnection', () => recordMacTrace('tls-ok'))
-server.on('tlsClientError', () => recordMacTrace('tls-error'))
+server.on('tlsClientError', (error) => {
+    recordMacTrace('tls-error')
+    const code = error.code
+    if (process.platform === 'darwin' && typeof code === 'string' && /^(?:ERR_SSL_[A-Z0-9_]{1,80}|ECONNRESET)$/.test(code)) {
+      writeFileSync(join(root, 'tls-error-code.txt'), code)
+    }
+  })
 server.on('error', () => { process.exitCode = 1 })
   server.listen(44333, '127.0.0.1', () => writeFileSync(join(root, 'ready.txt'), 'ready', { flag: 'wx' }))
   const timer = setInterval(() => {
