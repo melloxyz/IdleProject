@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { WorkspaceStore, STORE_FILE } from '@shared/workspaceStore'
 import { emptySnapshot } from '@shared/workspace'
 import { workspaceCrypto } from './persistence'
-import { classifyWorkspaceCrypto } from '@shared/workspaceCryptoEvidence'
 
 export async function verifyPersistence(): Promise<void> {
   const dir = await mkdtemp(join(app.getPath('userData'), 'persistence-probe-'))
@@ -22,7 +21,6 @@ export async function verifyPersistence(): Promise<void> {
     // The legacy and asynchronous providers have separate availability contracts.
     // Headless Linux can support the new provider without a legacy OS keyring.
     const asyncAvailable = await workspaceCrypto.available()
-    console.log('Workspace provider evidence '+JSON.stringify(classifyWorkspaceCrypto(process.platform,asyncAvailable,process.platform==='linux'?safeStorage.getSelectedStorageBackend():undefined)))
     const legacyAvailable = typeof safeStorage.isEncryptionAvailable === 'function' &&
       typeof safeStorage.encryptString === 'function' && safeStorage.isEncryptionAvailable()
     if (asyncAvailable && legacyAvailable) {
