@@ -1,5 +1,5 @@
 import {localOnlyPolicy,type PackagePolicy,type PackageProvenance} from '@shared/marketplace/policy'
-import { lstat } from 'node:fs/promises'
+import { lstat, rm } from 'node:fs/promises'
 import { parseStaticPanel, type StaticPanel } from '../../shared/extensions/center'
 import { join } from 'node:path'
 import { compareUpdateVersions } from '../../shared/updatePolicy'
@@ -10,6 +10,7 @@ import { decodeUtf8, digestBytes, exactRecord, inspectLocalPackage, inspectPacka
 import { dashboardManifestCompatible,parseDynamicDashboard,type DynamicDashboard } from '../../shared/extensions/dynamicDashboard'
 
 export const REGISTRY_FILE = 'extensions.registry.json'
+export const LEGACY_REVOCATIONS_FILE = 'extensions.revocations.json'
 const MAX_PACKAGES = 16, MAX_CONSENTS = 256, MAX_REGISTRY_BYTES = 26 * 1024 * 1024
 type Consent = { accountId: string; origin: string; permissions: ExtensionPermission[] }
 type Installed = { pkg: LocalPackage; consents: Consent[]; source:PackageProvenance }
@@ -65,6 +66,30 @@ function encodeRegistry(entries: readonly Installed[]): Buffer {
   return bytes
 }
 
+// Read the old format only; new Mod actions do not generate a legacy journal.
+async function readLegacyRevocations(path: string): Promise<Set<string>> {
+  const limit = 65_536
+  try { await lstat(path) } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Set()
+    throw error
+  }
+  const envelope = exactRecord(parseExtensionJson(decodeUtf8(await readRegularFile(path, limit)), limit), ['format','payload','sha256'])
+  if (envelope.format !== 1 || typeof envelope.payload !== 'string' ||
+      digestBytes(Buffer.from(envelope.payload)) !== envelope.sha256) throw Error('Invalid legacy revocations')
+  const raw = parseExtensionJson(envelope.payload, limit)
+  if (!Array.isArray(raw) || !raw.length || raw.length > MAX_CONSENTS) throw Error('Invalid legacy revocations')
+  const denied = new Set<string>()
+  for (const value of raw) {
+    const record = exactRecord(value, ['id','accountId'])
+    if (typeof record.id !== 'string' || /^[a-z][a-z0-9-]{0,31}[.][a-z][a-z0-9-]{0,31}$/.exec(record.id)?.[0] !== record.id ||
+        !uuid(record.accountId)) throw Error('Invalid legacy revocations')
+    const key = record.id + ':' + record.accountId
+    if (denied.has(key)) throw Error('Invalid legacy revocations')
+    denied.add(key)
+  }
+  return denied
+}
+
 // Main-owned local service; only one live writer per trusted profile. Not IPC.
 // Persisted consent is configuration intent, NEVER a runtime capability grant.
 export class ExtensionRegistry {
@@ -77,12 +102,19 @@ export class ExtensionRegistry {
     private readonly resolveAccountOrigin: AccountOrigin, private entries: Installed[],private readonly policy:PackagePolicy) {}
 
   static async open(root: string, version: string, resolveAccountOrigin: AccountOrigin,policy:PackagePolicy=localOnlyPolicy): Promise<ExtensionRegistry> {
-    const path = join(root, REGISTRY_FILE)
+    const path = join(root, REGISTRY_FILE), journal = join(root, LEGACY_REVOCATIONS_FILE)
+    const denied = await readLegacyRevocations(journal)
     try { await lstat(path) } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new ExtensionRegistry(path, version, resolveAccountOrigin, [],policy)
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && !denied.size) return new ExtensionRegistry(path, version, resolveAccountOrigin, [],policy)
       throw error
     }
-    return new ExtensionRegistry(path, version, resolveAccountOrigin, decodeRegistry(await readRegularFile(path, MAX_REGISTRY_BYTES)),policy)
+    let entries = decodeRegistry(await readRegularFile(path, MAX_REGISTRY_BYTES))
+    if (denied.size) {
+      entries = entries.map(e => ({...e, consents:e.consents.filter(c => !denied.has(e.pkg.manifest.id + ':' + c.accountId))}))
+      await atomicWrite(path, encodeRegistry(entries))
+      await rm(journal)
+    }
+    return new ExtensionRegistry(path, version, resolveAccountOrigin, entries,policy)
   }
 
   private find(id: string): Installed | undefined { return this.entries.find(e => e.pkg.manifest.id === id) }

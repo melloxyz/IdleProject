@@ -54,7 +54,7 @@ import { seedHubFixture } from './hubVerifyFixture'
 import { verifyPerformance } from './performanceVerify'
 import { collectMetrics } from './metrics'
 import { shouldSampleMetrics } from '@shared/performance'
-import { checkpointSnapshot, loadSnapshot, saveSnapshot } from './persistence'
+import { checkpointSnapshot, completeLegacyProfileTransition, loadSnapshot, saveSnapshot } from './persistence'
 import { decodeWorkspace, decodeGameList } from '@shared/workspaceDocument'
 import { atomicWrite, readBounded, STORE_FILE, BACKUP_FILE } from '@shared/workspaceStore'
 import { verifyPersistence } from './persistenceVerify'
@@ -495,7 +495,7 @@ async function protectWorkspaceFiles(file: string): Promise<void> {
   const compare = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value
   if (compare(profile) !== compare(parent)) return
   const name = basename(file).toLowerCase()
-  if ([STORE_FILE, BACKUP_FILE, REGISTRY_FILE, CONSENT_FILE, REFRESH_FILE, 'workspace.enc', 'workspace.json'].includes(name) ||
+  if ([STORE_FILE, BACKUP_FILE, 'workspace.retired-accounts.json', 'extensions.revocations.json', REGISTRY_FILE, CONSENT_FILE, REFRESH_FILE, 'workspace.enc', 'workspace.json'].includes(name) ||
       name.startsWith('workspace.pre-import-') || name.startsWith('workspace.corrupt-')) {
     throw new Error('Reserved internal workspace path')
   }
@@ -833,6 +833,14 @@ function registerIpc(): void {
   }, 1)
 }
 
+async function settleInheritedProfile(): Promise<void> {
+  await completeLegacyProfileTransition(snapshot, async id => {
+    if (!extensionCenter) throw Error('Extension center unavailable during profile transition')
+    await extensionCenter.revokeAccount(id)
+    await wipeRemovedAccountSession(id)
+  })
+}
+
 async function startPrimary(): Promise<void> {
   recordDiagnostic('startup')
   marketplace=verifying?new MarketplaceCatalogService(join(app.getPath('userData'),'marketplace-verify'),null):createMarketplaceCatalogService(join(app.getPath('userData'),'marketplace'))
@@ -850,6 +858,7 @@ async function startPrimary(): Promise<void> {
       if(!restartPhase) await verifyPersistence()
       const loaded = await loadSnapshot()
       snapshot = loaded.snapshot
+      await settleInheritedProfile()
       workspaceReady = true
       // The launcher always supplies an isolated profile. Never probe the user's active workspace.
       if (process.env.IDLEPROJECT_VERIFY_RESULT === '1' && (portable || process.env.IDLEPROJECT_VERIFY_PROFILE)) {
@@ -893,6 +902,7 @@ async function startPrimary(): Promise<void> {
 
   const loaded = await loadSnapshot()
   snapshot = loaded.snapshot
+  await settleInheritedProfile()
   if (loaded.source === 'backup') {
     recordDiagnostic('workspace-backup-recovered')
     showDiagnostic('runtimeWorkspaceRecovered','workspace-backup-recovered')

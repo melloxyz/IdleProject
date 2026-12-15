@@ -11,8 +11,11 @@ All notable project changes are recorded here. Versioning follows semantic versi
 - Rename Games Hub to Catalog and expose dedicated game-specific Mods navigation, including installed Mods and Marketplace, outside Settings.
 - Preserve running game sessions and return to the same native game view when navigating between pages.
 
+### Fixed
+- Read inherited account cleanup and Mod revocation records from published profiles, finish pending operations before exposing affected sessions, and preserve unrelated accounts and permissions.
+
 ### Release readiness
-- This is an unpublished development candidate. Prior published release history remains intact. Compatibility and security implications of the rollback for existing profiles and permissions require review before distribution.
+- This is an unpublished development candidate. Prior published release history remains intact. The restored baseline does not reinstate the retired security initiative; compatibility and release acceptance are evaluated separately.
 
 ## [0.4.34] - 2026-12-11
 

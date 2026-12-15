@@ -26,3 +26,9 @@ export function saveSnapshot(snapshot: WorkspaceSnapshot): Promise<void> {
   if (!store) return Promise.reject(new Error('Workspace not loaded'))
   return store.save(snapshot)
 }
+
+/** Complete only inherited operations before startup can expose an account. */
+export async function completeLegacyProfileTransition(snapshot: WorkspaceSnapshot, cleanup: (id: string) => Promise<void>): Promise<void> {
+  if (!store) throw Error('Workspace not loaded')
+  await store.completeLegacyTransition(snapshot, cleanup)
+}

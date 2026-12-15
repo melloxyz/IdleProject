@@ -1,8 +1,11 @@
-import { app, safeStorage } from 'electron'
+import { app, safeStorage, session } from 'electron'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { WorkspaceStore, STORE_FILE } from '@shared/workspaceStore'
-import { emptySnapshot } from '@shared/workspace'
+import { WorkspaceStore, STORE_FILE, LEGACY_RETIREMENTS_FILE } from '@shared/workspaceStore'
+import { partitionForAccount } from '@shared/partition'
+import { wipeRemovedAccountSession } from './views'
+import { applyAction, emptySnapshot } from '@shared/workspace'
 import { workspaceCrypto } from './persistence'
 
 export async function verifyPersistence(): Promise<void> {
@@ -46,6 +49,42 @@ export async function verifyPersistence(): Promise<void> {
     if (loaded.source !== 'backup' || loaded.snapshot.theme !== 'dark') throw new Error('Backup recovery failed')
     await recovered.save(loaded.snapshot)
     console.log('Verified real persistence: current provider, atomic saves and reload, backup recovery')
+    // Disposable verification profile, random partitions, no game network requests.
+    const migratedDir = await mkdtemp(join(dir, 'published-profile-'))
+    const removed = randomUUID(), cleared = randomUUID(), neighbor = randomUUID(), tab = randomUUID()
+    const origin = 'https://fixture.invalid'
+    const ids = [removed, cleared, neighbor]
+    let fixture = applyAction(emptySnapshot(), {type:'tab/create',id:tab,name:'Fixture',baseUrl:origin})
+    for (const id of ids) {
+      fixture = applyAction(fixture, {type:'account/create',id,tabId:tab,name:'Fixture'})
+      fixture = applyAction(fixture, {type:'account/setStatus',id,status:'running'})
+    }
+    fixture.lastRunningAccountIds = ids
+    try {
+      const original = new WorkspaceStore(migratedDir, workspaceCrypto)
+      await original.load()
+      await original.save(fixture)
+      await writeFile(join(migratedDir, LEGACY_RETIREMENTS_FILE), JSON.stringify({format:1,entries:[[removed,'pending'],[cleared,'clear-pending']]}))
+      for (const id of ids) {
+        const cookies = session.fromPartition(partitionForAccount(id)).cookies
+        await cookies.set({url:origin,name:'fixture',value:id})
+        await cookies.flushStore()
+      }
+      const migration = new WorkspaceStore(migratedDir, workspaceCrypto)
+      const {snapshot} = await migration.load()
+      if (snapshot.accounts[removed] || snapshot.accounts[cleared]?.status !== 'closed' ||
+          snapshot.accounts[neighbor]?.status !== 'running' || snapshot.lastRunningAccountIds.join(',') !== neighbor) throw Error('Legacy transition state mismatch')
+      await migration.completeLegacyTransition(snapshot, wipeRemovedAccountSession)
+      for (const id of ids) {
+        const cookies = await session.fromPartition(partitionForAccount(id)).cookies.get({url:origin,name:'fixture'})
+        if (id === neighbor ? cookies.length !== 1 || cookies[0].value !== id : cookies.length !== 0) throw Error('Legacy transition cookie mismatch')
+      }
+      const reloaded = (await new WorkspaceStore(migratedDir, workspaceCrypto).load()).snapshot
+      if (reloaded.accounts[removed] || reloaded.accounts[cleared]?.status !== 'closed' || !reloaded.accounts[neighbor]) throw Error('Legacy transition reload mismatch')
+      console.log('Verified legacy profile transition: native cookie cleanup, neighbor preserved, canonical reload')
+    } finally {
+      for (const id of ids) await wipeRemovedAccountSession(id)
+    }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
