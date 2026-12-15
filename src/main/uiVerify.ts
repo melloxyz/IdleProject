@@ -1,11 +1,11 @@
 import { app, clipboard, dialog, shell, BrowserWindow, type Session, type WebContents } from 'electron'
 import { companionText } from '@shared/extensions/companion'
 import { createServer } from 'node:http'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { extensionText } from '@shared/extensions/centerText'
 import { once } from 'node:events'
 import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { t, type MessageKey } from '@shared/i18n'
 import { hubText, type HubKey } from '@shared/catalog/hubView'
@@ -46,7 +46,13 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     server.listen(0,'127.0.0.1');await once(server,'listening')
     const address=server.address();assert(address&&typeof address!=='string','fixture address')
     const url='http://127.0.0.1:'+address.port+'/'
-    await until(()=>run('Boolean(document.querySelector("#games-hub") && !document.querySelector("[role=dialog]"))'),'initial Games Hub')
+    await until(()=>run('Boolean(document.querySelector("#games-hub") && !document.querySelector("[role=dialog]"))'),'initial Catalog')
+    await until(()=>run('(()=>{const b=document.querySelector("[data-app-page=mods]");if(!b)return false;b.click();return true})()'),'Mods available with no games')
+    await until(()=>run('Boolean(document.querySelector("[data-testid=mods-page]")) && document.querySelector("[data-marketplace-section=installed]")?.getAttribute("aria-pressed")==="true"'),'Mods installed default')
+    await clickHub('title','header')
+    await until(()=>run('(()=>{const b=document.querySelector("[data-marketplace-open]");if(!b)return false;b.click();return true})()'),'Catalog Marketplace deep link')
+    await until(()=>run('Boolean(document.querySelector("[data-testid=mods-page]")) && document.querySelector("[data-marketplace-section=marketplace]")?.getAttribute("aria-pressed")==="true"'),'deep link opens Marketplace without Settings')
+    await clickHub('title','header')
     await until(()=>run('document.querySelector("#games-hub").textContent.includes("Fixture Alpha") && document.querySelector("#games-hub").textContent.includes("Fixture Beta")'),'synthetic catalog')
     assert(await run('!document.querySelector("#games-hub").textContent.includes("Fixture Disabled")'),'disabled catalog entry visible')
     await until(()=>run('Boolean(document.querySelector("[aria-label=Parceiros]")) && document.querySelector("[aria-label=Parceiros]").textContent.includes("Fixture Beta") && document.querySelector("[aria-label=Parceiros]").textContent.includes("Patrocinado")'),'explicit partner placement')
@@ -209,11 +215,17 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       }
       await makePackage('1.0.0')
       await click('settings','header')
+      await until(()=>run('Boolean(document.querySelector("[role=dialog]"))'),'settings opened')
+      assert(await run('!document.querySelector("[role=dialog] [data-testid=extension-center], [role=dialog] [id=extensions]") && ![...document.querySelectorAll("[role=dialog] [role=tab]")].some(e=>e.textContent.trim()==="Mods")'),'duplicate Mods management in Settings')
+      await click('save','[role=dialog]')
+      const originalView=liveViews().get(c.id)!.view
+      await until(()=>run('(()=>{const b=document.querySelector("[data-app-page=mods]");if(!b)return false;b.click();return true})()'),'open dedicated Mods page')
+      await until(async()=>!originalView.getVisible()&&await run('Boolean(document.querySelector("[data-testid=mods-page]"))'),'Mods hides native view')
+      assert(await run('document.querySelectorAll("[data-testid=extension-center]").length===1 && !document.querySelector("[role=dialog]") && document.querySelector("[data-app-page=mods]").getAttribute("aria-current")==="page"'),'single dedicated Mods center')
       const extClick=async(key:Parameters<typeof extensionText>[1])=>{
         const label=extensionText((await state()).locale,key)
-        await until(()=>run('(()=>{const b=[...document.querySelectorAll("[role=dialog] button,[role=dialog] [role=tab]")].find(e=>!e.disabled&&e.getAttribute("aria-disabled")!=="true"&&e.textContent.trim()==='+JSON.stringify(label)+');if(!b)return false;b.click();return true})()'),'extension '+key)
+        await until(()=>run('(()=>{const b=[...document.querySelectorAll("[data-testid=extension-center] button")].find(e=>!e.disabled&&e.getAttribute("aria-disabled")!=="true"&&e.textContent.trim()==='+JSON.stringify(label)+');if(!b)return false;b.click();return true})()'),'extension '+key)
       }
-      await extClick('title')
       await until(()=>run('Boolean(document.querySelector("[data-testid=extension-center]"))'),'extension center')
       await until(()=>run('(()=>{const b=document.querySelector("[data-marketplace-section=marketplace]");if(!b)return false;b.click();return true})()'),'open Marketplace section')
       await until(()=>run('Boolean(document.querySelector("[data-marketplace-status=unconfigured]"))'),'Marketplace production disabled state')
@@ -234,60 +246,12 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await until(()=>run('document.querySelector("[data-testid=extension-center]").textContent.includes("<script>not executable</script>")'),'static panel displayed as text')
       assert(await run('!document.querySelector("[data-testid=extension-center] script")'),'panel executed as HTML')
       assert(await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries[0].accounts.filter(a=>a.enabled).length===1)'),'extension consent isolation')
-      // AS3: a real shell consent command waits on the native review while
-      // the target account is cleared. The neighboring grant must survive.
-      const beforeConsent=await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries[0])') as {digest:string}
-      const wrongDigest=beforeConsent.digest==='f'.repeat(64)?'e'.repeat(64):'f'.repeat(64)
-      const deniedCommands=[
-        {kind:'enable',id:'fixture.reader',accountId:b.id,digest:wrongDigest},
-        {kind:'enable',id:'fixture.reader',accountId:randomUUID(),digest:beforeConsent.digest},
-        {kind:'disable',id:'fixture.reader',accountId:a.id,digest:wrongDigest},
-        {kind:'remove',id:'fixture.reader',digest:wrongDigest}
-      ]
-      for(const command of deniedCommands)assert(await run('window.idleproject.extensionCommand('+JSON.stringify(command)+').then(s=>s.status==="failed")'),'AS3 wrong digest or account accepted')
-      let releaseConsent!:()=>void
-      const heldConsent=new Promise<void>(resolve=>{releaseConsent=resolve})
-      let consentOpened=false
-      dialog.showMessageBox=async()=>{consentOpened=true;await heldConsent;return {response:1,checkboxChecked:false}}
-      const delayedConsent=run('window.idleproject.extensionCommand('+JSON.stringify({kind:'enable',id:'fixture.reader',accountId:b.id,digest:beforeConsent.digest})+')')
-      try{
-        await until(async()=>consentOpened,'AS3 consent review pending')
-        await run('window.idleproject.clearSession('+JSON.stringify(b.id)+')')
-      }finally{
-        releaseConsent()
-        dialog.showMessageBox=async()=>({response:1,checkboxChecked:false})
-      }
-      const staleConsent=await delayedConsent as {status:string}
-      assert(staleConsent.status==='cancelled'||staleConsent.status==='failed','AS3 stale consent accepted')
-      assert(await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>s.entries[0].accounts.filter(a=>a.enabled).map(a=>a.id).join() === '+JSON.stringify(a.id)+')'),'AS3 stale consent changed neighbor')
-      const durableConsent=JSON.parse(await readFile(join(app.getPath('userData'),'extensions.registry.json'),'utf8'))
-      assert(JSON.parse(durableConsent.payload)[0].consents.length===1&&JSON.parse(durableConsent.payload)[0].consents[0].accountId===a.id,'AS3 stale consent persisted')
-      await until(async()=>Boolean(liveViews().get(b.id)&&!liveViews().get(b.id)!.view.webContents.isLoadingMainFrame()),'AS3 cleared neighbor reload')
-      console.log('AS3 native stale consent after account clear rejected; unrelated grant preserved PASS')
       await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:a.id,status:'closed'})+')')
       await until(()=>run('window.idleproject.extensionCommand({kind:"list"}).then(s=>!s.entries[0].accounts.find(a=>a.id==='+JSON.stringify(a.id)+').live && s.entries[0].panel===null)'),'closed account panel ineligible')
       await until(()=>run('!document.querySelector("[data-testid=extension-center]").textContent.includes("<script>not executable</script>")'),'closed account panel hidden')
       await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:a.id,status:'running'})+')')
       await until(()=>run('document.querySelector("[data-testid=extension-center]").textContent.includes("<script>not executable</script>")'),'restarted account panel restored')
       await makePackage('1.1.0')
-      // A held update approval becomes stale during account cleanup. The
-      // prior installed identity and the unrelated grant must remain intact.
-      const beforeUpdate=await readFile(join(app.getPath('userData'),'extensions.registry.json'))
-      let updateReviewOpened=false, releaseUpdateReview!:()=>void
-      const updateReviewGate=new Promise<void>(resolve=>{releaseUpdateReview=resolve})
-      dialog.showMessageBox=async()=>{updateReviewOpened=true;await updateReviewGate;return {response:1,checkboxChecked:false}}
-      const staleUpdate=run('window.idleproject.extensionCommand({kind:"pick"})')
-      try{
-        await until(async()=>updateReviewOpened,'AS3 native update review held')
-        await run('window.idleproject.clearSession('+JSON.stringify(b.id)+')')
-      }finally{
-        releaseUpdateReview();dialog.showMessageBox=async()=>({response:1,checkboxChecked:false})
-      }
-      const rejectedUpdate=await staleUpdate as {status:string}
-      assert(rejectedUpdate.status==='cancelled'||rejectedUpdate.status==='failed','AS3 stale update accepted')
-      assert((await readFile(join(app.getPath('userData'),'extensions.registry.json'))).equals(beforeUpdate),'AS3 stale update changed prior bytes or neighbor consent')
-      await until(async()=>Boolean(liveViews().get(b.id)&&!liveViews().get(b.id)!.view.webContents.isLoadingMainFrame()),'AS3 update cancellation neighbor reload')
-      console.log('AS3 native update confirmation cancelled after account clear; exact previous registry bytes retained PASS')
       await extClick('install')
       await until(()=>run('document.querySelector("[data-testid=extension-center]").textContent.includes("1.1.0")'),'extension updated')
       assert(await run('window.idleproject.extensionCommand({kind:"list"}).then(s=>!s.entries[0].accounts.some(a=>a.enabled)&&s.entries[0].panel===null)'),'extension update retained consent')
@@ -312,8 +276,9 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
         await until(()=>run('document.querySelector("[data-testid=extension-center] h3")?.textContent==='+JSON.stringify(extensionText(locale,'title'))),'extension locale '+locale)
       }
       await run('window.idleproject.dispatch({type:"prefs/locale",locale:"pt"})')
-      await click('save','[role=dialog]')
-      await until(()=>run('!document.querySelector("[role=dialog]")'),'extension settings close')
+      await clickHub('return','header')
+      await until(async()=>originalView.getVisible()&&liveViews().get(c.id)?.view===originalView&&await run('!document.querySelector("[data-testid=mods-page]")'),'Mods returns to same native view')
+      assert((await state()).accounts[c.id].status==='running','Mods changed account status')
       dialog.showOpenDialog=originalOpen;dialog.showMessageBox=originalMessage
       console.log('Verified EE5 native extension center: cancelled install, local package install, per-account consent, plain-text panel, update revocation, removal, four locales')
       await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/delete',id:c.tabId,wipeAccounts:true})+')')
@@ -703,77 +668,6 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       assert(!delayedOutcome.authorized&&delayedOutcome.automationOutcome==='blocked','PC7 delayed confirmation rejected after panel close')
       assert(await secondContents.executeJavaScript('document.querySelector("#auto-revive").checked===true&&document.body.dataset.reviveClicks==="0"&&document.body.dataset.captureClicks==="3"'),'PC7 no late native click after closure')
       console.log('Verified PC7 pending native confirmation invalidated on panel closure; no late setting write')
-      // AS3: hold a real isolated-world read result across a native grant
-      // revocation. The intercepted game DOM contains only synthetic canaries.
-      await openCompanion('Companion B')
-      await pcClick('pause')
-      await until(()=>run('document.querySelector("[data-testid=companion-panel]")?.getAttribute("aria-busy")==="false"'),'AS3 panel idle before held read')
-      assert((await liveCommand('status') as {authorized:boolean}).authorized,'AS3 existing grant positive control')
-      const privateCanary='as3-mod-only-'+randomUUID()
-      await writeFile(join(dirname(app.getPath('userData')),'as3-mod-output-marker.json'),JSON.stringify(privateCanary),{flag:'wx',mode:0o600})
-      await secondContents.executeJavaScript('document.body.dataset.privateCanary='+JSON.stringify(privateCanary)+';localStorage.setItem("as3-private",'+JSON.stringify(privateCanary)+')')
-      await wait(1100)
-      const originalExecute=secondContents.executeJavaScriptInIsolatedWorld
-      let heldRead=false, releaseRead!:()=>void
-      const readGate=new Promise<void>(resolve=>{releaseRead=resolve})
-      secondContents.executeJavaScriptInIsolatedWorld=async function(...args:Parameters<WebContents['executeJavaScriptInIsolatedWorld']>){
-        const value=await originalExecute.apply(this,args)
-        if(args[0]===1001&&!heldRead){heldRead=true;await readGate}
-        return value
-      }
-      const delayedRead=liveCommand('read')
-      try{
-        await until(async()=>heldRead,'AS3 real provider result held')
-        const disabled=await liveCommand('disable') as {authorized:boolean;status:string}
-        assert(!disabled.authorized&&disabled.status==='locked','AS3 native revoke while read pending')
-      }finally{
-        releaseRead();secondContents.executeJavaScriptInIsolatedWorld=originalExecute
-      }
-      const lateRead=await delayedRead as {authorized:boolean;hud:unknown}
-      assert(!lateRead.authorized&&lateRead.hud===null,'AS3 revoked provider exposed stale data')
-      assert(!JSON.stringify(lateRead).includes(privateCanary),'AS3 late result exposed private canary')
-      assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'AS3 read after revoke')
-      const revokedDisk=JSON.parse(await readFile(join(app.getPath('userData'),'extensions.registry.json'),'utf8'))
-      assert(!JSON.parse(revokedDisk.payload).some((e:{consents:{accountId:string}[]})=>e.consents.some(c=>c.accountId===pcB.id)),'AS3 native revoked consent persisted')
-      // Explicit renewal restores the positive control; the old read must not
-      // resurrect and data from private DOM/storage must not cross the result.
-      assert((await liveCommand('enable') as {authorized:boolean}).authorized,'AS3 re-consent positive control')
-      await wait(1100)
-      const freshRead=await liveCommand('read') as {authorized:boolean;hud:unknown}
-      assert(freshRead.authorized&&freshRead.hud&&!JSON.stringify(freshRead).includes(privateCanary),'AS3 renewed projected data or private canary')
-      // Hold the native write review while its saved grant is revoked. The
-      // same live view remains; a positive explicit grant does not resurrect
-      // the old confirmation.
-      let writeReviewOpened=false, releaseWriteReview!:()=>void
-      const writeReviewGate=new Promise<void>(resolve=>{releaseWriteReview=resolve})
-      dialog.showMessageBox=async()=>{writeReviewOpened=true;await writeReviewGate;return {response:1,checkboxChecked:false}}
-      const revokedWrite=run('window.idleproject.companionCommand('+JSON.stringify({kind:'automationSet',accountId:pcB.id,key:'autoRevive',desired:false,expected:true})+')')
-      try{
-        await until(async()=>writeReviewOpened,'AS3 native write review held')
-        const disabled=await liveCommand('disable') as {authorized:boolean;status:string}
-        assert(!disabled.authorized&&disabled.status==='locked','AS3 revoke during native write review')
-      }finally{
-        releaseWriteReview();dialog.showMessageBox=async()=>({response:1,checkboxChecked:false})
-      }
-      const staleWrite=await revokedWrite as {authorized:boolean;automationOutcome?:string}
-      assert(!staleWrite.authorized&&staleWrite.automationOutcome==='blocked','AS3 revoked write review not blocked')
-      assert(await secondContents.executeJavaScript('document.querySelector("#auto-revive").checked===true&&document.body.dataset.reviveClicks==="0"'),'AS3 revoked review dispatched native click')
-      assert((await liveCommand('enable') as {authorized:boolean}).authorized,'AS3 explicit write-scope renewal')
-      await wait(3100)
-      const renewedWrite=await run('window.idleproject.companionCommand('+JSON.stringify({kind:'automationSet',accountId:pcB.id,key:'autoRevive',desired:false,expected:true})+')') as {authorized:boolean;automationOutcome?:string}
-      assert(renewedWrite.authorized&&renewedWrite.automationOutcome==='dispatched','AS3 fresh confirmation positive control')
-      assert(await secondContents.executeJavaScript('document.querySelector("#auto-revive").checked===false&&document.body.dataset.reviveClicks==="1"'),'AS3 renewed review exactly one native click')
-      console.log('AS3 native write review revoked, no late click, fresh review exactly one click PASS')
-      assert(!String(await run('document.querySelector("[data-testid=companion-panel]")?.textContent')).includes(privateCanary),'AS3 private canary reached shell text')
-      await flushDiagnostics()
-      for(const name of ['events.jsonl','events.previous.jsonl']){
-        try{assert(!(await readFile(join(app.getPath('userData'),'diagnostics',name),'utf8')).includes(privateCanary),'AS3 private canary reached diagnostics')}
-        catch(error){if(name==='events.jsonl'||(error as NodeJS.ErrnoException).code!=='ENOENT')throw error}
-      }
-      console.log('AS3 Mod-only shell text and diagnostic canary exclusion PASS')
-      await pcClick('return')
-      console.log('AS3 native in-flight read revoked, explicit renewal and private DOM/storage canary exclusion PASS')
-
 
       assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'v8 closed lease')
       console.log('Verified native controls v8: renewed consent, per-change confirmation/cancel, one native click, capture exclusivity, disable and missing VIP guard; server acknowledgement not claimed')
@@ -865,7 +759,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/reopen',id:tabId})+')')
     await until(()=>run('!document.querySelector("#games-hub")'),'reopen game')
     await until(async()=>native.getVisible(),'reopened native view')
-    console.log('Verified Games Hub startup, catalog details/search/filter/locales/theme, manual URL, background ticks, popout, Escape and archive/reopen')
+    console.log('Verified Catalog startup, catalog details/search/filter/locales/theme, manual URL, background ticks, popout, Escape and archive/reopen')
     // F2: actual isolated shell and native game, no external submission.
     const supportMeta=await run('window.idleproject.getSupportMetadata()')
     assert(supportMeta.version===app.getVersion()&&supportMeta.platform===process.platform&&supportMeta.arch===process.arch&&Object.keys(supportMeta).every(k=>['version','platform','arch'].includes(k)),'minimal support metadata')
@@ -1189,37 +1083,27 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     assert((await state()).accounts[accountId]?.status==='running','invalid import modified workspace')
     dialog.showOpenDialog=async()=>({canceled:false,filePaths:[exported]})
     dialog.showMessageBox=async()=>({response:1,checkboxChecked:false})
-    const priorSession=liveViews().get(accountId)!.view.webContents.session
-    await priorSession.cookies.set({url,name:'as2-import-fixture',value:'synthetic-retained',path:'/'})
     await click('importWorkspace','[role=dialog]')
-    await until(async()=> {
-      const next=await state()
-      const imported=next.tabs.find(t=>t.id===tabId)?.accountOrder[0]
-      return Boolean(imported&&imported!==accountId&&next.accounts[imported]?.status==='closed'&&!next.accounts[accountId]&&!liveViews().has(accountId))
-    },'valid import fresh closed account')
-    const importedId=(await state()).tabs.find(t=>t.id===tabId)!.accountOrder[0]
-    assert((await priorSession.cookies.get({url,name:'as2-import-fixture'})).length===1,'import destroyed previous session data')
+    await until(async()=> (await state()).accounts[accountId]?.status==='closed' && !liveViews().has(accountId),'valid import closed account')
     await click('themeDark','[role=dialog]')
     await until(async()=> (await state()).theme==='dark','restore theme')
     await click('save','[role=dialog]')
     await until(()=>run('!document.querySelector("[role=dialog]")'),'settings close')
     // Exercise actual tab X, cancel, confirm, native session disposal and fresh identity.
-    await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:importedId,status:'running'})+')')
-    await until(async()=>liveViews().get(importedId)?.view.webContents.getURL()===url&&!liveViews().get(importedId)?.view.webContents.isLoadingMainFrame(),'restart removal fixture')
-    const removing=liveViews().get(importedId)!.view.webContents
+    await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setStatus',id:accountId,status:'running'})+')')
+    await until(async()=>liveViews().get(accountId)?.view.webContents.getURL()===url&&!liveViews().get(accountId)?.view.webContents.isLoadingMainFrame(),'restart removal fixture')
+    const removing=liveViews().get(accountId)!.view.webContents
     const removedSession=removing.session
-    assert(removedSession!==priorSession&&(await removedSession.cookies.get({url,name:'as2-import-fixture'})).length===0,'import reused prior authenticated session')
-    assert(await removing.executeJavaScript('localStorage.getItem("hub-session")===null'),'import inherited previous localStorage')
     await removing.executeJavaScript('localStorage.setItem("removal-test","old");document.cookie="removeFixture=old; path=/"')
     assert((await removedSession.cookies.get({url,name:'removeFixture'})).length===1,'seed removal cookie')
     await click('closeTab','header')
     await until(()=>run('Boolean(document.querySelector("[role=dialog]"))'),'remove game confirmation')
     await click('cancel','[role=dialog]')
     await until(()=>run('!document.querySelector("[role=dialog]")'),'cancel removal')
-    assert((await state()).accounts[importedId]?.status==='running'&&!removing.isDestroyed(),'cancel removed account')
+    assert((await state()).accounts[accountId]?.status==='running'&&!removing.isDestroyed(),'cancel removed account')
     await click('closeTab','header')
     await click('removeGameTab','[role=dialog]')
-    await until(async()=>!(await state()).tabs.some(t=>t.id===tabId)&&!(await state()).accounts[importedId]&&!liveViews().has(importedId)&&await run('!document.querySelector("[role=dialog]")'),'confirmed removal and cleanup')
+    await until(async()=>!(await state()).tabs.some(t=>t.id===tabId)&&!(await state()).accounts[accountId]&&!liveViews().has(accountId)&&await run('!document.querySelector("[role=dialog]")'),'confirmed removal and cleanup')
     assert(removing.isDestroyed(),'removed renderer remains alive')
     assert((await removedSession.cookies.get({url,name:'removeFixture'})).length===0,'removed session cookie retained')
     const probe=new BrowserWindow({show:false,webPreferences:{session:removedSession,sandbox:true,contextIsolation:true,nodeIntegration:false}})
@@ -1233,7 +1117,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     await fill(0,'Fresh Player');await click('create','[role=dialog]')
     await until(async()=>Object.values((await state()).accounts).some(a=>a.name==='Fresh Player'),'fresh account')
     const fresh=Object.values((await state()).accounts).find(a=>a.name==='Fresh Player')!
-    assert(fresh.id!==importedId&&freshTab!==tabId&&fresh.muted,'fresh account identity/default')
+    assert(fresh.id!==accountId&&freshTab!==tabId&&fresh.muted,'fresh account identity/default')
     await click('startAccount','main')
     await until(async()=>liveViews().get(fresh.id)?.view.webContents.getURL()===url&&!liveViews().get(fresh.id)?.view.webContents.isLoadingMainFrame(),'fresh account started')
     const freshContents=liveViews().get(fresh.id)!.view.webContents

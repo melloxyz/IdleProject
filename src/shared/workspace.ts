@@ -1,5 +1,4 @@
 import { newId } from './ids'
-import { privacyMetadataUrl } from './privacyMetadata'
 import { clampZoom, defaultFreeBounds } from './layout'
 import {
   ACCOUNT_COLORS,
@@ -725,7 +724,7 @@ export function exportMetadata(snapshot: WorkspaceSnapshot): WorkspaceExport {
     tabs: snapshot.tabs.map((tab) => ({
       id: tab.id,
       name: tab.name,
-      baseUrl: privacyMetadataUrl(tab.baseUrl),
+      baseUrl: tab.baseUrl,
       layout: tab.layout,
       accountOrder: tab.accountOrder,
       archived: tab.archived
@@ -738,8 +737,8 @@ export function exportMetadata(snapshot: WorkspaceSnapshot): WorkspaceExport {
           tabId: account.tabId,
           name: account.name,
           color: account.color,
-          url: privacyMetadataUrl(account.url),
-          homeUrl: privacyMetadataUrl(account.homeUrl)
+          url: account.url,
+          homeUrl: account.homeUrl
         }
       ])
     ),
@@ -761,7 +760,7 @@ export function exportGameList(snapshot: WorkspaceSnapshot): GameListExport {
   return {
     version: 1,
     kind: 'game-list',
-    tabs: visibleTabs(snapshot).map((tab) => ({ name: tab.name, baseUrl: privacyMetadataUrl(tab.baseUrl) }))
+    tabs: visibleTabs(snapshot).map((tab) => ({ name: tab.name, baseUrl: tab.baseUrl }))
   }
 }
 
@@ -793,29 +792,18 @@ export function gameListImportActions(
 
 export function snapshotFromImport(raw: unknown): WorkspaceSnapshot {
   const imported = parseSnapshot(raw)
-  const ids = new Map<string, string>()
-  const reserved = new Set(Object.keys(imported.accounts))
-  for (const id of Object.keys(imported.accounts)) {
-    let fresh: string
-    do { fresh = newId() } while (reserved.has(fresh))
-    ids.set(id, fresh)
-    reserved.add(fresh)
-  }
   return {
     ...imported,
     lastRunningAccountIds: [],
-    tabs: imported.tabs.map(tab => ({
-      ...tab,
-      baseUrl: privacyMetadataUrl(tab.baseUrl),
-      accountOrder: tab.accountOrder.flatMap(id => ids.has(id) ? [ids.get(id)!] : []),
-      activeAccountId: tab.activeAccountId === null ? null : ids.get(tab.activeAccountId) ?? null
-    })),
     accounts: Object.fromEntries(
-      Object.values(imported.accounts).map(account => {
-        const id = ids.get(account.id)!
-        return [id, { ...account, id, url: privacyMetadataUrl(account.url),
-          homeUrl: privacyMetadataUrl(account.homeUrl), status: 'closed', poppedOut: false }]
-      })
+      Object.values(imported.accounts).map((account) => [
+        account.id,
+        {
+          ...account,
+          status: 'closed',
+          poppedOut: false
+        }
+      ])
     )
   }
 }

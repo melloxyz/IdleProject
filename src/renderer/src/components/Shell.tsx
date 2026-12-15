@@ -14,7 +14,7 @@ import { StatusBar } from './StatusBar'
 
 export function Shell() {
   const snapshot = useAppStore((state) => state.snapshot)
-  const hubOpen=useAppStore(s=>s.hubOpen)
+  const hubOpen=useAppStore(s=>s.page!=='game')
   const dialog=useAppStore(s=>s.dialog)
   const [selected,setSelected]=useState<string|null>(null)
   const [extension,setExtension]=useState<CenterEntry|null>(null)
@@ -33,7 +33,7 @@ export function Shell() {
       if(ticket!==epoch.current)return
     }
     const s=useAppStore.getState()
-    if(s.snapshot.accounts[accountId]?.tabId===s.snapshot.activeTabId&&s.dialog.id==='none'&&!s.hubOpen)setSelected(accountId)
+    if(s.snapshot.accounts[accountId]?.tabId===s.snapshot.activeTabId&&s.dialog.id==='none'&&s.page==='game')setSelected(accountId)
   }
   useEffect(()=>{
     let active=true,revision=0
@@ -54,7 +54,7 @@ export function Shell() {
         return
       }
       const store = useAppStore.getState()
-      if (event.key === 'Escape' && !event.defaultPrevented && store.hubOpen && store.dialog.id === 'none' && !store.popoverOpen && store.snapshot.tabs.some(tab => !tab.archived)) { event.preventDefault(); store.setHubOpen(false); return }
+      if (event.key === 'Escape' && !event.defaultPrevented && store.page!=='game' && store.dialog.id === 'none' && !store.popoverOpen && store.snapshot.tabs.some(tab => !tab.archived)) { event.preventDefault(); store.setPage('game'); return }
       if(event.key==='Escape'&&shown&&!event.defaultPrevented&&store.dialog.id==='none'){event.preventDefault();setSelected(null);return}
       if (event.defaultPrevented || store.dialog.id !== 'none') return
       const command = matchShortcut(fromDomKeyboardEvent(event), snapshot.shortcuts, 'chrome')

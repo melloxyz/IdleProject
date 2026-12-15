@@ -235,3 +235,38 @@ describe('EE2 additional trust and lifecycle boundaries', () => {
     expect((await open()).list()).toHaveLength(16)
   })
 })
+
+
+describe('published profile legacy revocations',()=>{
+  const journal='extensions.revocations.json'
+  async function seed(){
+    const r=await open(), review=await install(r)
+    for(const account of [accountA,accountB])await r.enable('example.reader',account,origin,['panel.render'],review.digest)
+    return review
+  }
+  function wire(records:unknown){
+    const payload=JSON.stringify(records)
+    return JSON.stringify({format:1,payload,sha256:sha(Buffer.from(payload))})
+  }
+  it('replays prior revocation once and preserves other consent',async()=>{
+    const review=await seed()
+    await writeFile(join(root,journal),wire([{id:'example.reader',accountId:accountA}]))
+    const r=await open()
+    expect(r.consent('example.reader',accountA)).toBeNull()
+    expect(r.consent('example.reader',accountB)).not.toBeNull()
+    await expect(readFile(join(root,journal))).rejects.toThrow()
+    await r.enable('example.reader',accountA,origin,['panel.render'],review.digest)
+    expect((await open()).consent('example.reader',accountA)).not.toBeNull()
+  })
+  it('rejects invalid legacy records without changing registry or journal',async()=>{
+    await seed()
+    const before=await readFile(join(root,REGISTRY_FILE))
+    for(const records of [[],[{id:'example.reader',accountId:accountA},{id:'example.reader',accountId:accountA}],[{id:'../reader',accountId:accountA}]]){
+      const value=wire(records)
+      await writeFile(join(root,journal),value)
+      await expect(open()).rejects.toThrow()
+      expect(await readFile(join(root,REGISTRY_FILE))).toEqual(before)
+      expect(await readFile(join(root,journal),'utf8')).toBe(value)
+    }
+  })
+})

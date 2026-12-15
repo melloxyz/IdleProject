@@ -1,15 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, open, rename, rm, readdir } from 'node:fs/promises'
+import { lstat, mkdir, open, rename, rm, readdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { decodeWorkspace, MAX_DOCUMENT_BYTES, WorkspaceDocumentError } from './workspaceDocument'
 import { applyAction, emptySnapshot } from './workspace'
 import { isSafeId } from './security'
-import { privacyWorkspaceSnapshot } from './privacyMetadata'
 import type { WorkspaceSnapshot } from './types'
 
 export const STORE_FILE = 'workspace.store.json'
 export const BACKUP_FILE = 'workspace.store.bak'
-export const RETIRED_ACCOUNTS_FILE = 'workspace.retired-accounts.json'
+export const LEGACY_RETIREMENTS_FILE = 'workspace.retired-accounts.json'
+type LegacyRetirement = 'pending' | 'cleared' | 'clear-pending'
 const MAX_STORE_BYTES = MAX_DOCUMENT_BYTES * 2
 type Encoding = 'encrypted' | 'plain'
 type Envelope = { format: 1; encoding: Encoding; payload: string; sha256: string }
@@ -47,14 +47,12 @@ async function optionalFile(path: string): Promise<Buffer | null> {
 }
 
 /** Same-directory exclusive temporary file, file fsync, atomic replacement, best-effort POSIX directory sync. */
-export async function atomicWrite(path: string, data: Buffer | string, beforeReplace?: () => void): Promise<void> {
+export async function atomicWrite(path: string, data: Buffer | string): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
   const temp = path + '.' + randomUUID() + '.tmp'
   try {
     const file = await open(temp, 'wx', 0o600)
     try { await file.writeFile(data); await file.sync() } finally { await file.close() }
-    // Final synchronous authorization check after preparation, before dispatching replacement.
-    beforeReplace?.()
     await rename(temp, path)
     if (process.platform !== 'win32') {
       try {
@@ -75,76 +73,65 @@ export class WorkspaceStore {
   private loaded = false
   private primaryCurrent = false
   private tail: Promise<void> = Promise.resolve()
-  private retired = new Map<string, 'pending' | 'cleared' | 'clear-pending'>()
-  private pendingClearIds: string[] = []
+  private legacyRetirements = new Map<string, LegacyRetirement>()
 
   constructor(private readonly root: string, private readonly crypto: WorkspaceCrypto) {}
 
   private path(name: string): string { return join(this.root, name) }
 
-  private async loadRetirements(): Promise<void> {
-    const bytes = await optionalFile(this.path(RETIRED_ACCOUNTS_FILE))
-    if (!bytes) return
-    if (bytes.length > MAX_DOCUMENT_BYTES) throw new Error('Invalid account retirement journal')
-    const raw = parseJson(bytes)
+  // Compatibility with already-published 0.4.34 profiles only. New operations
+  // never create this journal. Keep historical deletion identities for old backups.
+  private async readLegacyRetirements(): Promise<void> {
+    const path = this.path(LEGACY_RETIREMENTS_FILE)
+    try {
+      const stat = await lstat(path)
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_DOCUMENT_BYTES) throw Error('Invalid legacy account records')
+    } catch (error) { if (missing(error)) return; throw error }
+    const raw = parseJson(await readBounded(path, MAX_DOCUMENT_BYTES))
     if (!raw || typeof raw !== 'object' || !('format' in raw) || raw.format !== 1 ||
-        !('entries' in raw) || !Array.isArray(raw.entries)) throw new Error('Invalid account retirement journal')
-    const next = new Map<string, 'pending' | 'cleared' | 'clear-pending'>()
+        !('entries' in raw) || !Array.isArray(raw.entries)) throw Error('Invalid legacy account records')
+    const next = new Map<string, LegacyRetirement>()
     for (const entry of raw.entries) {
-      if (!Array.isArray(entry) || entry.length !== 2 || !isSafeId(entry[0]) ||
-          (entry[1] !== 'pending' && entry[1] !== 'cleared' && entry[1] !== 'clear-pending') || next.has(entry[0])) throw new Error('Invalid account retirement journal')
+      if (!Array.isArray(entry) || entry.length !== 2 || !isSafeId(entry[0]) || next.has(entry[0]) ||
+          (entry[1] !== 'pending' && entry[1] !== 'cleared' && entry[1] !== 'clear-pending')) throw Error('Invalid legacy account records')
       next.set(entry[0], entry[1])
     }
-    this.retired = next
-    this.pendingClearIds = [...next].filter(([, state]) => state === 'clear-pending').map(([id]) => id)
+    this.legacyRetirements = next
   }
 
-  private withoutRetired(snapshot: WorkspaceSnapshot): WorkspaceSnapshot {
+  private applyLegacyRetirements(snapshot: WorkspaceSnapshot): WorkspaceSnapshot {
+    if (!this.legacyRetirements.size) return snapshot
     let result = snapshot
     for (const id of Object.keys(snapshot.accounts)) {
-      const state = this.retired.get(id)
+      const state = this.legacyRetirements.get(id)
       if (state === 'clear-pending') result = applyAction(result, { type: 'account/setStatus', id, status: 'closed' })
       else if (state) result = applyAction(result, { type: 'account/delete', id })
     }
-    return result
+    const lastRunningAccountIds = result.lastRunningAccountIds.filter(id => !this.legacyRetirements.has(id))
+    return { ...result, lastRunningAccountIds }
   }
 
-  private writeRetirements(ids: readonly string[], operation: 'retire' | 'finish' | 'clear' | 'finish-clear'): Promise<void> {
-    if (!this.loaded || !ids.every(isSafeId)) return Promise.reject(new Error('Invalid account retirement request'))
-    const captured = [...new Set(ids)]
-    const task = this.tail.then(async () => {
-      const next = new Map(this.retired)
-      for (const id of captured) {
-        const state = next.get(id)
-        if (operation === 'finish') {
-          if (state !== 'pending' && state !== 'cleared') throw new Error('Missing retirement intent')
-          next.set(id, 'cleared')
-        } else if (operation === 'retire') {
-          if (!state || state === 'clear-pending') next.set(id, 'pending')
-        } else if (operation === 'clear') {
-          if (state && state !== 'clear-pending') throw new Error('Account is retired')
-          next.set(id, 'clear-pending')
-        } else {
-          if (state !== 'clear-pending') throw new Error('Missing session clear intent')
-          next.delete(id)
-        }
-      }
-      const bytes = JSON.stringify({ format: 1, entries: [...next] })
-      if (Buffer.byteLength(bytes) > MAX_DOCUMENT_BYTES) throw new Error('Account retirement journal full')
-      await atomicWrite(this.path(RETIRED_ACCOUNTS_FILE), bytes)
-      this.retired = next
-      this.pendingClearIds = [...next].filter(([, state]) => state === 'clear-pending').map(([id]) => id)
-    })
-    this.tail = task.catch(() => undefined)
-    return task
+  legacyCleanupIds(): string[] {
+    return [...this.legacyRetirements].filter(([,state]) => state !== 'cleared').map(([id]) => id)
   }
 
-  retireAccounts(ids: readonly string[]): Promise<void> { return this.writeRetirements(ids, 'retire') }
-  finishRetirements(ids: readonly string[]): Promise<void> { return this.writeRetirements(ids, 'finish') }
-  beginSessionClear(id: string): Promise<void> { return this.writeRetirements([id], 'clear') }
-  finishSessionClear(id: string): Promise<void> { return this.writeRetirements([id], 'finish-clear') }
-  pendingSessionClears(): string[] { return [...this.pendingClearIds] }
-  pendingRetirements(): string[] { return [...this.retired].filter(([, state]) => state === 'pending').map(([id]) => id) }
+  /** Called only during startup, before exposing any views or IPC. Retry safely on failure. */
+  async completeLegacyTransition(snapshot: WorkspaceSnapshot, cleanup: (id: string) => Promise<void>): Promise<void> {
+    if (!this.loaded) throw Error('Workspace not loaded')
+    const pending = this.legacyCleanupIds()
+    if (!pending.length) return
+    for (const id of pending) await cleanup(id)
+    // Save both canonical states under the existing encryption policy before
+    // acknowledging the old operation. A failed write leaves its intent intact.
+    await this.save(snapshot)
+    const next = new Map(this.legacyRetirements)
+    for (const id of pending) {
+      if (next.get(id) === 'clear-pending') next.delete(id)
+      else next.set(id, 'cleared')
+    }
+    await atomicWrite(this.path(LEGACY_RETIREMENTS_FILE), JSON.stringify({format:1,entries:[...next]}))
+    this.legacyRetirements = next
+  }
 
   private async decode(bytes: Buffer): Promise<Stored> {
     const raw = parseJson(bytes) as Partial<Envelope> | null
@@ -164,7 +151,7 @@ export class WorkspaceStore {
 
   async load(): Promise<LoadResult> {
     if (this.loaded) throw new Error('Workspace already loaded')
-    await this.loadRetirements()
+    await this.readLegacyRetirements()
     const primary = await optionalFile(this.path(STORE_FILE))
     // Read the backup only if needed; a valid primary must not depend on a damaged backup.
     const backup = primary ? null : await optionalFile(this.path(BACKUP_FILE))
@@ -225,7 +212,7 @@ export class WorkspaceStore {
       }
     }
     this.loaded = true
-    return { snapshot: structuredClone(privacyWorkspaceSnapshot(this.withoutRetired(this.previous?.snapshot ?? emptySnapshot()))), source }
+    return { snapshot: structuredClone(this.applyLegacyRetirements(this.previous?.snapshot ?? emptySnapshot())), source }
   }
 
   private async encode(snapshot: WorkspaceSnapshot, encrypted: boolean): Promise<Buffer> {
@@ -246,7 +233,7 @@ export class WorkspaceStore {
     const task = this.tail.then(async () => {
       const encrypted = await this.crypto.available()
       if (!encrypted && this.previous?.encrypted) throw new Error('Refusing to downgrade workspace encryption')
-      const bytes = await this.encode(privacyWorkspaceSnapshot(this.withoutRetired(decodeWorkspace(captured, 'disk'))), encrypted)
+      const bytes = await this.encode(this.applyLegacyRetirements(decodeWorkspace(captured, 'disk')), encrypted)
       await atomicWrite(this.path('workspace.pre-import-' + randomUUID() + '.bak'), bytes)
     })
     this.tail = task.catch(() => undefined)
@@ -257,10 +244,10 @@ export class WorkspaceStore {
     if (!this.loaded) return Promise.reject(new Error('Workspace must load successfully before saving'))
     const captured = structuredClone(snapshot)
     const task = this.tail.then(async () => {
-      const validated = privacyWorkspaceSnapshot(this.withoutRetired(decodeWorkspace(captured, 'disk')))
+      const validated = this.applyLegacyRetirements(decodeWorkspace(captured, 'disk'))
       const encrypted = await this.crypto.available()
       if (!encrypted && this.previous?.encrypted) throw new Error('Refusing to downgrade workspace encryption')
-      if (this.primaryCurrent && this.previous?.envelope && !this.previous.shouldReEncrypt &&
+      if (!this.legacyCleanupIds().length && this.primaryCurrent && this.previous?.envelope && !this.previous.shouldReEncrypt &&
           this.previous.encrypted === encrypted && JSON.stringify(this.previous.snapshot) === JSON.stringify(validated)) return
       const next = await this.encode(validated, encrypted)
       if (this.corrupt) {
@@ -268,8 +255,9 @@ export class WorkspaceStore {
         this.corrupt = null
       }
       if (this.previous) {
-        const prior = privacyWorkspaceSnapshot(this.withoutRetired(this.previous.snapshot))
-        const backup = this.previous.encrypted === encrypted && this.previous.envelope && !this.previous.shouldReEncrypt && JSON.stringify(prior) === JSON.stringify(this.previous.snapshot)
+        const prior = this.applyLegacyRetirements(this.previous.snapshot)
+        const backup = this.previous.encrypted === encrypted && this.previous.envelope && !this.previous.shouldReEncrypt &&
+          JSON.stringify(prior) === JSON.stringify(this.previous.snapshot)
           ? this.previous.envelope : await this.encode(prior, encrypted)
         await atomicWrite(this.path(BACKUP_FILE), backup)
       }

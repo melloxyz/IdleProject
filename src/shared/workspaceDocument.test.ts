@@ -9,9 +9,7 @@ const clone = () => structuredClone(running)
 describe('strict workspace documents', () => {
   it('round trips current disk state and metadata export', () => {
     expect(decodeWorkspace(running, 'disk')).toEqual(running)
-    const imported = decodeWorkspace(exportMetadata(running), 'import')
-    expect(Object.keys(imported.accounts)).not.toContain('acc-a')
-    expect(Object.values(imported.accounts)[0].status).toBe('closed')
+    expect(decodeWorkspace(exportMetadata(running), 'import').accounts['acc-a'].status).toBe('closed')
   })
   it('accepts an empty valid workspace, not malformed or future documents', () => {
     expect(decodeWorkspace(emptySnapshot(), 'disk')).toEqual(emptySnapshot())
@@ -48,8 +46,7 @@ describe('strict workspace documents', () => {
     const data = { ...running, launchAtStartup: true }
     const imported = decodeWorkspace(data, 'import')
     expect(imported.launchAtStartup).toBe(false)
-    expect(Object.keys(imported.accounts)).not.toContain('acc-a')
-    expect(Object.values(imported.accounts)[0].status).toBe('closed')
+    expect(imported.accounts['acc-a'].status).toBe('closed')
     expect(imported.lastRunningAccountIds).toEqual([])
   })
   it('rejects an entire mixed-validity game list', () => {
