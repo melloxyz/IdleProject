@@ -100,9 +100,13 @@ def live_transition(fixture, profile, ui, menu, partitions, mark, wait, require,
         require(all(c["origin"] == ORIGIN and c["permissions"] == ["panel.render"] for c in scopes), "Scope")
         return sorted(c["accountId"] for c in scopes) == sorted(ids[l] for l in letters)
 
-    def settings():
-        ui("click", "Settings|Configurações")
-        ui("click", "Extensions|Extensões", "AXRadioButton|AXTab|AXButton")
+    def settings(candidate=False):
+        if candidate:
+            ui("click", "Mods", "AXButton")
+            ui("click", "Installed|Instalados", "AXButton|AXCheckBox")
+        else:
+            ui("click", "Settings|Configurações")
+            ui("click", "Extensions|Extensões", "AXRadioButton|AXTab|AXButton")
 
     def scope(letter, enabled):
         labels = ("Enabled", "Ativado") if enabled else ("Disabled", "Desativado")
@@ -118,8 +122,8 @@ def live_transition(fixture, profile, ui, menu, partitions, mark, wait, require,
         ui("click", "Enable panel|Ativar painel")
         ui("grant" if approve else "cancel", "AS4 Fixture " + letter, "AXSheet", ids[letter])
 
-    def close_accounts():
-        ui("click", "Save|Salvar")
+    def close_accounts(candidate=False):
+        ui("click", "Return to game|Voltar ao jogo" if candidate else "Save|Salvar")
         for letter in "AB":
             menu(letter, "Close panel|Fechar painel")
             ui("absent", "Close panel|Fechar painel", "AXMenuItem")
@@ -170,7 +174,7 @@ def live_transition(fixture, profile, ui, menu, partitions, mark, wait, require,
     for letter in "AB":
         live("next", letter)
         require(partitions() == set(ids.values()), "Changed candidate partitions")
-    settings()
+    settings(candidate=True)
     panel("A", False)
     panel("B", True)
     mark("candidate-live-A-denied-B-positive")
@@ -183,7 +187,7 @@ def live_transition(fixture, profile, ui, menu, partitions, mark, wait, require,
     panel("A", True)
     panel("B", True)
     mark("candidate-explicit-reconsent-both-positive")
-    close_accounts()
+    close_accounts(candidate=True)
     shutdown()
     require(consents("AB"), "Unexpected consent on candidate shutdown")
     mark("candidate-graceful-shutdown")

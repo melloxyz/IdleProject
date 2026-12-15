@@ -639,11 +639,12 @@ def main():
         stage = "native-package-review"
 
         def visual_review(label, expected, accept=True):
-            window = wait(lambda: native_window(("Extensões", "Extensions")), "owned X11 review", 20)
+            titles = ("Mods",) if label.startswith("next-") else ("Extensões", "Extensions")
+            window = wait(lambda: native_window(titles), "owned X11 review", 20)
             time.sleep(0.7)
             exact_active(window)
             native_click(window, "review", accept, expected)
-            wait(lambda: native_window(("Extensões", "Extensions")) is None, "native review dismissed", 15)
+            wait(lambda: native_window(titles) is None, "native review dismissed", 15)
             print("LINUX_NATIVE_REVIEW_ACTION " + label, flush=True)
 
         identity = ("example.as4-probe", "1.0.0", "AS4 synthetic panel", "Static diagnostic only")
@@ -831,8 +832,8 @@ def main():
             live_phase(stage, letter)
         require(partition_ids() == set(ids.values()), "Candidate partitions changed")
         stage = "candidate-live-state"
-        activate(("Configurações", "Settings"))
-        activate(("Extensões", "Extensions"), ("page tab",))
+        activate(("Mods",), ("push button",))
+        activate(("Instalados", "Installed"), ("push button", "toggle button"))
         select_account("A", False)
         panel_state(False, "candidate-A-denied")
         select_account("B", True)
@@ -854,7 +855,7 @@ def main():
         panel_state(True, "candidate-B-retained")
         mark("candidate-explicit-reconsent-both-positive")
         stage = "candidate-close"
-        activate(("Salvar", "Save"))
+        activate(("Voltar ao jogo", "Return to game"), ("push button",))
         for letter in "AB":
             account_action(letter, ("Fechar painel", "Close panel"))
         shutdown()

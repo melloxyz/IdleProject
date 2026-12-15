@@ -258,11 +258,19 @@ public static class ModPickerControls {
       $owned=@([HistoricalNativeDialog]::Find($mainWindow,$appProcess.Id))
       if($owned.Count -ne 1 -or $owned[0] -ne $Dialog){throw 'Review ownership changed'}
       $title=[ModPickerControls]::Text($Dialog)
-      if($title -notin @('Extensões','Extensions')){throw 'Unexpected review title'}
+      $expectedTitles=if($stage -like 'candidate-*'){@('Mods')}else{@('Extensões','Extensions')}
+      if($title -notin $expectedTitles){throw 'Unexpected review title'}
       $ui=$ae::FromHandle($Dialog)
       $txt=@($ui.FindAll($desc,[System.Windows.Automation.PropertyCondition]::new($ae::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))|ForEach-Object {$_.Current.Name}) -join [Environment]::NewLine
       foreach($v in $Expected){if(-not $txt.Contains($v)){throw ('Expected review detail absent: '+$v)}}
-      $label=if($title -eq 'Extensions'){if($Accept){'Confirm'}else{'Cancel'}}else{if($Accept){'Confirmar'}else{'Cancelar'}}
+      if($title -eq 'Mods'){
+        $labels=if($Accept){@('Confirm','Confirmar')}else{@('Cancel','Cancelar')}
+        $buttons=@($ui.FindAll($desc,[System.Windows.Automation.PropertyCondition]::new($ae::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))|Where-Object {$_.Current.Name -cin $labels -and $_.Current.IsEnabled -and -not $_.Current.IsOffscreen})
+        if($buttons.Count -ne 1){throw 'Unexpected review action'}
+        $label=$buttons[0].Current.Name
+      }else{
+        $label=if($title -eq 'Extensions'){if($Accept){'Confirm'}else{'Cancel'}}else{if($Accept){'Confirmar'}else{'Cancelar'}}
+      }
       if(-not [ModPickerControls]::Confirm($Dialog,$label)){throw 'Review action failed'}
       $null=Wait-Until { -not [HistoricalNativeDialog]::IsWindow($Dialog) } 'review closed'
     }
@@ -414,8 +422,8 @@ public static class ModPickerControls {
     $null=$launcher.Handle
     if($setup){if($appProcess.Id -ne $launcher.Id -or $appProcess.Path -ine $nextExe){throw 'Unexpected candidate installed app identity'};Assert-HistoricalSetupProfile}
     Start-LiveAccounts 'next'
-    Click-Named @('Configurações','Settings')
-    Click-Named @('Extensões','Extensions') 'TabItem'
+    Click-Named @('Mods')
+    Click-Named @('Instalados','Installed')
     $null=Wait-Until {Find-Control @('Escopo','Scope') 'ComboBox'} 'candidate extension list'
     Assert-Consents @($b.accountId)
     Select-Account B $true
@@ -446,24 +454,24 @@ public static class ModPickerControls {
     $steps.Add('candidate-live-A-B-positive')
     if($collected){
       $stage='candidate-explicit-quit-active'
-      Click-Named @('Salvar','Save')
+      Click-Named @('Voltar ao jogo','Return to game')
       $null=Wait-Until {Find-Control @('Configurações','Settings') 'Button'} 'settings reopened from live accounts'
       Click-Named @('Configurações','Settings')
       Click-Named @('Sair','Quit')
       $steps.Add('candidate-explicit-quit-active')
     }else{
       $stage='candidate-close-live-accounts'
-      Click-Named @('Salvar','Save')
+      Click-Named @('Voltar ao jogo','Return to game')
       $null=Wait-Until {Find-Control @('Parar esta aba','Stop this tab') 'Button'} 'candidate fixture tab stop action'
       Click-Named @('Parar esta aba','Stop this tab')
-      Click-Named @('Configurações','Settings')
-      Click-Named @('Extensões','Extensions') 'TabItem'
+      Click-Named @('Mods')
+      Click-Named @('Instalados','Installed')
       Select-Account A $true
       Assert-LivePanel $false
       Select-Account B $true
       Assert-LivePanel $false
       Assert-Consents @($a.accountId,$b.accountId)
-      Click-Named @('Salvar','Save')
+      Click-Named @('Voltar ao jogo','Return to game')
       $steps.Add('candidate-live-accounts-closed')
       $stage='candidate-shutdown'
       if(-not $appProcess.CloseMainWindow()){throw 'Candidate normal close failed'}
