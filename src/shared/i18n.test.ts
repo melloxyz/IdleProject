@@ -51,7 +51,7 @@ const frozenEn: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans' | 'update
   supportLocalOnly: "Local report only. Nothing is submitted. Review the exact content before exporting.",
   supportBundleMetadata: "App version, operating system and architecture",
   supportBundleEvents: "Recent diagnostic events (up to 50 in 24 hours)",
-  supportBundleExtensions: "Verified public extensions and versions",
+  supportBundleExtensions: "Verified public Mods and versions",
   supportBundleFormat: "Report format",
   supportBundleText: "Plain text (.txt)",
   supportBundleJson: "Structured JSON (.json)",
@@ -70,7 +70,7 @@ const frozenEn: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans' | 'update
   supportBundlePartial: "Some diagnostic records could not be included.",
   supportBundleEmpty: "No recent diagnostic events are available.",
   supportBundleUnavailable: "Diagnostic events could not be collected.",
-  supportBundleExtensionsUnavailable: "Verified extension information is unavailable.",
+  supportBundleExtensionsUnavailable: "Verified Mod information is unavailable.",
   supportBundleSchema: "The exported report uses stable English field labels.",
   supportBundleNoOverwrite: "Choose a new file. Existing files will not be overwritten.",
   supportDestination: "Report destination",
@@ -113,7 +113,7 @@ const frozenEn: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans' | 'update
   supportRecoveryUpdate: "Open Updates in Settings and retry the check when your connection is available.",
   supportRecoveryCatalog: "Refresh the relevant catalog using its existing controls. Do not bypass verification.",
   supportRecoveryClock: "Check your system date and time, then retry the catalog refresh.",
-  supportRecoveryExtension: "Review the extension status and permissions in Settings before retrying.",
+  supportRecoveryExtension: "Review the Mod status and permissions on the Mods page before retrying.",
   supportDiagnosticsFailed: "Could not open local diagnostics.",
   appName: 'IdleProject',
   newTab: 'New tab',
@@ -277,7 +277,7 @@ const frozenPt: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans' | 'update
   supportLocalOnly: "Relatório apenas local. Nada é enviado. Revise o conteúdo exato antes de exportar.",
   supportBundleMetadata: "Versão do aplicativo, sistema e arquitetura",
   supportBundleEvents: "Diagnósticos recentes (até 50 eventos em 24 horas)",
-  supportBundleExtensions: "Extensões públicas verificadas e versões",
+  supportBundleExtensions: "Mods públicos verificados e versões",
   supportBundleFormat: "Formato do relatório",
   supportBundleText: "Texto simples (.txt)",
   supportBundleJson: "JSON estruturado (.json)",
@@ -296,7 +296,7 @@ const frozenPt: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans' | 'update
   supportBundlePartial: "Alguns registros de diagnóstico não puderam ser incluídos.",
   supportBundleEmpty: "Não há eventos de diagnóstico recentes disponíveis.",
   supportBundleUnavailable: "Não foi possível coletar os diagnósticos.",
-  supportBundleExtensionsUnavailable: "As informações verificadas das extensões estão indisponíveis.",
+  supportBundleExtensionsUnavailable: "As informações verificadas dos Mods estão indisponíveis.",
   supportBundleSchema: "O relatório exportado utiliza campos padronizados em inglês.",
   supportBundleNoOverwrite: "Escolha um novo arquivo. Arquivos existentes não serão sobrescritos.",
   supportDestination: "Destino do relatório",
@@ -339,7 +339,7 @@ const frozenPt: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans' | 'update
   supportRecoveryUpdate: "Abra Atualizações nas configurações e repita a verificação quando houver conexão.",
   supportRecoveryCatalog: "Atualize o catálogo correspondente usando os controles existentes. Não ignore a verificação.",
   supportRecoveryClock: "Confira a data e a hora do sistema e tente atualizar o catálogo novamente.",
-  supportRecoveryExtension: "Confira o estado e as permissões da extensão nas configurações antes de tentar novamente.",
+  supportRecoveryExtension: "Confira o estado e as permissões do Mod na página Mods antes de tentar novamente.",
   supportDiagnosticsFailed: "Não foi possível abrir os diagnósticos locais.",
   appName: 'IdleProject',
   newTab: 'Nova aba',
@@ -580,7 +580,7 @@ describe('i18n', () => {
     }
   })
 
-  it('keeps existing Portuguese and English strings except localeEs', () => {
+  it('keeps approved Portuguese and English strings (including Mods terminology)', () => {
     for (const key of Object.keys(frozenEn) as Array<keyof typeof frozenEn>) {
       expect(t('en', key), key).toBe(frozenEn[key])
       expect(t('pt', key), key).toBe(frozenPt[key])

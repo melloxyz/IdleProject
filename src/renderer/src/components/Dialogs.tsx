@@ -262,7 +262,7 @@ function CatalogOpenModal({ entry, revision, onClose }: {
     try {
       const next=await window.idleproject.launchCatalogGame({id:entry.id,revision,openExisting:true,tabId:tab.id,...(accountId?{accountId}:{})},confirmation)
       const store=useAppStore.getState()
-      store.setSnapshot(next);store.setHubOpen(false);store.setDialog({id:'none'})
+      store.setSnapshot(next);store.setPage('game');store.setDialog({id:'none'})
     } catch {busy.current=false;setPending(false);setFailed(true)}
   }
   return <ShellModal title={h('workspaceTitle')} onClose={close} keyboardDismissDisabled={pending} footer={<>
@@ -319,7 +319,7 @@ function CatalogLaunchModal({ entry, revision, referral, onClose }: {
     try {
       const next=await window.idleproject.launchCatalogGame(request,confirmation)
       const store=useAppStore.getState()
-      store.setSnapshot(next);store.setHubOpen(false);store.setDialog({id:'none'})
+      store.setSnapshot(next);store.setPage('game');store.setDialog({id:'none'})
     } catch {
       busy.current=false;setPending(false);setFailed(true)
     }

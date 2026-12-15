@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import {
   ArrowLeft,
   Gamepad2,
+  Puzzle,
   ArrowRight,
   Home,
   LayoutGrid,
@@ -23,6 +24,7 @@ import {
 import { Button, Dropdown, Label } from '@heroui/react'
 import { t } from '@shared/i18n'
 import { hubText } from '@shared/catalog/hubView'
+import { extensionText } from '@shared/extensions/centerText'
 import type { LayoutMode, Locale } from '@shared/types'
 import { activeAccount, archivedTabs, visibleTabs } from '@shared/workspace'
 import { dispatch, useAppStore } from '../store'
@@ -91,7 +93,8 @@ function RecentlyClosed({ locale }: { locale: Locale }) {
 
 export function Chrome() {
   const snapshot = useAppStore((state) => state.snapshot)
-  const hubOpen = useAppStore(state => state.hubOpen)
+  const page = useAppStore(state => state.page)
+  const hubOpen = page !== 'game'
   const nav = useAppStore((state) => state.nav)
   const urlDraft = useAppStore((state) => state.urlDraft)
   const platform = useAppStore((state) => state.platform)
@@ -120,7 +123,8 @@ export function Chrome() {
       <div className="app-drag flex h-9 items-stretch">
         {platform === 'darwin' ? <div className="w-[72px] shrink-0" /> : null}
         <div className="chrome-tabstrip min-w-0 flex-1">
-        <button type="button" className={`chrome-tab hub-tab ${hubOpen ? 'is-active' : ''}`} aria-label={hubText(locale,'title')} aria-current={hubOpen ? 'page' : undefined} onClick={() => useAppStore.getState().setHubOpen(true)}><span className="chrome-tab-surface"/><span className="chrome-tab-label flex items-center gap-1.5"><Gamepad2 className="size-4 shrink-0"/>{hubText(locale,'title')}</span></button>
+        <button type="button" data-app-page="catalog" className={`chrome-tab hub-tab ${page === 'catalog' ? 'is-active' : ''}`} aria-label={hubText(locale,'title')} aria-current={page === 'catalog' ? 'page' : undefined} onClick={() => useAppStore.getState().setPage('catalog')}><span className="chrome-tab-surface"/><span className="chrome-tab-label flex items-center gap-1.5"><Gamepad2 className="size-4 shrink-0"/>{hubText(locale,'title')}</span></button>
+        <button type="button" data-app-page="mods" className={`chrome-tab hub-tab ${page === 'mods' ? 'is-active' : ''}`} aria-label={extensionText(locale,'title')} aria-current={page === 'mods' ? 'page' : undefined} onClick={() => useAppStore.getState().setPage('mods','installed')}><span className="chrome-tab-surface"/><span className="chrome-tab-label flex items-center gap-1.5"><Puzzle className="size-4 shrink-0"/>{extensionText(locale,'title')}</span></button>
         {tabs.map((item) => {
           const active = !hubOpen && item.id === snapshot.activeTabId
           return (
@@ -150,7 +154,7 @@ export function Chrome() {
           type="button"
           className="chrome-tab-new"
           aria-label={t(locale, 'newTab')}
-          onClick={() => useAppStore.getState().setHubOpen(true)}
+          onClick={() => useAppStore.getState().setPage('catalog')}
         >
           <Plus className="size-4" />
         </button>
@@ -181,7 +185,7 @@ export function Chrome() {
       </div>
 
       <div className="flex h-11 items-center gap-1 bg-canvas px-2">
-        <IconButton label={hubOpen ? hubText(locale,'return') : t(locale, 'back')} disabled={hubOpen ? !tabs.length : !accountNav?.canGoBack} onPress={() => hubOpen ? useAppStore.getState().setHubOpen(false) : go('back')}>
+        <IconButton label={hubOpen ? hubText(locale,'return') : t(locale, 'back')} disabled={hubOpen ? !tabs.length : !accountNav?.canGoBack} onPress={() => hubOpen ? useAppStore.getState().setPage('game') : go('back')}>
           <ArrowLeft className="size-4" />
         </IconButton>
         <IconButton label={t(locale, 'forward')} disabled={!accountNav?.canGoForward} onPress={() => go('forward')}>

@@ -24,7 +24,7 @@ export function categoryLabel(locale: Locale, key: string): string {
 }
 const messages = {
   "en": {
-    "communityTitle": "Help grow the Games Hub",
+    "communityTitle": "Help grow the Catalog",
     "communityInfo": "Suggest a game or request a developer partnership. The maintainer reviews every submission.",
     "communitySuggest": "Suggest a game",
     "communityPartner": "Request a partnership",
@@ -75,7 +75,7 @@ const messages = {
     "partner": "Partner",
     "sponsored": "Sponsored",
     "partnerInfo": "Partner placements are separate from editorial recommendations.",
-    "title": "Games Hub",
+    "title": "Catalog",
     "subtitle": "Discover browser games for your workspace.",
     "manual": "Add by URL",
     "search": "Search games",
@@ -110,7 +110,7 @@ const messages = {
     "namePlaceholder": "Game name"
   },
   "pt": {
-    "communityTitle": "Ajude a expandir o Games Hub",
+    "communityTitle": "Ajude a expandir o Catálogo",
     "communityInfo": "Sugira um jogo ou solicite uma parceria de desenvolvedor. Todas as solicitações passam por curadoria.",
     "communitySuggest": "Sugerir um jogo",
     "communityPartner": "Solicitar parceria",
@@ -161,7 +161,7 @@ const messages = {
     "partner": "Parceiro",
     "sponsored": "Patrocinado",
     "partnerInfo": "As parcerias são separadas dos destaques editoriais.",
-    "title": "Games Hub",
+    "title": "Catálogo",
     "subtitle": "Descubra jogos de navegador para seu workspace.",
     "manual": "Adicionar por URL",
     "search": "Buscar jogos",
@@ -196,7 +196,7 @@ const messages = {
     "namePlaceholder": "Nome do jogo"
   },
   "es": {
-    "communityTitle": "Ayuda a ampliar Games Hub",
+    "communityTitle": "Ayuda a ampliar el Catálogo",
     "communityInfo": "Sugiere un juego o solicita una colaboración de desarrollador. El mantenedor revisa cada solicitud.",
     "communitySuggest": "Sugerir un juego",
     "communityPartner": "Solicitar colaboración",
@@ -247,7 +247,7 @@ const messages = {
     "partner": "Socio",
     "sponsored": "Patrocinado",
     "partnerInfo": "Las colaboraciones se separan de las recomendaciones editoriales.",
-    "title": "Games Hub",
+    "title": "Catálogo",
     "subtitle": "Descubre juegos de navegador para tu espacio de trabajo.",
     "manual": "Añadir por URL",
     "search": "Buscar juegos",
@@ -282,7 +282,7 @@ const messages = {
     "namePlaceholder": "Nombre del juego"
   },
   "zh-Hans": {
-    "communityTitle": "帮助扩展 Games Hub",
+    "communityTitle": "帮助扩展游戏目录",
     "communityInfo": "推荐游戏或申请开发者合作。维护者会审核每项申请。",
     "communitySuggest": "推荐游戏",
     "communityPartner": "申请合作",
@@ -333,7 +333,7 @@ const messages = {
     "partner": "合作伙伴",
     "sponsored": "赞助",
     "partnerInfo": "合作推广与编辑推荐分开。",
-    "title": "游戏中心",
+    "title": "游戏目录",
     "subtitle": "发现适合工作区的网页游戏。",
     "manual": "通过网址添加",
     "search": "搜索游戏",
