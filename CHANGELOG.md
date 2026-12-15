@@ -4,6 +4,8 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.36] - 2026-12-15
+
 ### Changed
 - Restore the application and release-validation baseline preceding the AS1?AS4 initiative, while retaining the developer UI Inspector and official website.
 - Rename Games Hub to Catalog and expose dedicated game-specific Mods navigation, including installed Mods and Marketplace, outside Settings.
