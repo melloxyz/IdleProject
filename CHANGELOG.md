@@ -4,6 +4,8 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.36] - 2026-12-15
+
 ### Changed
 - Rename Games Hub to Catalog and expose game-specific Mods as a dedicated page with Marketplace, installed Mods, updates and developer resources.
 - Keep game sessions active when browsing Catalog or Mods and restore the same active native view on return.
