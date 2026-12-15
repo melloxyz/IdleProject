@@ -43,7 +43,7 @@ See [session data and security checks](docs/sessions.md) for what stays on your 
 
 ### In development
 
-IdleProject is in 0.x development. See the [changelog](CHANGELOG.md) for changes on `main`. Builds marked **Pre-release** in [release history](https://github.com/melloxyz/IdleProject/releases) are previews.
+IdleProject is in 0.x development. The upcoming Catalog and Mods navigation introduces dedicated pages for discovering games and managing game-specific Mods outside Settings. See the [Mod center guide](docs/extensions/CENTER.md). Browser Extensions are a separate planned capability. These navigation changes are unreleased. See the [changelog](CHANGELOG.md) for changes on `main`. Builds marked **Pre-release** in [release history](https://github.com/melloxyz/IdleProject/releases) are previews.
 
 ## Development and contribution
 
