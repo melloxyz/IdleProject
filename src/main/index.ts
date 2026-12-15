@@ -52,8 +52,8 @@ import { verifyCoreSecurity } from './securityVerify'
 import { verifyUi } from './uiVerify'
 import { seedHubFixture } from './hubVerifyFixture'
 import { verifyPerformance } from './performanceVerify'
-import { collectMetrics } from './metrics'
-import { shouldSampleMetrics } from '@shared/performance'
+import { collectMetrics, pauseMetrics, resetMetrics } from './metrics'
+import { runMetricsTick, shouldSampleMetrics } from '@shared/performance'
 import { checkpointSnapshot, completeLegacyProfileTransition, loadSnapshot, saveSnapshot } from './persistence'
 import { decodeWorkspace, decodeGameList } from '@shared/workspaceDocument'
 import { atomicWrite, readBounded, STORE_FILE, BACKUP_FILE } from '@shared/workspaceStore'
@@ -378,6 +378,7 @@ function commit(action: WorkspaceAction): WorkspaceSnapshot {
 }
 
 function createWindow(reveal = true): void {
+  resetMetrics()
   const bounds = snapshot.windowBounds
   mainWindow = new BrowserWindow({
     width: bounds?.width ?? 1440,
@@ -411,10 +412,13 @@ function createWindow(reveal = true): void {
   Menu.setApplicationMenu(null)
   attachAccountLoop(mainWindow.webContents, 'chrome')
 
+  mainWindow.on('hide',pauseMetrics)
+  mainWindow.on('minimize',pauseMetrics)
   mainWindow.on('ready-to-show', () => { if (reveal) mainWindow?.show() })
   mainWindow.on('resized', persistBounds)
   mainWindow.on('moved', persistBounds)
   mainWindow.on('closed', () => {
+    resetMetrics()
     cancelRecovery()
     detachMainWindow()
     setChromeWindow(null)
@@ -438,6 +442,7 @@ function createWindow(reveal = true): void {
 
   let shellTimer: ReturnType<typeof setTimeout> | undefined
   const recoverShell = () => {
+    pauseMetrics()
     if (shellTimer || quitPending || contents.isDestroyed()) return
     hideEmbeddedViews()
     const delay = shellBudget.failure('shell')
@@ -972,13 +977,20 @@ async function startPrimary(): Promise<void> {
     })
   })
 
-  setInterval(() => {
-    if (!mainWindow || mainWindow.isDestroyed() || !shouldSampleMetrics(mainWindow.isVisible(), mainWindow.isMinimized(), mainWindow.webContents.isCrashed())) return
+  const metricsInterval=setInterval(() => {
+    const win=mainWindow
+    if(!win){pauseMetrics();return}
     try {
-      const payload = collectMetrics(liveViews())
-      mainWindow.webContents.send('idleproject:metrics', payload)
-    } catch { recordDiagnostic('metrics-failed') }
+      runMetricsTick(
+        ()=>mainWindow===win && !win.isDestroyed() && !win.webContents.isDestroyed() &&
+          shouldSampleMetrics(win.isVisible(),win.isMinimized(),win.webContents.isCrashed()),
+        ()=>collectMetrics(liveViews(),{accounts:snapshot.accounts,shell:win.webContents}),
+        payload=>win.webContents.send('idleproject:metrics',payload),
+        pauseMetrics
+      )
+    } catch { pauseMetrics(); recordDiagnostic('metrics-failed') }
   }, 1000)
+  app.once('will-quit',()=>{clearInterval(metricsInterval);resetMetrics()})
 }
 
 if (!gotTheLock) {

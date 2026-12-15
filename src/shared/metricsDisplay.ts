@@ -2,19 +2,24 @@ import { formatBytes, formatCpu, formatUptime } from './i18n'
 import { hasGpuMetrics } from './metricsAggregate'
 import type { MetricsPayload } from './types'
 
+const unavailable='N/A'
+const formatMetric=(value:number|null|undefined,format:(number:number)=>string):string =>
+  typeof value==='number' && Number.isFinite(value) && value>=0 ? format(value) : unavailable
+
 /** Compare rendered labels, not changing sample timestamps or payload identity. */
 export function selectAccountMetricLabels(metrics: MetricsPayload | null, accountId: string): readonly [string, string] {
-  const live = metrics?.perAccount[accountId]
-  return [formatCpu(live?.cpu ?? 0), formatBytes(live?.memoryBytes ?? 0)]
+  const live=metrics && Object.hasOwn(metrics.perAccount,accountId)?metrics.perAccount[accountId]:undefined
+  return [formatMetric(live?.cpu,formatCpu),formatMetric(live?.memoryBytes,formatBytes)]
 }
 
 export function selectAggregateMetricLabels(metrics: MetricsPayload | null): readonly [string, string, string | null, string] {
-  const aggregate = metrics?.aggregate
+  const aggregate=metrics?.aggregate
+  const coverage=metrics?.measurement?.coverage
   return [
-    formatCpu(aggregate?.cpu ?? 0),
-    formatBytes(aggregate?.memoryBytes ?? 0),
-    aggregate && hasGpuMetrics(aggregate) ? formatCpu(aggregate.gpuCpu) + ' ' + formatBytes(aggregate.gpuMemoryBytes) : null,
-    formatUptime(aggregate?.uptimeMs ?? 0)
+    formatMetric(coverage?.cpuComplete===false?null:aggregate?.cpu,formatCpu),
+    formatMetric(coverage?.processComplete===false?null:aggregate?.memoryBytes,formatBytes),
+    coverage?.processComplete!==false && aggregate && hasGpuMetrics(aggregate) ? formatCpu(aggregate.gpuCpu) + ' ' + formatBytes(aggregate.gpuMemoryBytes) : null,
+    formatMetric(aggregate?.uptimeMs,formatUptime)
   ]
 }
 

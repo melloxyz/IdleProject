@@ -24,7 +24,7 @@ function AggregateMetricLabels({ locale }: { locale: Locale }) {
     <>
       <span data-aggregate-metric="cpu">{t(locale, 'cpu')} {cpu}</span>
       <span data-aggregate-metric="ram">{t(locale, 'ram')} {ram}</span>
-      {gpu !== null ? <span data-aggregate-metric="gpu">{t(locale, 'gpu')} {gpu}</span> : null}
+      {gpu !== null ? <span data-aggregate-metric="gpu">{t(locale, 'gpuProcess')} {gpu}</span> : null}
       <span data-aggregate-metric="uptime">{t(locale, 'uptime')} {uptime}</span>
     </>
   )

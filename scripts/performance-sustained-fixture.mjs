@@ -59,6 +59,7 @@ export async function verifyPerformance(win) {
       }
     }
     const ticks = () => Promise.all(items.map(([,item])=>item.view.webContents.executeJavaScript('window.ticks')))
+    const current = await run('window.idleproject.getState()')
     const phases = []
     for (const name of ['visible','hidden']) {
       if (name === 'visible') win.showInactive()
@@ -67,7 +68,7 @@ export async function verifyPerformance(win) {
       assert.equal(win.isVisible(),name === 'visible')
       await checkAccounts()
       const before = await ticks()
-      collectMetrics(liveViews()) // prime Electron CPU counters
+      collectMetrics(liveViews(),{accounts:current.accounts,shell}) // prime Electron CPU counters
       const started = performance.now(), samples = []
       let metricsMessagesSent = 0
       for (let i=0;i<120;i++) {
@@ -75,7 +76,8 @@ export async function verifyPerformance(win) {
         await wait(1000)
         const delayMs = Math.max(0,performance.now()-scheduled-1000)
         assert.equal(win.isVisible(),name === 'visible')
-        const payload = collectMetrics(liveViews())
+        const payload = collectMetrics(liveViews(),{accounts:current.accounts,shell})
+        assert.ok(payload.measurement.coverage.cpuComplete && payload.aggregate.cpu!==null && payload.aggregate.memoryBytes!==null,'Incomplete benchmark process sample')
         // Verification startup bypasses the normal scheduler. Exercise its
         // same metrics IPC only in the visible phase; hidden sampling is test instrumentation.
         if (name === 'visible') {
@@ -118,7 +120,7 @@ export async function verifyPerformance(win) {
     const changed=await readLabels()
     for (const id of ids.slice(1)) assert.deepEqual(changed.accounts[id],initial.accounts[id])
     shell.send('idleproject:metrics',{...next,at:next.at+1000,perAccount:{},aggregate:{...next.aggregate,gpuMemoryBytes:null}})
-    await until(async()=>{const labels=await readLabels();return ids.every(id=>matches(labels,id,'0.0%','0 B')) && !('gpu' in labels.aggregate)},'missing metrics and GPU')
+    await until(async()=>{const labels=await readLabels();return ids.every(id=>matches(labels,id,'N/A','N/A')) && !('gpu' in labels.aggregate)},'missing metrics and GPU')
     await dispatch({type:'account/stopFarm'})
     assert.equal(liveViews().size,0)
     await until(async()=>Object.keys((await readLabels()).accounts).length===0,'closed accounts remove metric labels')

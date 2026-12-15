@@ -2,25 +2,36 @@ import { describe, expect, it } from 'vitest'
 import { shallow } from 'zustand/shallow'
 import { selectAccountMetricLabels, selectAggregateMetricLabels } from './metricsDisplay'
 import type { MetricsPayload } from './types'
+import { MetricsAccumulator } from './metricsAccounting'
 
 const mib = 1024 * 1024
+const collector=new MetricsAccumulator()
+const fixtureInput={
+  rows:[{pid:1,creationTime:100,type:'Browser',cpu:{percentCPUUsage:0.42},memory:{workingSetSize:300*1024}}],
+  accounts:[],before:[],after:[],shellBefore:null,shellAfter:null,mainPid:1,at:1000,monotonicMs:1000,uptimeMs:1000,systemMemory:null
+}
+collector.sample(fixtureInput)
+const template=collector.sample({...fixtureInput,at:2000,monotonicMs:2000})
 function sample(i: number, change = false): MetricsPayload {
   return {
+    ...template,
     at: i * 1000,
+    monotonicMs:i*1000,
+    sequence:i+1,
     perAccount: {
-      a: { cpu: change ? 2.1 : 0.21, memoryBytes: 100 * mib, lastActivityAt: i },
-      b: { cpu: 0.22 + (i % 2) * 0.001, memoryBytes: 200 * mib, lastActivityAt: i }
+      a: { state:'measured',processKey:'2:100',cpu: change ? 2.1 : 0.21, memoryBytes: 100 * mib, lastActivityAt: i },
+      b: { state:'measured',processKey:'3:100',cpu: 0.22 + (i % 2) * 0.001, memoryBytes: 200 * mib, lastActivityAt: i }
     },
     aggregate: { cpu: 0.42, memoryBytes: 300 * mib, gpuCpu: null, gpuMemoryBytes: null, fps: null, uptimeMs: 7200000 + i * 1000 }
   }
 }
 
 describe('metric display subscriptions', () => {
-  it('preserves existing formatting, missing-account defaults and GPU availability', () => {
-    expect(selectAccountMetricLabels(null, 'a')).toEqual(['0.0%', '0 B'])
-    expect(selectAccountMetricLabels(sample(0), 'missing')).toEqual(['0.0%', '0 B'])
+  it('preserves existing measured formatting, reports missing values and GPU availability', () => {
+    expect(selectAccountMetricLabels(null, 'a')).toEqual(['N/A', 'N/A'])
+    expect(selectAccountMetricLabels(sample(0), 'missing')).toEqual(['N/A', 'N/A'])
     expect(selectAccountMetricLabels(sample(0), 'a')).toEqual(['0.2%', '100 MB'])
-    expect(selectAggregateMetricLabels(null)).toEqual(['0.0%', '0 B', null, '0s'])
+    expect(selectAggregateMetricLabels(null)).toEqual(['N/A', 'N/A', null, 'N/A'])
     const payload = sample(0)
     payload.aggregate.gpuCpu = 0
     payload.aggregate.gpuMemoryBytes = 0
@@ -29,6 +40,13 @@ describe('metric display subscriptions', () => {
     expect(selectAggregateMetricLabels(payload)[2]).toBeNull()
   })
 
+  it('does not display incomplete aggregate CPU or RAM as measured',()=>{
+    const payload=sample(0)
+    const incomplete={...payload,measurement:{...payload.measurement,coverage:{...payload.measurement.coverage,cpuComplete:false,processComplete:false}}}
+    expect(selectAggregateMetricLabels(incomplete).slice(0,2)).toEqual(['N/A','N/A'])
+    const shared={...payload,perAccount:{a:{...payload.perAccount.a,state:'shared' as const,cpu:null,memoryBytes:null}}}
+    expect(selectAccountMetricLabels(shared,'a')).toEqual(['N/A','N/A'])
+  })
   it('invalidates only changed rendered labels across 120 fresh metric payloads', () => {
     const ids = ['a','b']
     let previous = sample(0)

@@ -62,14 +62,16 @@ export async function verifyPerformance(win: BrowserWindow): Promise<void> {
         await wait(800)
         const startTicks=await Promise.all(items.map(item=>item.view.webContents.executeJavaScript('window.ticks')))
         const samples=[]
-        collectMetrics(liveViews())
+        collectMetrics(liveViews(),{accounts:current.accounts,shell:contents})
         for(let i=0;i<4;i++){
           // Repeated stage notifications + no-op activation of the already active account.
           await run('for(let i=0;i<20;i++)window.idleproject.reportStage('+JSON.stringify(report)+')')
           const latest=await run('window.idleproject.getState()') as WorkspaceSnapshot
           for(let j=0;j<10;j++) await dispatch({type:'account/activate',id:latest.tabs[0].activeAccountId})
           await wait(1000)
-          samples.push(collectMetrics(liveViews()).aggregate)
+          const payload=collectMetrics(liveViews(),{accounts:current.accounts,shell:contents})
+          if(!payload.measurement.coverage.cpuComplete || payload.aggregate.cpu===null || payload.aggregate.memoryBytes===null)throw Error('Incomplete benchmark process sample')
+          samples.push({...payload.aggregate,cpu:payload.aggregate.cpu,memoryBytes:payload.aggregate.memoryBytes})
         }
         const endTicks=await Promise.all(items.map(item=>item.view.webContents.executeJavaScript('window.ticks')))
         const delta=endTicks.map((v,i)=>v-startTicks[i])

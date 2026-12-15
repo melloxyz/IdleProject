@@ -17,3 +17,12 @@ export function sameStageReport(a: StageReport | null,b: StageReport): boolean {
 export function shouldSampleMetrics(visible:boolean,minimized:boolean,crashed:boolean):boolean {
   return visible && !minimized && !crashed
 }
+
+/** One scheduler tick; never collect or emit for an ineligible shell. */
+export function runMetricsTick<T>(eligible:()=>boolean,collect:()=>T,send:(payload:T)=>void,pause:()=>void):boolean {
+  if(!eligible()){pause();return false}
+  const payload=collect()
+  if(!eligible()){pause();return false}
+  send(payload)
+  return true
+}

@@ -52,7 +52,7 @@ type AppStore = {
   runtimeIssue: RuntimeIssue | null
   setRuntimeIssue: (issue: RuntimeIssue | null) => void
   setSnapshot: (snapshot: WorkspaceSnapshot) => void
-  setMetrics: (metrics: MetricsPayload) => void
+  setMetrics: (metrics: MetricsPayload | null) => void
   setUpdateStatus: (updateStatus: UpdateStatus) => void
   setNav: (nav: NavigationState) => void
   setUrlDraft: (value: string) => void
@@ -84,7 +84,17 @@ export const useAppStore = create<AppStore>((set) => ({
   popoverOpen: false,
   runtimeIssue: null,
   setRuntimeIssue: runtimeIssue => set({ runtimeIssue }),
-  setSnapshot: (snapshot) => set(state => ({ snapshot, hydrated: true, page: state.hydrated ? nextPage(state.page, state.snapshot.activeTabId, snapshot.activeTabId, snapshot.tabs) : initialPage(snapshot.tabs) })),
+  setSnapshot: (snapshot) => set(state => {
+    // Discard stale account projections when membership/status changes; the next
+    // main-owned sample supplies fresh values. No history of account metrics.
+    const metrics=state.metrics && state.snapshot.accounts!==snapshot.accounts &&
+      Object.keys(state.metrics.perAccount).some(id=>
+        !Object.hasOwn(snapshot.accounts,id) ||
+        state.snapshot.accounts[id]?.status!==snapshot.accounts[id]?.status ||
+        state.snapshot.accounts[id]?.tabId!==snapshot.accounts[id]?.tabId
+      ) ? null : state.metrics
+    return {snapshot,metrics,hydrated:true,page:state.hydrated?nextPage(state.page,state.snapshot.activeTabId,snapshot.activeTabId,snapshot.tabs):initialPage(snapshot.tabs)}
+  }),
   setMetrics: (metrics) => set({ metrics }),
   setUpdateStatus: (updateStatus) => set({ updateStatus }),
   setNav: (nav) =>
