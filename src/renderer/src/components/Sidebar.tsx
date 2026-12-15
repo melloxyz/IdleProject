@@ -4,6 +4,7 @@ import { Button, Dropdown, Label, Tooltip } from '@heroui/react'
 import { useShallow } from 'zustand/react/shallow'
 import { ACCOUNT_COLORS, type Account, type Locale } from '@shared/types'
 import { hubText } from '@shared/catalog/hubView'
+import { extensionText } from '@shared/extensions/centerText'
 import { t } from '@shared/i18n'
 import { selectAccountMetricLabels } from '@shared/metricsDisplay'
 import { accountsForTab, visibleTabs } from '@shared/workspace'
@@ -196,7 +197,8 @@ function AccountBubble({ account, active }: { account: Account; active: boolean 
 
 export function Sidebar() {
   const snapshot = useAppStore((state) => state.snapshot)
-  const hubOpen = useAppStore(state => state.hubOpen)
+  const page = useAppStore(state => state.page)
+  const hubOpen = page !== 'game'
   const collapsed = useAppStore((state) => state.sidebarCollapsed)
   const locale = snapshot.locale
   const tabs = visibleTabs(snapshot)
@@ -243,7 +245,7 @@ export function Sidebar() {
   return (
     <aside className="relative z-20 flex w-60 shrink-0 flex-col border-r border-hairline bg-canvas">
       <div className="flex items-center gap-2 px-3 py-3">
-        <p className="min-w-0 flex-1 truncate text-sm font-semibold">{hubOpen ? hubText(locale,'title') : tab ? tab.name : t(locale, 'appName')}</p>
+        <p className="min-w-0 flex-1 truncate text-sm font-semibold">{hubOpen ? (page === 'mods' ? extensionText(locale,'title') : hubText(locale,'title')) : tab ? tab.name : t(locale, 'appName')}</p>
         <Button
           isIconOnly
           size="sm"

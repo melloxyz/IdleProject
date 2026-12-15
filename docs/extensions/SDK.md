@@ -15,7 +15,7 @@ node dist/extension-sdk/cli.mjs verify dist/hello-panel.idleext 0.4.6
 
 The final argument is the exact installed host version; the example targets 0.4.6 or later before 1.0.0. The SDK build directory is cleared on rebuild, so keep distributable packages elsewhere. The output parent must exist, output must end in .idleext, and existing files are never overwritten. Both commands print package identity, version, compatibility range, SHA-256, requested permissions and local-unverified provenance. Exit 1 denotes failure. Verification proves format/integrity/host compatibility, not publisher authenticity.
 
-In IdleProject, open a compatible running HTTPS account, Settings > Extensions > Install or update, select the generated file, review the native confirmation, then enable the panel for that account. A compatible account and explicit panel consent are required for display. Close/restart the account, disable or uninstall to exercise the lifecycle. To update, increment extension version, package to a new output filename, and review the replacement; all existing consent is revoked.
+In IdleProject, open a compatible running HTTPS account, Mods > Installed > Install or update, select the generated file, review the native confirmation, then enable the panel for that account. A compatible account and explicit panel consent are required for display. Close/restart the account, disable or uninstall to exercise the lifecycle. To update, increment extension version, package to a new output filename, and review the replacement; all existing consent is revoked.
 
 ## Authoring
 

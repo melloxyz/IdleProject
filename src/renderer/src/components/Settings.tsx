@@ -15,8 +15,6 @@ import { LOCALES } from '@shared/types'
 import { dispatch, useAppStore } from '../store'
 import { ShellModal } from './ShellModal'
 import { UpdateSettings } from './UpdateSettings'
-import { ExtensionSettings } from './ExtensionSettings'
-import { extensionText } from '@shared/extensions/centerText'
 
 const SHORTCUT_LABELS: Record<ShortcutCommand, MessageKey> = {
   'tab-new': 'newTab',
@@ -40,7 +38,7 @@ const SHORTCUT_LABELS: Record<ShortcutCommand, MessageKey> = {
   'account-restore-last': 'restoreLastSet'
 }
 
-export function SettingsModal({ onClose, tab }: { onClose: () => void; tab?: 'updates' | 'extensions' }) {
+export function SettingsModal({ onClose, tab }: { onClose: () => void; tab?: 'updates' }) {
   const locale = useAppStore((state) => state.snapshot.locale)
   const capturing = useAppStore((state) => state.shortcutCapturing)
 
@@ -77,10 +75,6 @@ export function SettingsModal({ onClose, tab }: { onClose: () => void; tab?: 'up
               {t(locale, 'updates')}
               <Tabs.Indicator />
             </Tabs.Tab>
-            <Tabs.Tab id="extensions">
-              {extensionText(locale,'title')}
-              <Tabs.Indicator />
-            </Tabs.Tab>
             <Tabs.Tab id="shortcuts">
               {t(locale, 'shortcuts')}
               <Tabs.Indicator />
@@ -92,9 +86,6 @@ export function SettingsModal({ onClose, tab }: { onClose: () => void; tab?: 'up
         </Tabs.Panel>
         <Tabs.Panel id="updates" className="pt-4">
           <UpdateSettings />
-        </Tabs.Panel>
-        <Tabs.Panel id="extensions" className="pt-4">
-          <ExtensionSettings initialSection={tab==='extensions'?'marketplace':'installed'} />
         </Tabs.Panel>
         <Tabs.Panel id="shortcuts" className="pt-4">
           <ShortcutsSettings />

@@ -9,8 +9,7 @@ import { extensionText } from '@shared/extensions/centerText'
 import type { CenterResult, ExtensionCommand } from '@shared/extensions/center'
 import { useAppStore } from '../store'
 
-export function ExtensionSettings({initialSection='installed'}:{initialSection?:MarketplaceSection}){
-  const [section,setSection]=useState<MarketplaceSection>(initialSection)
+export function ExtensionSettings({section,onSectionChange}:{section:MarketplaceSection;onSectionChange:(section:MarketplaceSection)=>void}){
   const snapshot=useAppStore(s=>s.snapshot)
   const locale=snapshot.locale
   const t=(key:Parameters<typeof extensionText>[1])=>extensionText(locale,key)
@@ -44,14 +43,14 @@ export function ExtensionSettings({initialSection='installed'}:{initialSection?:
   },[])
   return <div className="flex flex-col gap-3" data-testid="extension-center" aria-busy={busy}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-semibold">{t('title')}</h3>
+      <h3 className="text-xl font-semibold">{t('title')}</h3>
       {section==='installed'?<div className="flex gap-2">
         <Button size="sm" variant="secondary" isDisabled={busy} onPress={()=>void run({kind:'list'})}>{t('refresh')}</Button>
         <Button size="sm" isDisabled={busy||result?.status==='unavailable'} onPress={()=>void run({kind:'pick'})}>{t('install')}</Button>
       </div>:null}
     </div>
     <nav aria-label={t('title')} className="flex flex-wrap gap-1 rounded-lg border border-hairline p-1">
-      {(['marketplace','installed','updates','developer'] as const).map(key=><button type="button" key={key} data-marketplace-section={key} aria-pressed={section===key} onClick={()=>setSection(key)} className={'rounded-md px-2.5 py-2 text-xs font-medium focus-visible:outline focus-visible:outline-2 '+(section===key?'bg-default-200 text-foreground':'text-muted hover:bg-canvas-soft')}>{marketplaceText(locale,key)}</button>)}
+      {(['marketplace','installed','updates','developer'] as const).map(key=><button type="button" key={key} data-marketplace-section={key} aria-pressed={section===key} onClick={()=>onSectionChange(key)} className={'rounded-md px-2.5 py-2 text-xs font-medium focus-visible:outline focus-visible:outline-2 '+(section===key?'bg-default-200 text-foreground':'text-muted hover:bg-canvas-soft')}>{marketplaceText(locale,key)}</button>)}
     </nav>
     {section!=='installed'?<Marketplace section={section} installed={result}/>:<>
     <p className="text-xs text-muted">{t('restricted')}</p>
@@ -59,7 +58,7 @@ export function ExtensionSettings({initialSection='installed'}:{initialSection?:
       {failed||result?.status==='failed'?t('failed'):result?.status==='unavailable'?t('unavailable'):result&&result.entries.length===0?t('empty'):null}
       {failed||result?.status==='failed'||result?.status==='unavailable'?<span className="ml-2 font-mono text-xs text-muted">{diagnosticDefinition(extensionDiagnostic(failed?'failed':result?.status??'failed'))?.id} <button type="button" className="font-sans text-signal" onClick={()=>{const context=createSupportContext(extensionDiagnostic(failed?'failed':result?.status??'failed'));if(context)useAppStore.getState().setDialog({id:'support',context})}}>{chromeText(locale,'supportBug')}</button></span>:null}
     </div>
-    <div className="flex max-h-[48vh] flex-col gap-3 overflow-y-auto">
+    <div className="flex flex-col gap-3">
       {result?.entries.map(e=>{
         const m=e.manifest
         const accounts=e.accounts.filter(a=>Object.hasOwn(snapshot.accounts,a.id))

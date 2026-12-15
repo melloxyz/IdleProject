@@ -46,7 +46,13 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     server.listen(0,'127.0.0.1');await once(server,'listening')
     const address=server.address();assert(address&&typeof address!=='string','fixture address')
     const url='http://127.0.0.1:'+address.port+'/'
-    await until(()=>run('Boolean(document.querySelector("#games-hub") && !document.querySelector("[role=dialog]"))'),'initial Games Hub')
+    await until(()=>run('Boolean(document.querySelector("#games-hub") && !document.querySelector("[role=dialog]"))'),'initial Catalog')
+    await until(()=>run('(()=>{const b=document.querySelector("[data-app-page=mods]");if(!b)return false;b.click();return true})()'),'Mods available with no games')
+    await until(()=>run('Boolean(document.querySelector("[data-testid=mods-page]")) && document.querySelector("[data-marketplace-section=installed]")?.getAttribute("aria-pressed")==="true"'),'Mods installed default')
+    await clickHub('title','header')
+    await until(()=>run('(()=>{const b=document.querySelector("[data-marketplace-open]");if(!b)return false;b.click();return true})()'),'Catalog Marketplace deep link')
+    await until(()=>run('Boolean(document.querySelector("[data-testid=mods-page]")) && document.querySelector("[data-marketplace-section=marketplace]")?.getAttribute("aria-pressed")==="true"'),'deep link opens Marketplace without Settings')
+    await clickHub('title','header')
     await until(()=>run('document.querySelector("#games-hub").textContent.includes("Fixture Alpha") && document.querySelector("#games-hub").textContent.includes("Fixture Beta")'),'synthetic catalog')
     assert(await run('!document.querySelector("#games-hub").textContent.includes("Fixture Disabled")'),'disabled catalog entry visible')
     await until(()=>run('Boolean(document.querySelector("[aria-label=Parceiros]")) && document.querySelector("[aria-label=Parceiros]").textContent.includes("Fixture Beta") && document.querySelector("[aria-label=Parceiros]").textContent.includes("Patrocinado")'),'explicit partner placement')
@@ -209,11 +215,17 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       }
       await makePackage('1.0.0')
       await click('settings','header')
+      await until(()=>run('Boolean(document.querySelector("[role=dialog]"))'),'settings opened')
+      assert(await run('!document.querySelector("[role=dialog] [data-testid=extension-center], [role=dialog] [id=extensions]") && ![...document.querySelectorAll("[role=dialog] [role=tab]")].some(e=>e.textContent.trim()==="Mods")'),'duplicate Mods management in Settings')
+      await click('save','[role=dialog]')
+      const originalView=liveViews().get(c.id)!.view
+      await until(()=>run('(()=>{const b=document.querySelector("[data-app-page=mods]");if(!b)return false;b.click();return true})()'),'open dedicated Mods page')
+      await until(async()=>!originalView.getVisible()&&await run('Boolean(document.querySelector("[data-testid=mods-page]"))'),'Mods hides native view')
+      assert(await run('document.querySelectorAll("[data-testid=extension-center]").length===1 && !document.querySelector("[role=dialog]") && document.querySelector("[data-app-page=mods]").getAttribute("aria-current")==="page"'),'single dedicated Mods center')
       const extClick=async(key:Parameters<typeof extensionText>[1])=>{
         const label=extensionText((await state()).locale,key)
-        await until(()=>run('(()=>{const b=[...document.querySelectorAll("[role=dialog] button,[role=dialog] [role=tab]")].find(e=>!e.disabled&&e.getAttribute("aria-disabled")!=="true"&&e.textContent.trim()==='+JSON.stringify(label)+');if(!b)return false;b.click();return true})()'),'extension '+key)
+        await until(()=>run('(()=>{const b=[...document.querySelectorAll("[data-testid=extension-center] button")].find(e=>!e.disabled&&e.getAttribute("aria-disabled")!=="true"&&e.textContent.trim()==='+JSON.stringify(label)+');if(!b)return false;b.click();return true})()'),'extension '+key)
       }
-      await extClick('title')
       await until(()=>run('Boolean(document.querySelector("[data-testid=extension-center]"))'),'extension center')
       await until(()=>run('(()=>{const b=document.querySelector("[data-marketplace-section=marketplace]");if(!b)return false;b.click();return true})()'),'open Marketplace section')
       await until(()=>run('Boolean(document.querySelector("[data-marketplace-status=unconfigured]"))'),'Marketplace production disabled state')
@@ -312,8 +324,9 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
         await until(()=>run('document.querySelector("[data-testid=extension-center] h3")?.textContent==='+JSON.stringify(extensionText(locale,'title'))),'extension locale '+locale)
       }
       await run('window.idleproject.dispatch({type:"prefs/locale",locale:"pt"})')
-      await click('save','[role=dialog]')
-      await until(()=>run('!document.querySelector("[role=dialog]")'),'extension settings close')
+      await clickHub('return','header')
+      await until(async()=>originalView.getVisible()&&liveViews().get(c.id)?.view===originalView&&await run('!document.querySelector("[data-testid=mods-page]")'),'Mods returns to same native view')
+      assert((await state()).accounts[c.id].status==='running','Mods changed account status')
       dialog.showOpenDialog=originalOpen;dialog.showMessageBox=originalMessage
       console.log('Verified EE5 native extension center: cancelled install, local package install, per-account consent, plain-text panel, update revocation, removal, four locales')
       await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/delete',id:c.tabId,wipeAccounts:true})+')')
@@ -865,7 +878,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     await run('window.idleproject.dispatch('+JSON.stringify({type:'tab/reopen',id:tabId})+')')
     await until(()=>run('!document.querySelector("#games-hub")'),'reopen game')
     await until(async()=>native.getVisible(),'reopened native view')
-    console.log('Verified Games Hub startup, catalog details/search/filter/locales/theme, manual URL, background ticks, popout, Escape and archive/reopen')
+    console.log('Verified Catalog startup, catalog details/search/filter/locales/theme, manual URL, background ticks, popout, Escape and archive/reopen')
     // F2: actual isolated shell and native game, no external submission.
     const supportMeta=await run('window.idleproject.getSupportMetadata()')
     assert(supportMeta.version===app.getVersion()&&supportMeta.platform===process.platform&&supportMeta.arch===process.arch&&Object.keys(supportMeta).every(k=>['version','platform','arch'].includes(k)),'minimal support metadata')

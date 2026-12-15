@@ -205,7 +205,7 @@ export function GamesHub() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => refresh('manual')} aria-label={h('refresh')}><RefreshCw className="size-4" />{h('refresh')}</Button>
-          <Button size="sm" variant="secondary" data-marketplace-open onPress={()=>useAppStore.getState().setDialog({id:'settings',tab:'extensions'})}>{marketplaceText(locale,'open')}</Button>
+          <Button size="sm" variant="secondary" data-marketplace-open onPress={()=>useAppStore.getState().setPage('mods','marketplace')}>{marketplaceText(locale,'open')}</Button>
           <Button size="sm" onPress={manual}><Plus className="size-4" />{h('manual')}</Button>
         </div>
       </header>
