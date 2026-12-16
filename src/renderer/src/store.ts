@@ -39,6 +39,7 @@ type AppStore = {
   setPage: (page: AppPage, section?: ModsSection) => void
   metrics: MetricsPayload | null
   metricsReceivedAt: number | null
+  metricsPaused: boolean
   nav: Record<string, NavigationState>
   urlDraft: string
   urlFocused: boolean
@@ -73,6 +74,7 @@ export const useAppStore = create<AppStore>((set) => ({
   setPage: (page, section) => set(state => ({ page: requestedPage(page, state.snapshot.tabs), modsSection: section ?? state.modsSection })),
   metrics: null,
   metricsReceivedAt: null,
+  metricsPaused: false,
   nav: {},
   urlDraft: '',
   urlFocused: false,
@@ -97,7 +99,7 @@ export const useAppStore = create<AppStore>((set) => ({
       ) ? null : state.metrics
     return {snapshot,metrics,metricsReceivedAt:metrics?state.metricsReceivedAt:null,hydrated:true,page:state.hydrated?nextPage(state.page,state.snapshot.activeTabId,snapshot.activeTabId,snapshot.tabs):initialPage(snapshot.tabs)}
   }),
-  setMetrics: (metrics) => set({ metrics, metricsReceivedAt: metrics ? performance.now() : null }),
+  setMetrics: (metrics) => set({ metrics, metricsReceivedAt: metrics ? performance.now() : null, metricsPaused: metrics === null }),
   setUpdateStatus: (updateStatus) => set({ updateStatus }),
   setNav: (nav) =>
     set((state) => ({

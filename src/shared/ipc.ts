@@ -58,7 +58,7 @@ export type IdleProjectAPI = {
   reportRuntimeIssue: (issue: 'renderer-boundary' | 'renderer-operation') => Promise<void>
   onRuntimeIssue: (handler: (issue: RuntimeIssue) => void) => () => void
   onState: (handler: (snapshot: WorkspaceSnapshot) => void) => () => void
-  onMetrics: (handler: (metrics: MetricsPayload) => void) => () => void
+  onMetrics: (handler: (metrics: MetricsPayload | null) => void) => () => void
   onNavigation: (handler: (nav: NavigationState) => void) => () => void
   onUpdate: (handler: (status: UpdateStatus) => void) => () => void
   getUpdateStatus: () => Promise<UpdateStatus>

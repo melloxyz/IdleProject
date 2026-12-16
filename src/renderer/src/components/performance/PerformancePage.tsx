@@ -19,6 +19,7 @@ const statusKeys=['measured','shared','warmup','stale','unavailable','closed'] a
 function useFreshMetrics(){
   const payload=useAppStore(s=>s.metrics)
   const received=useAppStore(s=>s.metricsReceivedAt)
+  const paused=useAppStore(s=>s.metricsPaused)
   const [visible,setVisible]=useState(()=>!document.hidden)
   const [expired,setExpired]=useState<number|null>(null)
   useEffect(()=>{
@@ -27,12 +28,12 @@ function useFreshMetrics(){
     return()=>document.removeEventListener('visibilitychange',change)
   },[])
   useEffect(()=>{
-    if(!visible||received===null)return
+    if(!visible||paused||received===null)return
     const timeout=window.setTimeout(()=>setExpired(received),Math.max(0,3000-(performance.now()-received)))
     return()=>window.clearTimeout(timeout)
-  },[received,visible])
-  const freshness=dashboardFreshness(received,performance.now(),visible)
-  const state:ReturnType<typeof dashboardFreshness>=visible&&received!==null&&expired===received?'stale':freshness
+  },[received,visible,paused])
+  const freshness=dashboardFreshness(received,performance.now(),visible&&!paused)
+  const state:ReturnType<typeof dashboardFreshness>=visible&&!paused&&received!==null&&expired===received?'stale':freshness
   return {state,payload:state==='live'?payload:null,last:payload?.at??null} as const
 }
 

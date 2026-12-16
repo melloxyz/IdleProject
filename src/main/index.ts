@@ -412,8 +412,23 @@ function createWindow(reveal = true): void {
   Menu.setApplicationMenu(null)
   attachAccountLoop(mainWindow.webContents, 'chrome')
 
-  mainWindow.on('hide',pauseMetrics)
-  mainWindow.on('minimize',pauseMetrics)
+  // Chromium visibility can stay "visible" when throttling is disabled.
+  // Send one lifecycle invalidation, not a metric sample, on native suspension.
+  const metricsWindow=mainWindow
+  let metricsPauseNotified=false
+  const suspendShellMetrics=()=>{
+    pauseMetrics()
+    if(metricsPauseNotified||metricsWindow.isDestroyed()||metricsWindow.webContents.isDestroyed()||metricsWindow.webContents.isCrashed())return
+    metricsPauseNotified=true
+    try {metricsWindow.webContents.send('idleproject:metrics',null)}catch{recordDiagnostic('metrics-failed')}
+  }
+  const resumeShellMetrics=()=>{
+    if(metricsWindow.isVisible()&&!metricsWindow.isMinimized())metricsPauseNotified=false
+  }
+  mainWindow.on('hide',suspendShellMetrics)
+  mainWindow.on('minimize',suspendShellMetrics)
+  mainWindow.on('show',resumeShellMetrics)
+  mainWindow.on('restore',resumeShellMetrics)
   mainWindow.on('ready-to-show', () => { if (reveal) mainWindow?.show() })
   mainWindow.on('resized', persistBounds)
   mainWindow.on('moved', persistBounds)
@@ -846,6 +861,25 @@ async function settleInheritedProfile(): Promise<void> {
   })
 }
 
+function startMetricsScheduler(): () => void {
+  const metricsInterval=setInterval(() => {
+    const win=mainWindow
+    if(!win){pauseMetrics();return}
+    try {
+      runMetricsTick(
+        ()=>mainWindow===win && !win.isDestroyed() && !win.webContents.isDestroyed() &&
+          shouldSampleMetrics(win.isVisible(),win.isMinimized(),win.webContents.isCrashed()),
+        ()=>collectMetrics(liveViews(),{accounts:snapshot.accounts,shell:win.webContents}),
+        payload=>win.webContents.send('idleproject:metrics',payload),
+        pauseMetrics
+      )
+    } catch { pauseMetrics(); recordDiagnostic('metrics-failed') }
+  }, 1000)
+  const stop=()=>{clearInterval(metricsInterval);resetMetrics();app.removeListener('will-quit',stop)}
+  app.once('will-quit',stop)
+  return stop
+}
+
 async function startPrimary(): Promise<void> {
   recordDiagnostic('startup')
   marketplace=verifying?new MarketplaceCatalogService(join(app.getPath('userData'),'marketplace-verify'),null):createMarketplaceCatalogService(join(app.getPath('userData'),'marketplace'))
@@ -883,7 +917,7 @@ async function startPrimary(): Promise<void> {
           beginQuit()
           return
         }
-        await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents),()=>extensionCenter?.verificationEnableLive())
+        await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents),()=>extensionCenter?.verificationEnableLive(),startMetricsScheduler)
         await verifyCoreSecurity(mainWindow, preloadPath)
         await verifyExtensionRegistry(app.getVersion())
         await verifyExtensionIsolation(mainWindow)
@@ -977,20 +1011,7 @@ async function startPrimary(): Promise<void> {
     })
   })
 
-  const metricsInterval=setInterval(() => {
-    const win=mainWindow
-    if(!win){pauseMetrics();return}
-    try {
-      runMetricsTick(
-        ()=>mainWindow===win && !win.isDestroyed() && !win.webContents.isDestroyed() &&
-          shouldSampleMetrics(win.isVisible(),win.isMinimized(),win.webContents.isCrashed()),
-        ()=>collectMetrics(liveViews(),{accounts:snapshot.accounts,shell:win.webContents}),
-        payload=>win.webContents.send('idleproject:metrics',payload),
-        pauseMetrics
-      )
-    } catch { pauseMetrics(); recordDiagnostic('metrics-failed') }
-  }, 1000)
-  app.once('will-quit',()=>{clearInterval(metricsInterval);resetMetrics()})
+  startMetricsScheduler()
 }
 
 if (!gotTheLock) {

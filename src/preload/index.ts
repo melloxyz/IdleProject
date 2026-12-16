@@ -56,7 +56,7 @@ const api: IdleProjectAPI = {
     return () => ipcRenderer.removeListener('idleproject:state', listen)
   },
   onMetrics: (handler) => {
-    const listen = (_event: unknown, metrics: MetricsPayload) => handler(metrics)
+    const listen = (_event: unknown, metrics: MetricsPayload | null) => handler(metrics)
     ipcRenderer.on('idleproject:metrics', listen)
     return () => ipcRenderer.removeListener('idleproject:metrics', listen)
   },
