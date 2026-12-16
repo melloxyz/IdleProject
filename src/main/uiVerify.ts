@@ -11,6 +11,7 @@ import { t, type MessageKey } from '@shared/i18n'
 import { hubText, type HubKey } from '@shared/catalog/hubView'
 import { LOCALES } from '@shared/types'
 import { performanceText } from '@shared/performanceText'
+import { MetricsAccumulator,type MetricInput } from '@shared/metricsAccounting'
 import type { WorkspaceSnapshot } from '@shared/types'
 import { liveViews } from './views'
 import { flushDiagnostics } from './diagnostics'
@@ -792,8 +793,21 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       win.setSize(1024,700)
       await until(()=>run('(()=>{const p=document.querySelector("[data-testid=performance-page]");return !!p && p.scrollWidth<=p.clientWidth+1 && !!document.querySelector("[data-app-page=performance]")})()'),'Performance minimum window')
     }finally{win.setBounds(oldBounds)}
-    await escapePerformance()
     stopPerformanceMetrics()
+    // Synthetic payloads only in the isolated verification suite: model a new
+    // GPU process appearing between real collector ticks, as observed in PF2.
+    const accumulator=new MetricsAccumulator()
+    const rows=[{pid:1,creationTime:100,type:'Browser',cpu:{percentCPUUsage:1},memory:{workingSetSize:102400}},{pid:2,creationTime:100,type:'GPU',cpu:{percentCPUUsage:2},memory:{workingSetSize:51200}}]
+    const metricInput:MetricInput={rows,accounts:[],before:[],after:[],shellBefore:null,shellAfter:null,mainPid:1,at:1000,monotonicMs:1000,uptimeMs:1000,systemMemory:{total:1024000,free:409600}}
+    accumulator.sample(metricInput)
+    const nextRows=[...rows,{pid:3,creationTime:2000,type:'GPU',cpu:{percentCPUUsage:0},memory:{workingSetSize:30720}}]
+    wc.send('idleproject:metrics',accumulator.sample({...metricInput,rows:nextRows,at:2000,monotonicMs:2000,uptimeMs:2000}))
+    await until(()=>run('document.querySelector("[data-testid=performance-page]")?.dataset.performanceState==="incomplete"&&document.querySelector("[data-performance-overview=appCpu]")?.textContent==="N/A"&&document.querySelector("[data-performance-overview=appRam]")?.textContent==="180 MiB"&&document.querySelector("[data-performance-overview=gpu]")?.textContent==="N/A / 80 MiB"'),'Performance incomplete GPU interval')
+    wc.send('idleproject:metrics',accumulator.sample({...metricInput,rows:nextRows,at:3000,monotonicMs:3000,uptimeMs:3000}))
+    await until(()=>run('document.querySelector("[data-testid=performance-page]")?.dataset.performanceState==="live"&&document.querySelector("[data-performance-overview=gpu]")?.textContent==="2% / 80 MiB"'),'Performance complete GPU interval recovered')
+    wc.send('idleproject:metrics',null)
+    console.log('Verified Performance incomplete GPU CPU remains unavailable, valid RAM retained and fresh complete interval recovers')
+    await escapePerformance()
     await until(async()=>native.getVisible(),'Performance restores embedded view')
     assert(liveViews().get(accountId)?.view===native && await native.webContents.executeJavaScript('localStorage.getItem("hub-session")')==='retained','Performance lost session')
     await click('newTab','header')

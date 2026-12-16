@@ -55,6 +55,25 @@ describe('Performance dashboard projection',()=>{
     expect(model.groups[0].accounts.map(x=>[x.state,x.cpu])).toEqual([['closed',null],['unavailable',null]])
     expect(projectDashboard([],{},null).totals).toEqual({cpu:null,memoryBytes:null})
   })
+  it('never presents a partial GPU CPU subtotal as complete when a new GPU process appears',()=>{
+    const service=new MetricsAccumulator()
+    const mib=1024*1024
+    const rows=[{pid:1,creationTime:100,type:'Browser',cpu:{percentCPUUsage:1},memory:{workingSetSize:100*1024}},{pid:2,creationTime:100,type:'GPU',cpu:{percentCPUUsage:2},memory:{workingSetSize:50*1024}}]
+    const input:MetricInput={rows,accounts:[],before:[],after:[],shellBefore:null,shellAfter:null,mainPid:1,at:1000,monotonicMs:1000,uptimeMs:1000,systemMemory:{total:1000,free:400}}
+    service.sample(input)
+    const next=[...rows,{pid:3,creationTime:2000,type:'GPU',cpu:{percentCPUUsage:0},memory:{workingSetSize:30*1024}}]
+    const partial=service.sample({...input,rows:next,at:2000,monotonicMs:2000,uptimeMs:2000})
+    expect(partial.measurement.coverage).toMatchObject({cpuComplete:false,processComplete:true})
+    expect(partial.measurement.capabilities.gpuProcess).toBe('partial')
+    expect(partial.aggregate.gpuCpu).toBe(2)
+    const model=projectDashboard([],{},partial)
+    expect(model.totals).toEqual({cpu:null,memoryBytes:180*mib})
+    expect(model.gpu).toEqual({cpu:null,memoryBytes:80*mib,state:'partial'})
+    expect(historySummary(partial.history,2000,30,'cpu').current).toBeNull()
+    const complete=service.sample({...input,rows:next,at:3000,monotonicMs:3000,uptimeMs:3000})
+    expect(projectDashboard([],{},complete).gpu).toEqual({cpu:2,memoryBytes:80*mib,state:'measured'})
+    expect(projectDashboard([],{},null).gpu).toEqual({cpu:null,memoryBytes:null,state:'unavailable'})
+  })
   it('sorts missing values last in both directions and ties by stable id',()=>{
     const rows:DashboardRow[]=[{id:'b',name:'Same',cpu:0,memoryBytes:2,state:'measured'},{id:'c',name:'Same',cpu:null,memoryBytes:null,state:'unavailable'},{id:'a',name:'Same',cpu:0,memoryBytes:1,state:'measured'}]
     for(const direction of ['asc','desc'] as const) expect([...rows].sort(compareDashboardRows('cpu',direction,'en')).map(r=>r.id)).toEqual(['a','b','c'])

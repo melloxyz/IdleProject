@@ -39,6 +39,14 @@ export function dashboardFreshness(receivedAt:number|null,now:number,visible:boo
 export function projectDashboard(tabs:readonly GameTab[],accounts:Record<string,Account>,payload:MetricsPayload|null){
   const m=payload?.measurement
   const totals={cpu:m?.coverage.cpuComplete && valid(payload?.aggregate.cpu)?payload.aggregate.cpu:null,memoryBytes:m?.coverage.processComplete && valid(payload?.aggregate.memoryBytes)?payload.aggregate.memoryBytes:null}
+  // A partial GPU subtotal is not the CPU usage of all GPU processes.
+  // A process can appear for one sample before its first valid CPU interval.
+  const gpuState=m?.capabilities.gpuProcess??'unavailable'
+  const gpu:MetricValues & {state:'measured'|'partial'|'unavailable'}={
+    cpu:gpuState==='measured'&&m?.coverage.processComplete&&valid(payload?.aggregate.gpuCpu)?payload.aggregate.gpuCpu:null,
+    memoryBytes:gpuState!=='unavailable'&&m?.coverage.processComplete&&valid(payload?.aggregate.gpuMemoryBytes)?payload.aggregate.gpuMemoryBytes:null,
+    state:gpuState==='unavailable'?'unavailable':!m?.coverage.processComplete?'partial':gpuState
+  }
   const byTab=new Map<string,DashboardAccount[]>()
   let running=0,closed=0
   for(const a of Object.values(accounts)){
@@ -57,7 +65,7 @@ export function projectDashboard(tabs:readonly GameTab[],accounts:Record<string,
     const count=rows.filter(a=>a.state!=='closed').length
     return {id:tab.id,name:tab.name,archived:tab.archived,accounts:rows,cpu:measured?.associated.cpu??null,memoryBytes:measured?.associated.memoryBytes??null,crossTab:measured?.crossTab??missing,partial:!m||!m.coverage.processComplete||!m.coverage.cpuComplete||!measured||measured.runningAccounts!==count||measured.attributedAccounts!==count}
   })
-  return {totals,groups,running,closed,buckets:m?.buckets??{main:missing,shell:missing,utility:missing,gpu:missing,account:missing,shared:missing,unattributed:missing},systemMemory:m?.systemMemory??null,coverage:m?.coverage??null,truncated:m?.truncated??false,processes:m?.processes??[],detailCounts:m?.detailCounts??null}
+  return {totals,gpu,groups,running,closed,buckets:m?{...m.buckets,gpu:{cpu:gpu.cpu,memoryBytes:gpu.memoryBytes}}:{main:missing,shell:missing,utility:missing,gpu:missing,account:missing,shared:missing,unattributed:missing},systemMemory:m?.systemMemory??null,coverage:m?.coverage??null,truncated:m?.truncated??false,processes:m?.processes??[],detailCounts:m?.detailCounts??null}
 }
 
 export function compareDashboardRows(sort:DashboardSort,direction:'asc'|'desc',locale:Locale){
