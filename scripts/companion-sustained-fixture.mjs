@@ -40,6 +40,7 @@ export async function measureCompanionSustained({win,run,state,until,pcClick,ope
   }
   const locale=(await state()).locale
   const controls=createCompanionControls({run,until,pcClick,liveCommand,pauseLabel:liveText(locale,'pause'),resumeLabel:liveText(locale,'resume')})
+  const metricOptions={accounts:(await state()).accounts,shell:win.webContents}
   const phases=[]
   for(const name of ['closed','default-5000','fast-1000']){
     if(name==='default-5000'){
@@ -56,12 +57,13 @@ export async function measureCompanionSustained({win,run,state,until,pcClick,ope
     const before=await ticks()
     const reads=[]
     globalThis.__companionSustained=reads
-    collectMetrics(liveViews())
+    collectMetrics(liveViews(),metricOptions)
     const start=performance.now(),samples=[]
     try{
       for(let i=0;i<125;i++){
         await wait(1000)
-        const payload=collectMetrics(liveViews())
+        const payload=collectMetrics(liveViews(),metricOptions)
+        assert.ok(payload.measurement?.coverage.cpuComplete!==false && payload.aggregate.cpu!==null && payload.aggregate.memoryBytes!==null,'Incomplete Companion measurement')
         win.webContents.send('idleproject:metrics',payload)
         const t0=performance.now()
         const snapshot=await state()
