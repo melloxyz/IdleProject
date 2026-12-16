@@ -19,3 +19,15 @@ test('instruments exactly one expected function and fails closed on drift',()=>{
   assert.throws(()=>instrumentRenderer(source+'\n'+source,'Sidebar.tsx','before'))
   assert.throws(()=>instrumentRenderer(source,'Sidebar.tsx','after'))
 })
+
+test('profiles the legacy and visibility-aware metrics subscriptions without counting invalidations',()=>{
+  const legacy='const offMetrics = window.idleproject.onMetrics((metrics) => useAppStore.getState().setMetrics(metrics))'
+  const current='const offMetrics = window.idleproject.onMetrics((metrics) => useAppStore.getState().setMetrics(document.hidden ? null : metrics))'
+  for(const source of [legacy,current]){
+    const result=instrumentRenderer(source,'App.tsx','after')
+    assert.match(result,/if\(metrics!==null\).*__idleProfile\.received\+\+/)
+  }
+  assert.match(instrumentRenderer(current,'App.tsx','after'),/setMetrics\(document.hidden \? null : metrics\)/)
+  assert.throws(()=>instrumentRenderer(legacy+'\n'+current,'App.tsx','after'))
+  assert.throws(()=>instrumentRenderer('const invalidListener=1','App.tsx','after'))
+})

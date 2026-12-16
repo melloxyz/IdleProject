@@ -21,7 +21,7 @@ const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms
 function assert(value: unknown, label: string): asserts value {
   if (!value) throw new Error('E2E: ' + label)
 }
-export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string,contents:WebContents)=>void, enableLiveCompanion:()=>void): Promise<void> {
+export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string,contents:WebContents)=>void, enableLiveCompanion:()=>void, startMetricsScheduler:()=>()=>void): Promise<void> {
   const wc = win.webContents
   const run = (js: string) => wc.executeJavaScript(js, true)
   const state = () => run('window.idleproject.getState()') as Promise<WorkspaceSnapshot>
@@ -617,6 +617,14 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await pcClick('return')
       assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'v7 closed lease')
       console.log('Verified native automation v7: renewed read consent, visible state, external change refresh, hidden state unavailable, no writes')
+      await openCompanion('Companion B')
+      await until(async()=> (await liveCommand('status') as {authorized:boolean}).authorized,'Performance Companion lease opened')
+      await openPerformance()
+      await until(()=>run('!document.querySelector("[data-testid=companion-panel]")'),'Performance closes Companion panel')
+      await until(async()=>!(await liveCommand('status') as {authorized:boolean}).authorized,'Performance revokes Companion lease')
+      await escapePerformance()
+      assert(await run('!document.querySelector("[data-testid=companion-panel]")'),'Performance return unexpectedly reopened Companion')
+      console.log('Verified Performance navigation closes the existing Companion lease without reopening')
       const controlDashboard=Buffer.from(JSON.stringify({version:8,provider:'pokeidle.native-controls.v8',sections:['inventory','market','automation'],metrics:['trainer','pokemon','profit','kills','captures'],intervals:[1000,5000],defaultInterval:5000}))
       const controlManifest={...automationManifest,version:'0.2.6',files:[{path:'dashboard.json',size:controlDashboard.length,sha256:createHash('sha256').update(controlDashboard).digest('hex')}]}
       await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(controlManifest)).toString('base64')},{path:'dashboard.json',base64:controlDashboard.toString('base64')}]}))
@@ -633,7 +641,14 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await openCompanion('Companion B')
       await pcClick('enable')
       await run('document.querySelector("[data-companion-section=automation]").click()')
-      const clickNative=async(key:string)=>until(()=>run('(()=>{const b=document.querySelector("[data-native-control='+key+']");if(!b||b.disabled)return false;b.click();return true})()'),'native control '+key)
+      const clickNative=async(key:string)=>{
+        try {await until(()=>run('(()=>{const b=document.querySelector("[data-native-control='+key+']");if(!b||b.disabled)return false;b.click();return true})()'),'native control '+key)}
+        catch(error){
+          const detail=await run('(()=>({visible:document.visibilityState,busy:document.querySelector("[data-testid=companion-panel]")?.getAttribute("aria-busy"),interval:document.querySelector("[data-companion-action=interval]")?.value,outcome:document.querySelector("[data-automation-outcome]")?.dataset.automationOutcome,controls:[...document.querySelectorAll("[data-native-control]")].map(b=>({key:b.dataset.nativeControl,disabled:b.disabled,checked:b.getAttribute("aria-checked")})),states:[...document.querySelectorAll("[data-native-setting]")].map(e=>({key:e.dataset.nativeSetting,state:e.dataset.state}))}))()')
+          console.error('Native control verification diagnostic',key,JSON.stringify(detail))
+          throw error
+        }
+      }
       await until(()=>run('document.querySelector("[data-native-control=captureUntilCaught]")?.disabled===false'),'v8 VIP observed')
       dialog.showMessageBox=async()=>({response:0,checkboxChecked:false})
       await clickNative('captureUntilCaught')
@@ -742,6 +757,8 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     await click('mute','header')
     await until(async()=>native.webContents.isAudioMuted(),'muted again')
     await native.webContents.executeJavaScript('localStorage.setItem("hub-session","retained");window.hubTicks=0;setInterval(()=>window.hubTicks++,50)')
+    if(!win.isVisible())win.showInactive()
+    const stopPerformanceMetrics=startMetricsScheduler()
     const beforePerformance=await state()
     const originalUrl=native.webContents.getURL()
     const perfTicks=await native.webContents.executeJavaScript('window.hubTicks')
@@ -769,6 +786,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await until(()=>run('(()=>{const p=document.querySelector("[data-testid=performance-page]");return !!p && p.scrollWidth<=p.clientWidth+1 && !!document.querySelector("[data-app-page=performance]")})()'),'Performance minimum window')
     }finally{win.setBounds(oldBounds)}
     await escapePerformance()
+    stopPerformanceMetrics()
     await until(async()=>native.getVisible(),'Performance restores embedded view')
     assert(liveViews().get(accountId)?.view===native && await native.webContents.executeJavaScript('localStorage.getItem("hub-session")')==='retained','Performance lost session')
     await click('newTab','header')

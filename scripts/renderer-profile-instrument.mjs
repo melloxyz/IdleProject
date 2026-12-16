@@ -18,9 +18,12 @@ export function instrumentRenderer(source, file, variant) {
     source = source.replace(marker,marker+'\n  globalThis.__idleProfile.footer++')
     if (variant === 'after') source = instrumentFunction(source,'AggregateMetricLabels','aggregateLabels')
   } else if (file === 'App.tsx') {
-    const marker = 'const offMetrics = window.idleproject.onMetrics((metrics) => useAppStore.getState().setMetrics(metrics))'
-    if (source.split(marker).length !== 2) throw Error('Metrics listener changed')
-    source = source.replace(marker,'const offMetrics = window.idleproject.onMetrics((metrics) => { useAppStore.getState().setMetrics(metrics); globalThis.__idleProfile.received++ })')
+    const args = ['metrics','document.hidden ? null : metrics']
+    const markers = args.map(arg => 'const offMetrics = window.idleproject.onMetrics((metrics) => useAppStore.getState().setMetrics('+arg+'))')
+    const matches = markers.flatMap((marker,index)=>Array(source.split(marker).length-1).fill(index))
+    if(matches.length!==1)throw Error('Metrics listener changed')
+    const index=matches[0]
+    source=source.replace(markers[index],'const offMetrics = window.idleproject.onMetrics((metrics) => { useAppStore.getState().setMetrics('+args[index]+'); if(metrics!==null) globalThis.__idleProfile.received++ })')
     source = 'globalThis.__idleProfile = {rows:0,footer:0,accountLabels:0,aggregateLabels:0,received:0};\n'+source
   } else throw Error('Unexpected profile source')
   return source
