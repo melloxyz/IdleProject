@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { t, type MessageKey } from '@shared/i18n'
 import { hubText, type HubKey } from '@shared/catalog/hubView'
 import { LOCALES } from '@shared/types'
+import { performanceText } from '@shared/performanceText'
 import type { WorkspaceSnapshot } from '@shared/types'
 import { liveViews } from './views'
 import { flushDiagnostics } from './diagnostics'
@@ -47,6 +48,13 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     const address=server.address();assert(address&&typeof address!=='string','fixture address')
     const url='http://127.0.0.1:'+address.port+'/'
     await until(()=>run('Boolean(document.querySelector("#games-hub") && !document.querySelector("[role=dialog]"))'),'initial Catalog')
+    const openPerformance=async()=>{await until(()=>run('(()=>{const b=document.querySelector("[data-app-page=performance]");if(!b)return false;b.click();return true})()'),'open Performance');await until(()=>run('Boolean(document.querySelector("[data-testid=performance-page]"))'),'Performance mounted')}
+    const escapePerformance=async()=>{await run('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');await until(()=>run('!document.querySelector("[data-testid=performance-page]")'),'Performance Escape')}
+    await openPerformance()
+    assert((await state()).tabs.length===0,'Performance created a fake game')
+    assert(await run('document.querySelector("[data-app-page=performance]").getAttribute("aria-current")==="page" && document.querySelectorAll("[data-performance-overview]").length===4'),'Performance navigation and overview')
+    await escapePerformance()
+    await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Performance empty return to Catalog')
     await until(()=>run('(()=>{const b=document.querySelector("[data-app-page=mods]");if(!b)return false;b.click();return true})()'),'Mods available with no games')
     await until(()=>run('Boolean(document.querySelector("[data-testid=mods-page]")) && document.querySelector("[data-marketplace-section=installed]")?.getAttribute("aria-pressed")==="true"'),'Mods installed default')
     await clickHub('title','header')
@@ -734,6 +742,35 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     await click('mute','header')
     await until(async()=>native.webContents.isAudioMuted(),'muted again')
     await native.webContents.executeJavaScript('localStorage.setItem("hub-session","retained");window.hubTicks=0;setInterval(()=>window.hubTicks++,50)')
+    const beforePerformance=await state()
+    const originalUrl=native.webContents.getURL()
+    const perfTicks=await native.webContents.executeJavaScript('window.hubTicks')
+    await openPerformance()
+    await until(async()=>!native.getVisible(),'Performance hides embedded native view')
+    await until(()=>run('!!document.querySelector("[data-performance-sample]")?.getAttribute("data-performance-sample")'),'Performance receives real collector sample')
+    await until(()=>run('(()=>{const b=document.querySelector("[data-performance-game] button");if(!b)return false;b.click();return true})()'),'expand performance game')
+    await until(()=>run('!!document.querySelector("[data-performance-account]")'),'Performance account row')
+    assert(await run('document.querySelectorAll("[data-performance-overview]").length===4'),'four resource tiles')
+    assert(await native.webContents.executeJavaScript('window.hubTicks')>perfTicks,'Performance paused game timers')
+    assert(native.webContents.getURL()===originalUrl && liveViews().get(accountId)?.view===native,'Performance replaced or reloaded native view')
+    const duringPerformance=await state()
+    assert(JSON.stringify(duringPerformance.tabs)===JSON.stringify(beforePerformance.tabs) && duringPerformance.accounts[accountId].status==='running' && duringPerformance.accounts[accountId].muted===beforePerformance.accounts[accountId].muted && duringPerformance.accounts[accountId].zoomFactor===beforePerformance.accounts[accountId].zoomFactor,'Performance mutated game state')
+    for(const locale of LOCALES){
+      await run('window.idleproject.dispatch('+JSON.stringify({type:'prefs/locale',locale})+')')
+      await until(()=>run('document.querySelector("[data-testid=performance-page] h1")?.textContent.trim()==='+JSON.stringify(performanceText(locale,'title'))),'Performance locale '+locale)
+    }
+    await run('window.idleproject.dispatch({type:"prefs/locale",locale:"pt"})')
+    await run('window.idleproject.dispatch({type:"prefs/theme",theme:"light"})')
+    await until(()=>run('document.documentElement.classList.contains("light") && !!document.querySelector("[data-testid=performance-page]")'),'Performance light theme')
+    await run('window.idleproject.dispatch({type:"prefs/theme",theme:"dark"})')
+    const oldBounds=win.getBounds()
+    try{
+      win.setSize(1024,700)
+      await until(()=>run('(()=>{const p=document.querySelector("[data-testid=performance-page]");return !!p && p.scrollWidth<=p.clientWidth+1 && !!document.querySelector("[data-app-page=performance]")})()'),'Performance minimum window')
+    }finally{win.setBounds(oldBounds)}
+    await escapePerformance()
+    await until(async()=>native.getVisible(),'Performance restores embedded view')
+    assert(liveViews().get(accountId)?.view===native && await native.webContents.executeJavaScript('localStorage.getItem("hub-session")')==='retained','Performance lost session')
     await click('newTab','header')
     await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Hub via plus')
     await until(async()=>!native.getVisible(),'native game hidden')
@@ -746,6 +783,10 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     assert(await native.webContents.executeJavaScript('localStorage.getItem("hub-session")')==='retained','Hub lost session')
     await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setPoppedOut',id:accountId,poppedOut:true})+')')
     await until(async()=>Boolean(liveViews().get(accountId)?.poppedOut),'native popout')
+    await openPerformance()
+    assert(native.getVisible() && Boolean(liveViews().get(accountId)?.poppedOut),'Performance hid popout')
+    await escapePerformance()
+    assert(liveViews().get(accountId)?.view===native,'Performance replaced popout')
     await click('newTab','header')
     await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Hub with popout')
     assert(native.getVisible() && Boolean(liveViews().get(accountId)?.poppedOut),'Hub hid popout')
