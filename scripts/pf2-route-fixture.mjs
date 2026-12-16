@@ -23,6 +23,13 @@ export async function verifyPerformance(win){
   const dispatch=action=>run('window.idleproject.dispatch('+JSON.stringify(action)+')')
   let requests=0, reads=0, stageReports=0, invalidations=0, nativeRows
   const samples=[], errors=[], stageEvents=[]
+  // Diagnostic only: observe process identities and native termination events
+  // without adding an OS read, a timer or altering strict measurement gates.
+  let lastGpuKeys=[], activeRoute='startup', lastRouteAt=performance.now()
+  const onChildGone=(_event,details)=>{
+    console.log('PF2_CHILD_GONE '+JSON.stringify({at:performance.now(),route:activeRoute,type:details.type,reason:details.reason,exitCode:details.exitCode}))
+  }
+  app.on('child-process-gone',onChildGone)
   const originalRead=app.getAppMetrics, originalSend=shell.send
   app.getAppMetrics=function(){reads++;nativeRows=originalRead.call(app);return nativeRows}
   shell.send=function(channel,...args){
@@ -31,6 +38,12 @@ export async function verifyPerformance(win){
       try{
         const p=args[0]
         assert.ok(nativeRows && nativeRows.length>0,'missing native rows')
+        const gpuRows=nativeRows.filter(r=>r.type==='GPU').map(r=>({pid:r.pid,creationTime:r.creationTime,cpu:r.cpu.percentCPUUsage,workingSetKiB:r.memory.workingSetSize,privateKiB:r.memory.privateBytes??null}))
+        const gpuKeys=gpuRows.map(r=>r.pid+':'+r.creationTime).sort()
+        if(gpuKeys.join('|')!==lastGpuKeys.join('|')){
+          console.log('PF2_GPU_IDENTITIES '+JSON.stringify({sequence:p.sequence,at:p.monotonicMs,route:activeRoute,routeAgeMs:performance.now()-lastRouteAt,previous:lastGpuKeys,current:gpuRows,cpuComplete:p.measurement.coverage.cpuComplete,processComplete:p.measurement.coverage.processComplete,gpuCapability:p.measurement.capabilities.gpuProcess,visible:win.isVisible(),minimized:win.isMinimized()}))
+          lastGpuKeys=gpuKeys
+        }
         // Rejected/duplicate native rows are deliberately excluded by PF1.
         // A complete sample must equal the raw sum; incomplete samples remain
         // explicit and are still forbidden in the steady measurement interval.
@@ -67,6 +80,7 @@ export async function verifyPerformance(win){
   const ticks=items=>Promise.all(items.map(([,v])=>v.view.webContents.executeJavaScript('window.ticks')))
   const show=async()=>{win.restore();win.showInactive();await until(()=>win.isVisible()&&!win.isMinimized(),'visible window')}
   const route=async name=>{
+    activeRoute=name;lastRouteAt=performance.now()
     await until(()=>run(name==='game'?'(()=>{const b=[...document.querySelectorAll("header button.chrome-tab-label")].find(e=>e.textContent.trim()==="PF2 fixture");if(!b)return false;b.click();return true})()':'(()=>{const b=document.querySelector("[data-app-page='+name+']");if(!b)return false;b.click();return true})()'),'route button '+name)
     await until(()=>run(name==='game'?'!document.querySelector("#games-hub,[data-testid=performance-page]")':name==='catalog'?'!!document.querySelector("#games-hub")':name==='mods'?'!!document.querySelector("[data-testid=mods-page]")':'!!document.querySelector("[data-testid=performance-page]")'),'route '+name)
   }
@@ -199,6 +213,7 @@ export async function verifyPerformance(win){
     app.getAppMetrics=originalRead
     shell.send=originalSend
     ipcMain.removeListener('idleproject:reportStage',onStage)
+    app.removeListener('child-process-gone',onChildGone)
     server.closeAllConnections();server.close()
   }
 }
