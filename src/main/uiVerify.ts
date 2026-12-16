@@ -486,6 +486,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await until(()=>secondContents.executeJavaScript('document.querySelector(".bolsa-grade img").complete&&document.querySelector(".bolsa-grade img").naturalWidth>0'),'capture sprite decoded')
       await wait(1100)
       const captureResult=await liveCommand('capture') as {authorized:boolean;hud?:{inventory?:{rows:{quantity:number;sprite?:string}[]};market?:{rows:{gold:number;unit?:boolean}[]}}}
+      console.log('V3 capture diagnostic '+JSON.stringify({authorized:captureResult.authorized,quantity:captureResult.hud?.inventory?.rows[0]?.quantity??null,sprite:!!captureResult.hud?.inventory?.rows[0]?.sprite,gold:captureResult.hud?.market?.rows[0]?.gold??null,unit:captureResult.hud?.market?.rows[0]?.unit??null,visible:liveViews().get(pcB.id)?.visible}))
       assert(captureResult.authorized&&captureResult.hud?.inventory?.rows[0]?.quantity===52&&!!captureResult.hud.inventory.rows[0].sprite&&captureResult.hud.market?.rows[0]?.gold===77&&captureResult.hud.market.rows[0].unit===true,'explicit visible capture and gold offer unit price')
       assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'capture lease released')
       await wait(1100)
@@ -625,6 +626,8 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await escapePerformance()
       assert(await run('!document.querySelector("[data-testid=companion-panel]")'),'Performance return unexpectedly reopened Companion')
       console.log('Verified Performance navigation closes the existing Companion lease without reopening')
+      // Diagnostic observer limited to the isolated synthetic Companion fixture.
+      await run(`(()=>{const events=[];let last='';const add=(event)=>{events.push({at:Math.round(performance.now()),...event});if(events.length>64)events.shift()};const collect=()=>{const p=document.querySelector('[data-testid=companion-panel]'),a=document.querySelector('[data-app-page][aria-current=page]'),d=document.querySelector('[role=dialog]');const current={panel:!!p,version:p?.querySelector('h2 span')?.textContent??null,section:p?.querySelector('[data-companion-section][aria-pressed=true]')?.dataset.companionSection??null,page:a?.dataset.appPage??'game',dialog:!!d,visibility:document.visibilityState};const value=JSON.stringify(current);if(value!==last){last=value;add(current)}};const observer=new MutationObserver(collect);observer.observe(document.querySelector('#root'),{childList:true,subtree:true,attributes:true,attributeFilter:['aria-current','aria-pressed','data-testid']});const escape=e=>{if(e.key==='Escape')add({escape:true,trusted:e.isTrusted})};const off=window.idleproject.onExtensionChanged(()=>add({extensionChanged:true}));window.addEventListener('keydown',escape,true);window.__pf2CompanionTrace={events,stop:()=>{observer.disconnect();off();window.removeEventListener('keydown',escape,true)}};collect();return true})()`)
       const controlDashboard=Buffer.from(JSON.stringify({version:8,provider:'pokeidle.native-controls.v8',sections:['inventory','market','automation'],metrics:['trainer','pokemon','profit','kills','captures'],intervals:[1000,5000],defaultInterval:5000}))
       const controlManifest={...automationManifest,version:'0.2.6',files:[{path:'dashboard.json',size:controlDashboard.length,sha256:createHash('sha256').update(controlDashboard).digest('hex')}]}
       await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(controlManifest)).toString('base64')},{path:'dashboard.json',base64:controlDashboard.toString('base64')}]}))
@@ -646,6 +649,8 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
         catch(error){
           const detail=await run('(()=>({visible:document.visibilityState,busy:document.querySelector("[data-testid=companion-panel]")?.getAttribute("aria-busy"),interval:document.querySelector("[data-companion-action=interval]")?.value,outcome:document.querySelector("[data-automation-outcome]")?.dataset.automationOutcome,controls:[...document.querySelectorAll("[data-native-control]")].map(b=>({key:b.dataset.nativeControl,disabled:b.disabled,checked:b.getAttribute("aria-checked")})),states:[...document.querySelectorAll("[data-native-setting]")].map(e=>({key:e.dataset.nativeSetting,state:e.dataset.state}))}))()')
           console.error('Native control verification diagnostic',key,JSON.stringify(detail))
+          const current=await state()
+          console.error('V8 lifecycle trace '+JSON.stringify({activeTabIsCompanion:current.activeTabId===pcB.tabId,accountRunning:current.accounts[pcB.id]?.status==='running',poppedOut:current.accounts[pcB.id]?.poppedOut,viewVisible:liveViews().get(pcB.id)?.visible,trace:await run('window.__pf2CompanionTrace?.events??[]')}))
           throw error
         }
       }
@@ -693,6 +698,8 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       console.log('Verified PC7 pending native confirmation invalidated on panel closure; no late setting write')
 
       assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'v8 closed lease')
+      console.log('V8 lifecycle trace '+JSON.stringify(await run('window.__pf2CompanionTrace?.events??[]')))
+      await run('window.__pf2CompanionTrace?.stop();delete window.__pf2CompanionTrace')
       console.log('Verified native controls v8: renewed consent, per-change confirmation/cancel, one native click, capture exclusivity, disable and missing VIP guard; server acknowledgement not claimed')
 
       const simulatorDashboard=Buffer.from(JSON.stringify({version:9,provider:'pokeidle.simulator.v9',sections:['inventory','market','automation','simulator'],metrics:['trainer','pokemon','profit','kills','captures'],intervals:[1000,5000],defaultInterval:5000}))

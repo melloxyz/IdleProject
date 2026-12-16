@@ -68,7 +68,7 @@ export async function verifyPerformance(win){
   const show=async()=>{win.restore();win.showInactive();await until(()=>win.isVisible()&&!win.isMinimized(),'visible window')}
   const route=async name=>{
     await until(()=>run(name==='game'?'(()=>{const b=[...document.querySelectorAll("header button.chrome-tab-label")].find(e=>e.textContent.trim()==="PF2 fixture");if(!b)return false;b.click();return true})()':'(()=>{const b=document.querySelector("[data-app-page='+name+']");if(!b)return false;b.click();return true})()'),'route button '+name)
-    await until(()=>run(name==='game'?'!document.querySelector("#games-hub,[data-testid=performance-page]")':name==='catalog'?'!!document.querySelector("#games-hub")':'!!document.querySelector("[data-testid=performance-page]")'),'route '+name)
+    await until(()=>run(name==='game'?'!document.querySelector("#games-hub,[data-testid=performance-page]")':name==='catalog'?'!!document.querySelector("#games-hub")':name==='mods'?'!!document.querySelector("[data-testid=mods-page]")':'!!document.querySelector("[data-testid=performance-page]")'),'route '+name)
   }
   try{
     server.listen(0,'127.0.0.1');await once(server,'listening')
@@ -79,6 +79,32 @@ export async function verifyPerformance(win){
     const candidate=await run('!!document.querySelector("[data-app-page=performance]")')
     const created=await dispatch({type:'tab/create',name:'PF2 fixture',baseUrl:url})
     const tabId=created.tabs[0].id
+    // Diagnostic only: compare the first activation and repeat activation of
+    // dashboard vs another app-owned route; retain all transition samples.
+    const cold=process.env.IDLEPROJECT_VERIFY_PF2_COLD
+    if(cold){
+      assert.ok(['performance-first','mods-first'].includes(cold),'cold probe order')
+      const target=candidate?'performance':'mods'
+      const order=cold==='performance-first'?['game','catalog',target,'catalog','mods','catalog',target]:['game','catalog','mods','catalog',target,'catalog',target]
+      for(const [index,name] of order.entries()){
+        const start=samples.length, beforeRead=reads, beforeRequests=requests
+        await route(name)
+        const mounted=samples.length
+        await until(()=>samples.length>=mounted+8,'cold route samples '+name,180)
+        const current=samples.slice(start),steady=samples.slice(mounted)
+        assert.equal(errors.length,0,errors.join('; '))
+        assert.equal(reads-beforeRead,current.length,'cold probe collection count')
+        assert.equal(requests,beforeRequests,'cold probe game request')
+        assert.equal(liveViews().size,0,'cold probe created a game session')
+        assert.equal(steady.length,8)
+        const heap=await run('(()=>{const m=performance.memory;return m?{usedBytes:m.usedJSHeapSize,totalBytes:m.totalJSHeapSize}:null})()')
+        const result={index,name,transitionSamples:mounted-start,samples:current,heap}
+        results.push(result)
+        console.log('PF2_COLD '+JSON.stringify(result))
+      }
+      await writeFile(join(app.getPath('userData'),'performance-result.json'),JSON.stringify({schemaVersion:1,candidate,cold,results},null,2))
+      return
+    }
     const targeted=process.env.IDLEPROJECT_VERIFY_PF2_TARGET==='0,8'
     const counts=targeted?[0,8]:[0,1,2,4,8]
     for(const count of counts){

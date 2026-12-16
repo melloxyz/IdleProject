@@ -20,7 +20,10 @@ try{
     const raw=await readFile(join(profile,'performance-result.json'),'utf8')
     const result=JSON.parse(raw)
     const targeted=process.env.IDLEPROJECT_VERIFY_PF2_TARGET==='0,8'
-    if(result.schemaVersion!==1||result.targeted!==targeted||result.results?.length!==(targeted?(result.candidate?10:8):(result.candidate?25:20)))throw Error('Incomplete PF2 route matrix')
+    const cold=process.env.IDLEPROJECT_VERIFY_PF2_COLD
+    if(cold){
+      if(result.schemaVersion!==1||result.cold!==cold||result.results?.length!==7||result.results.some(row=>row.samples.length-row.transitionSamples!==8))throw Error('Incomplete PF2 cold probe')
+    }else if(result.schemaVersion!==1||result.targeted!==targeted||result.results?.length!==(targeted?(result.candidate?10:8):(result.candidate?25:20)))throw Error('Incomplete PF2 route matrix')
     await writeFile(target,raw)
     console.log('PF2 route matrix complete: '+result.results.length+' phases')
   }finally{clearTimeout(timer)}
