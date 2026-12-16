@@ -318,3 +318,11 @@ textarea {
 .hub-cover-fallback[data-cover-theme="strategy"] { --cover-a:#31526f;--cover-b:#17283b;--cover-accent:#b0dcff; }
 .hub-cover-fallback[data-cover-theme="simulation"] { --cover-a:#3e654d;--cover-b:#1e382d;--cover-accent:#d6edaa; }
 .hub-cover-fallback[data-cover-theme="idle"] { --cover-a:#4b4b70;--cover-b:#252a46;--cover-accent:#cad0ff; }
+
+/* Keep the permanent pages and game tabs reachable at the native minimum width. */
+.chrome-tabstrip { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.chrome-tabstrip::-webkit-scrollbar { display: none; }
+@media (max-width: 1100px) {
+  .performance-tab { min-width: 44px; padding-inline: 10px; }
+  .performance-tab .performance-tab-text { display: none; }
+}

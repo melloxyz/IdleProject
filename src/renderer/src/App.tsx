@@ -44,7 +44,7 @@ export function App() {
     window.addEventListener('error', onError)
     const offIssue = window.idleproject.onRuntimeIssue(issue => useAppStore.getState().setRuntimeIssue(issue))
     const offState = window.idleproject.onState((snapshot) => useAppStore.getState().setSnapshot(snapshot))
-    const offMetrics = window.idleproject.onMetrics((metrics) => useAppStore.getState().setMetrics(metrics))
+    const offMetrics = window.idleproject.onMetrics((metrics) => useAppStore.getState().setMetrics(document.hidden ? null : metrics))
     const invalidateHiddenMetrics=()=>{if(document.hidden)useAppStore.getState().setMetrics(null)}
     document.addEventListener('visibilitychange',invalidateHiddenMetrics)
     const offNav = window.idleproject.onNavigation((nav) => useAppStore.getState().setNav(nav))

@@ -12,6 +12,7 @@ import {
   type ShortcutCommand
 } from '@shared/shortcuts'
 import { LOCALES } from '@shared/types'
+import { performanceText } from '@shared/performanceText'
 import { dispatch, useAppStore } from '../store'
 import { ShellModal } from './ShellModal'
 import { UpdateSettings } from './UpdateSettings'
@@ -82,7 +83,7 @@ export function SettingsModal({ onClose, tab }: { onClose: () => void; tab?: 'up
           </Tabs.List>
         </Tabs.ListContainer>
         <Tabs.Panel id="general" className="pt-4">
-          <GeneralSettings />
+          <GeneralSettings onOpenPerformance={()=>{onClose();useAppStore.getState().setPage("performance")}} />
         </Tabs.Panel>
         <Tabs.Panel id="updates" className="pt-4">
           <UpdateSettings />
@@ -95,7 +96,7 @@ export function SettingsModal({ onClose, tab }: { onClose: () => void; tab?: 'up
   )
 }
 
-function GeneralSettings() {
+function GeneralSettings({onOpenPerformance}:{onOpenPerformance:()=>void}) {
   const portable = useAppStore((state) => state.portable)
   const snapshot = useAppStore((state) => state.snapshot)
   const locale = snapshot.locale
@@ -157,6 +158,7 @@ function GeneralSettings() {
         {t(locale, 'blockSleepWhileRunning')}
       </label>
       <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" onPress={onOpenPerformance}>{performanceText(locale,"open")}</Button>
         <Button size="sm" variant="secondary" onPress={() => void window.idleproject.exportWorkspace()}>
           {t(locale, 'exportWorkspace')}
         </Button>
