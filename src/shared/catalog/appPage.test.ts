@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { initialPage, nextPage, requestedPage, isGamePage } from './appPage'
+import { initialPage, nextPage, requestedPage, isGamePage, returnFromAppPage } from './appPage'
 import { hubText } from './hubView'
 import { extensionText } from '../extensions/centerText'
 import { marketplaceText } from '../marketplace/text'
@@ -39,5 +39,28 @@ describe('app page navigation', () => {
     expect(isGamePage('catalog')).toBe(false)
     expect(isGamePage('mods')).toBe(false)
     expect(isGamePage('game')).toBe(true)
+  })
+})
+
+describe('Performance navigation', () => {
+  it('retains Performance with empty, archived or unchanged active game', () => {
+    expect(requestedPage('performance', [])).toBe('performance')
+    expect(nextPage('performance', null, null, [])).toBe('performance')
+    expect(nextPage('performance', 'a', null, archived)).toBe('performance')
+    expect(nextPage('performance', 'a', 'a', tabs)).toBe('performance')
+    expect(nextPage('performance', 'a', 'missing', tabs)).toBe('performance')
+    expect(isGamePage('performance')).toBe(false)
+  })
+  it('returns to game only for a newly active valid game', () => {
+    expect(nextPage('performance', 'a', 'b', tabs)).toBe('game')
+    expect(nextPage('performance', null, 'b', tabs)).toBe('game')
+  })
+  it('returns to Catalog when no valid active game exists', () => {
+    expect(returnFromAppPage('performance', null, [])).toBe('catalog')
+    expect(returnFromAppPage('performance', 'a', archived)).toBe('catalog')
+    expect(returnFromAppPage('performance', 'missing', tabs)).toBe('catalog')
+    expect(returnFromAppPage('performance', 'a', tabs)).toBe('game')
+    expect(returnFromAppPage('mods', null, [])).toBe('mods')
+    expect(returnFromAppPage('catalog', 'a', tabs)).toBe('game')
   })
 })
