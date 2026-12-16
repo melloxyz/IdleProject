@@ -31,7 +31,18 @@ export async function verifyPerformance(win){
       try{
         const p=args[0]
         assert.ok(nativeRows && nativeRows.length>0,'missing native rows')
-        assert.equal(p.aggregate.memoryBytes,nativeRows.reduce((s,r)=>s+r.memory.workingSetSize*1024,0),'native RAM sum')
+        // Rejected/duplicate native rows are deliberately excluded by PF1.
+        // A complete sample must equal the raw sum; incomplete samples remain
+        // explicit and are still forbidden in the steady measurement interval.
+        if(p.measurement.coverage.processComplete){
+          assert.equal(p.aggregate.memoryBytes,nativeRows.reduce((s,r)=>s+r.memory.workingSetSize*1024,0),'native RAM sum')
+        }else{
+          console.error('PF2_INCOMPLETE_NATIVE '+JSON.stringify({sequence:p.sequence,coverage:p.measurement.coverage,raw:nativeRows.map(r=>({pid:r.pid,type:r.type,creationTime:r.creationTime,cpu:r.cpu.percentCPUUsage,workingSetKiB:r.memory.workingSetSize}))}))
+          if(!p.measurement.truncated){
+            const accepted=p.measurement.processes
+            assert.equal(p.aggregate.memoryBytes,accepted.length?accepted.reduce((s,r)=>s+(r.memoryBytes??0),0):null,'accepted process RAM sum')
+          }
+        }
         if(p.measurement.coverage.cpuComplete)assert.ok(Math.abs(p.aggregate.cpu-nativeRows.reduce((s,r)=>s+r.cpu.percentCPUUsage,0))<1e-8,'native CPU sum')
         assert.ok(p.history.length<=120 && metricPayloadBytes(p)<=128*1024,'bounded payload/history')
         samples.push({sequence:p.sequence,monotonicMs:p.monotonicMs,cpu:p.measurement.coverage.cpuComplete?p.aggregate.cpu:null,workingSetMiB:p.measurement.coverage.processComplete?p.aggregate.memoryBytes/1048576:null,gap:p.measurement.gap,coverage:p.measurement.coverage,state:p.measurement.state,history:p.history.length,bytes:metricPayloadBytes(p),processes:nativeRows.map(r=>({type:r.type,pid:r.pid,creationTime:r.creationTime,cpu:r.cpu.percentCPUUsage,workingSetKiB:r.memory.workingSetSize,privateKiB:r.memory.privateBytes??null})),systemMemory:p.measurement.systemMemory})
