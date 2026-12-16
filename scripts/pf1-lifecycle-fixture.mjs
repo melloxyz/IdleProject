@@ -10,6 +10,28 @@ import { layoutPanels } from '../src/shared/layout'
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
+// Capture exactly the native rows consumed by the collector, not a second CPU
+// sample (which would reset Electron's CPU accounting interval).
+function captureSample(views, options) {
+  const original = app.getAppMetrics
+  let rows, calls=0
+  app.getAppMetrics=function () {
+    calls++
+    const native=original.call(app)
+    rows=native.map(r=>({pid:r.pid,creationTime:r.creationTime,type:r.type,cpu:r.cpu.percentCPUUsage,workingSetKiB:r.memory.workingSetSize,privateKiB:r.memory.privateBytes??null}))
+    return native
+  }
+  let payload
+  try { payload=collectMetrics(views,options) } finally { app.getAppMetrics=original }
+  assert.equal(calls,1,'collector must consume one native sample')
+  assert.ok(rows.length>0)
+  assert.equal(new Set(rows.map(r=>r.pid)).size,rows.length,'duplicate native PID')
+  assert.equal(payload.aggregate.memoryBytes,rows.reduce((sum,r)=>sum+r.workingSetKiB*1024,0),'working set differs from native source')
+  assert.ok(Math.abs(payload.aggregate.cpu-rows.reduce((sum,r)=>sum+r.cpu,0))<1e-8,'CPU differs from native source')
+  const system=process.getSystemMemoryInfo()
+  return {payload,rows,system:{totalKiB:system.total,freeKiB:system.free,availableKiB:system.available??null}}
+}
+
 // Test-only workload, never included by the normal build configuration.
 export async function verifyPerformance(win) {
   assert.equal(process.env.IDLEPROJECT_VERIFY_RESULT, '1')
@@ -66,11 +88,11 @@ export async function verifyPerformance(win) {
         for(let i=0;i<3;i++){
           await wait(1000)
           check()
-          const payload = collectMetrics(liveViews(), {accounts:current.accounts,shell})
+          const {payload,rows,system} = captureSample(liveViews(), {accounts:current.accounts,shell})
           assert.notEqual(payload.measurement?.coverage.cpuComplete,false)
           assert.ok(Number.isFinite(payload.aggregate.cpu) && payload.aggregate.cpu >= 0)
           assert.ok(Number.isFinite(payload.aggregate.memoryBytes) && payload.aggregate.memoryBytes >= 0)
-          samples.push({cpu:payload.aggregate.cpu,workingSetMiB:payload.aggregate.memoryBytes/1048576})
+          samples.push({cpu:payload.aggregate.cpu,workingSetMiB:payload.aggregate.memoryBytes/1048576,rows,system})
         }
         const after = await ticks()
         const minTicks = count ? Math.min(...after.map((v,i)=>v-before[i])) : null
@@ -81,6 +103,6 @@ export async function verifyPerformance(win) {
       }
     }
     await dispatch({type:'account/stopFarm'})
-    await writeFile(join(app.getPath('userData'),'performance-result.json'),JSON.stringify({schemaVersion:1,results},null,2))
+    await writeFile(join(app.getPath('userData'),'performance-result.json'),JSON.stringify({schemaVersion:2,results},null,2))
   } finally { server.closeAllConnections(); server.close() }
 }
