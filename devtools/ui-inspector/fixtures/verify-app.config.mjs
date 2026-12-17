@@ -6,7 +6,7 @@ export default defineConfig(env=>{
   if(process.env.IDLEPROJECT_DI1_FIXTURE!=='1'||process.env.IDLEPROJECT_VERIFY_RESULT!=='1')throw Error('DI1 application test only')
   const base=dedicated(env)
   const entry=normalizePath(resolve('src/main/index.ts'))
-  const anchor='        await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents),()=>extensionCenter?.verificationEnableLive())'
+  const anchor='        await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents),()=>extensionCenter?.verificationEnableLive(),startMetricsScheduler)'
   return {...base,renderer:{...base.renderer,cacheDir:resolve('out',basename(process.env.PORTABLE_EXECUTABLE_DIR)+'-vite-cache')},main:{...base.main,plugins:[...(base.main.plugins??[]),{
     name:'di1-app-verification-only',enforce:'pre',transform(code,id){
       if(normalizePath(id.split('?')[0])!==entry)return
