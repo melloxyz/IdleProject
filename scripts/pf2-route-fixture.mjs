@@ -1,6 +1,8 @@
 import { app, ipcMain } from 'electron'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
@@ -98,6 +100,8 @@ export async function verifyPerformance(win){
     const cold=process.env.IDLEPROJECT_VERIFY_PF2_COLD
     if(cold){
       assert.ok(['performance-first','mods-first'].includes(cold),'cold probe order')
+      const residentProbe=process.env.IDLEPROJECT_VERIFY_PF2_RESIDENT_PROBE
+      if(residentProbe)assert.equal(process.platform,'win32','resident probe requires Windows')
       const target=candidate?'performance':'mods'
       const order=cold==='performance-first'?['game','catalog',target,'catalog','mods','catalog',target]:['game','catalog','mods','catalog',target,'catalog',target]
       for(const [index,name] of order.entries()){
@@ -112,7 +116,24 @@ export async function verifyPerformance(win){
         assert.equal(liveViews().size,0,'cold probe created a game session')
         assert.equal(steady.length,8)
         const heap=await run('(()=>{const m=performance.memory;return m?{usedBytes:m.usedJSHeapSize,totalBytes:m.totalJSHeapSize}:null})()')
-        const result={index,name,transitionSamples:mounted-start,samples:current,heap}
+        // Outside the measured eight-sample interval, use an external read-only
+        // Windows page-residency probe on exactly the observed process identities.
+        let resident=null
+        if(residentProbe){
+          const observed=steady.at(-1)
+          const {stdout}=await promisify(execFile)(residentProbe,observed.processes.map(p=>String(p.pid)),{timeout:5000,windowsHide:true,maxBuffer:128*1024})
+          const pages=JSON.parse(stdout)
+          assert.equal(pages.length,observed.processes.length)
+          for(const p of pages){
+            const source=observed.processes.find(r=>r.pid===p.pid)
+            assert.ok(source&&!p.error&&Math.abs(source.creationTime-p.creationTime)<5,'resident process identity')
+            assert.equal(p.totalBytes,p.nonShareableBytes+p.shareableBytes,'resident partition sum')
+            assert.ok(p.multipleShareBytes<=p.shareableBytes,'resident share count')
+          }
+          resident={sequence:observed.sequence,at:performance.now(),pages}
+          console.log('PF2_RESIDENT '+JSON.stringify({index,name,...resident}))
+        }
+        const result={index,name,transitionSamples:mounted-start,samples:current,heap,resident}
         results.push(result)
         console.log('PF2_COLD '+JSON.stringify(result))
       }
