@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { liveViews } from '../src/main/views'
 import { metricPayloadBytes } from '../src/shared/metricsAccounting'
+import { validateStartupWindow } from './pf2-startup-window.mjs'
 
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function until(fn,label,limit=100){
@@ -142,6 +143,9 @@ export async function verifyPerformance(win){
     }
     const targeted=process.env.IDLEPROJECT_VERIFY_PF2_TARGET==='0,8'
     const counts=targeted?[0,8]:[0,1,2,4,8]
+    const startupWindow=process.env.IDLEPROJECT_VERIFY_PF2_STARTUP_WINDOW==='1'
+    if(startupWindow)assert.ok(process.platform==='win32'&&!targeted&&process.env.IDLEPROJECT_VERIFY_PF2_SUSTAINED==='1','startup window requires Windows full sustained run')
+    let startup=null
     for(const count of counts){
       await show()
       await route('game')
@@ -164,6 +168,30 @@ export async function verifyPerformance(win){
           assert.equal(item.view.webContents.getURL(),url)
           assert.equal(await item.view.webContents.executeJavaScript('localStorage.getItem("pf2-route-marker")'),String(i))
         }
+      }
+      if(startupWindow&&count===4){
+        await route('game')
+        await wait(2200)
+        await until(()=>!stageEvents.length||performance.now()-stageEvents.at(-1).at>=1500,'startup geometry settled')
+        await until(()=>samples.at(-1)?.coverage.cpuComplete&&samples.at(-1)?.coverage.accountComplete&&!samples.at(-1)?.gap,'startup initial complete sample')
+        const before=await ticks(items)
+        const start=samples.length,readStart=reads,stageStart=stageReports,requestStart=requests
+        const started=performance.now()
+        assert.ok(started<=113000,'startup observation began too late')
+        await until(()=>samples.at(-1)?.monotonicMs>=135000,'startup observation window',1500)
+        const current=samples.slice(start)
+        console.log('PF2_STARTUP_RAW '+JSON.stringify(current))
+        assert.equal(errors.length,0,errors.join('; '))
+        assert.equal(reads-readStart,current.length,'startup one native read per emission')
+        assert.equal(stageReports-stageStart,0,'startup geometry IPC')
+        assert.equal(requests-requestStart,0,'startup game request')
+        const coverage=validateStartupWindow(current)
+        const elapsed=performance.now()-started,after=await ticks(items)
+        const minTicks=Math.min(...after.map((v,i)=>v-before[i]))
+        assert.ok(minTicks>=Math.floor(elapsed/1000*5),'startup game timers stalled')
+        await check()
+        startup={...coverage,elapsedMs:elapsed,minTicks,reads:current.length,emissions:current.length,stageReports:0,newGameRequests:0,samples:current}
+        console.log('PF2_STARTUP_VALIDATED '+JSON.stringify(coverage))
       }
       for(const name of candidate?['game','catalog','performance']:['game','catalog']){
         await route(name)
@@ -229,7 +257,7 @@ export async function verifyPerformance(win){
     await route('game')
     await dispatch({type:'account/stopFarm'})
     assert.equal(liveViews().size,0)
-    await writeFile(join(app.getPath('userData'),'performance-result.json'),JSON.stringify({schemaVersion:1,candidate,targeted,results},null,2))
+    await writeFile(join(app.getPath('userData'),'performance-result.json'),JSON.stringify({schemaVersion:1,candidate,targeted,results,startup},null,2))
   }finally{
     app.getAppMetrics=originalRead
     shell.send=originalSend
