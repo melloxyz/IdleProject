@@ -89,14 +89,17 @@ export const useAppStore = create<AppStore>((set) => ({
   runtimeIssue: null,
   setRuntimeIssue: runtimeIssue => set({ runtimeIssue }),
   setSnapshot: (snapshot) => set(state => {
-    // Discard stale account projections when membership/status changes; the next
-    // main-owned sample supplies fresh values. No history of account metrics.
-    const metrics=state.metrics && state.snapshot.accounts!==snapshot.accounts &&
-      Object.keys(state.metrics.perAccount).some(id=>
-        !Object.hasOwn(snapshot.accounts,id) ||
-        state.snapshot.accounts[id]?.status!==snapshot.accounts[id]?.status ||
-        state.snapshot.accounts[id]?.tabId!==snapshot.accounts[id]?.tabId
-      ) ? null : state.metrics
+    // Compare authoritative account membership, not the capped metric details.
+    // Only topology changes invalidate the previous sample; the next native
+    // sample restores freshness without marking the scheduler as paused.
+    const previous=state.snapshot.accounts, next=snapshot.accounts
+    const changed=state.metrics!==null && previous!==next &&
+      (Object.keys(previous).length!==Object.keys(next).length ||
+        Object.keys(previous).some(id=>
+          !Object.hasOwn(next,id) ||
+          previous[id].status!==next[id].status ||
+          previous[id].tabId!==next[id].tabId))
+    const metrics=changed?null:state.metrics
     return {snapshot,metrics,metricsReceivedAt:metrics?state.metricsReceivedAt:null,hydrated:true,page:state.hydrated?nextPage(state.page,state.snapshot.activeTabId,snapshot.activeTabId,snapshot.tabs):initialPage(snapshot.tabs)}
   }),
   setMetrics: (metrics) => set({ metrics, metricsReceivedAt: metrics ? performance.now() : null, metricsPaused: metrics === null }),
