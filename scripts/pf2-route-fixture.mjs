@@ -156,6 +156,14 @@ export async function verifyPerformance(win){
     const targeted=process.env.IDLEPROJECT_VERIFY_PF2_TARGET==='0,8'
     const counts=targeted?[0,8]:[0,1,2,4,8]
     const startupWindow=process.env.IDLEPROJECT_VERIFY_PF2_STARTUP_WINDOW==='1'
+    if(startupWindow){
+      // Preserve early native counter initialization separately. Never retry
+      // statistically invalid samples or shift the start until they pass.
+      await wait(6000)
+      console.log('PF4_INITIAL_COUNTERS '+JSON.stringify(samples))
+      assert.ok(samples.length>=4 && samples.slice(-2).every(s=>!s.gap && s.coverage.complete),
+        'native counters did not stabilize in fixed startup window')
+    }
     if(startupWindow)assert.ok(process.platform==='win32'&&!targeted,'startup window requires Windows full route matrix')
     let startup=null
     for(const count of counts){
