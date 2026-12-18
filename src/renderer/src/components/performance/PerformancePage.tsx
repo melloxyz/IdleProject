@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Activity, ChevronDown, ChevronRight, Cpu, MemoryStick, Monitor, Server } from 'lucide-react'
 import { Button } from '@heroui/react'
 import { compareDashboardRows, dashboardFreshness, historySummary, projectDashboard, type DashboardMetric, type DashboardRange, type DashboardSort } from '@shared/performanceDashboard'
@@ -21,20 +21,9 @@ function useFreshMetrics(){
   const payload=useAppStore(s=>s.metrics)
   const received=useAppStore(s=>s.metricsReceivedAt)
   const paused=useAppStore(s=>s.metricsPaused)
-  const [visible,setVisible]=useState(()=>!document.hidden)
-  const [expired,setExpired]=useState<number|null>(null)
-  useEffect(()=>{
-    const change=()=>setVisible(!document.hidden)
-    document.addEventListener('visibilitychange',change)
-    return()=>document.removeEventListener('visibilitychange',change)
-  },[])
-  useEffect(()=>{
-    if(!visible||paused||received===null)return
-    const timeout=window.setTimeout(()=>setExpired(received),Math.max(0,3000-(performance.now()-received)))
-    return()=>window.clearTimeout(timeout)
-  },[received,visible,paused])
-  const freshness=dashboardFreshness(received,performance.now(),visible&&!paused)
-  const state:ReturnType<typeof dashboardFreshness>=visible&&!paused&&received!==null&&expired===received?'stale':freshness
+  const expired=useAppStore(s=>s.expired)
+  const freshness=dashboardFreshness(received,performance.now(),!document.hidden&&!paused)
+  const state=expired && freshness==='live'?'stale':freshness
   return {state,payload:state==='live'?payload:null,last:payload?.at??null} as const
 }
 

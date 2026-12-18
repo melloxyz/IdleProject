@@ -96,6 +96,18 @@ export function SettingsModal({ onClose, tab }: { onClose: () => void; tab?: 'up
   )
 }
 
+function CompactPreferences({locale}:{locale:Parameters<typeof performanceText>[0]}) {
+  const compactMetrics = useAppStore(state => state.compactMetrics)
+  const staleWarnings = useAppStore(state => state.staleWarnings)
+  return <fieldset className="space-y-2 text-sm">
+    <legend>{performanceText(locale,'sessionOptions')}</legend>
+    <label className="flex gap-2"><input type="checkbox" checked={compactMetrics}
+      onChange={event => useAppStore.setState({compactMetrics:event.target.checked})} />{performanceText(locale,'compact')}</label>
+    <label className="flex gap-2"><input type="checkbox" checked={staleWarnings}
+      onChange={event => useAppStore.setState({staleWarnings:event.target.checked})} />{performanceText(locale,'warnings')}</label>
+  </fieldset>
+}
+
 function GeneralSettings({onOpenPerformance}:{onOpenPerformance:()=>void}) {
   const portable = useAppStore((state) => state.portable)
   const snapshot = useAppStore((state) => state.snapshot)
@@ -157,6 +169,7 @@ function GeneralSettings({onOpenPerformance}:{onOpenPerformance:()=>void}) {
         />
         {t(locale, 'blockSleepWhileRunning')}
       </label>
+      <CompactPreferences locale={locale} />
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="secondary" onPress={onOpenPerformance}>{performanceText(locale,"open")}</Button>
         <Button size="sm" variant="secondary" onPress={() => void window.idleproject.exportWorkspace()}>

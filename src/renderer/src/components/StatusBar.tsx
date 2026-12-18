@@ -20,7 +20,7 @@ const layoutLabel: Record<LayoutMode, MessageKey> = {
 }
 
 function AggregateMetricLabels({ locale }: { locale: Locale }) {
-  const [cpu, ram, gpu, uptime] = useAppStore(useShallow(state => selectAggregateMetricLabels(state.metrics)))
+  const [cpu, ram, gpu, uptime] = useAppStore(useShallow(state => selectAggregateMetricLabels(state.expired ? null : state.metrics)))
   return (
     <>
       <span data-aggregate-metric="cpu">{t(locale, 'cpu')} {cpu}</span>
@@ -29,6 +29,19 @@ function AggregateMetricLabels({ locale }: { locale: Locale }) {
       <span data-aggregate-metric="uptime">{t(locale, 'uptime')} {uptime}</span>
     </>
   )
+}
+
+function PerformanceLink({locale}:{locale:Locale}) {
+  const compact = useAppStore(state => state.compactMetrics)
+  const warning = useAppStore(state => state.staleWarnings && state.staleRecovery > 0)
+  const expired = useAppStore(state => state.expired)
+  const label = performanceText(locale,'open')
+  return <button type="button" data-performance-link title={label} className="flex min-w-0 items-center gap-2 truncate hover:text-foreground focus-visible:outline"
+    onClick={() => useAppStore.getState().setPage('performance')}>
+    <span className="sr-only">{label}</span>
+    {compact ? <AggregateMetricLabels locale={locale} /> : performanceText(locale,'title')}
+    {warning && <span className="text-signal">{performanceText(locale,expired?'stale':'recovering')}</span>}
+  </button>
 }
 
 export function StatusBar() {
@@ -64,7 +77,7 @@ export function StatusBar() {
       </span>
       {sleepBlocked ? <span role="status">{t(locale, 'sleepBlocked')}</span> : null}
       {warnRunningStart ? <span className="text-signal">{t(locale, 'runningStartWarning')}</span> : null}
-      <AggregateMetricLabels locale={locale} />
+      <PerformanceLink locale={locale} />
       {!['idle', 'disabled', 'current'].includes(updateStatus.phase) ? (
         <button className="max-w-44 truncate text-signal" title={t(locale, updateLabel(updateStatus))} onClick={() => useAppStore.getState().setDialog({ id: 'settings', tab: 'updates' })}>
           {updateStatus.phase === 'downloading' ? updateStatus.percent + '%' : t(locale, updateLabel(updateStatus))}

@@ -1,5 +1,6 @@
 import type { Locale } from './types'
 const en = {
+  "sessionOptions":"Performance for this session","compact":"Show compact CPU and RAM","warnings":"Warn about stale readings","recovering":"Recovering",
   "title": "Performance",
   "open": "Open Performance",
   "subtitle": "Local resource monitoring",
@@ -73,6 +74,7 @@ const en = {
 }
 type Key=keyof typeof en
 const pt:Record<Key,string> = {
+  "sessionOptions":"Desempenho nesta sessão","compact":"Exibir indicadores de CPU e RAM","warnings":"Avisar sobre medições desatualizadas","recovering":"Retomando",
   "title": "Desempenho",
   "open": "Abrir Desempenho",
   "subtitle": "Monitoramento local de recursos",
@@ -145,6 +147,7 @@ const pt:Record<Key,string> = {
   "descending": "Decrescente"
 }
 const es:Record<Key,string> = {
+  "sessionOptions":"Rendimiento en esta sesión","compact":"Mostrar indicadores de CPU y RAM","warnings":"Avisar de mediciones desactualizadas","recovering":"Reanudando",
   "title": "Rendimiento",
   "open": "Abrir Rendimiento",
   "subtitle": "Monitorización local de recursos",
@@ -217,6 +220,7 @@ const es:Record<Key,string> = {
   "descending": "Descendente"
 }
 const zh:Record<Key,string> = {
+  "sessionOptions":"本次会话的性能设置","compact":"显示精简的 CPU 和内存指标","warnings":"提示数据过期","recovering":"正在恢复",
   "title": "性能",
   "open": "打开性能",
   "subtitle": "本地资源监控",

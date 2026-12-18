@@ -45,6 +45,20 @@ export function App() {
     const offIssue = window.idleproject.onRuntimeIssue(issue => useAppStore.getState().setRuntimeIssue(issue))
     const offState = window.idleproject.onState((snapshot) => useAppStore.getState().setSnapshot(snapshot))
     const offMetrics = window.idleproject.onMetrics((metrics) => useAppStore.getState().setMetrics(document.hidden ? null : metrics))
+    // One deadline for the entire shell. Ordinary samples never trigger a second store update.
+    let deadline: number | undefined
+    const offExpiry = useAppStore.subscribe((next, previous) => {
+      if (next.metrics === previous.metrics && next.metricsReceivedAt === previous.metricsReceivedAt) return
+      window.clearTimeout(deadline)
+      if (!next.metrics || next.metricsReceivedAt === null || document.hidden) return
+      const received = next.metricsReceivedAt
+      deadline = window.setTimeout(() => {
+        const current = useAppStore.getState()
+        if (current.metricsReceivedAt === received && !current.metricsPaused && !document.hidden) {
+          useAppStore.setState({ expired: true, staleRecovery: 2 })
+        }
+      }, 3000)
+    })
     const invalidateHiddenMetrics=()=>{if(document.hidden)useAppStore.getState().setMetrics(null)}
     document.addEventListener('visibilitychange',invalidateHiddenMetrics)
     const offNav = window.idleproject.onNavigation((nav) => useAppStore.getState().setNav(nav))
@@ -58,6 +72,8 @@ export function App() {
       offIssue()
       offState()
       offMetrics()
+      offExpiry()
+      window.clearTimeout(deadline)
       document.removeEventListener('visibilitychange',invalidateHiddenMetrics)
       offNav()
       offUpdate()

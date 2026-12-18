@@ -7,7 +7,7 @@ import { hubText } from '@shared/catalog/hubView'
 import { performanceText } from '@shared/performanceText'
 import { extensionText } from '@shared/extensions/centerText'
 import { t } from '@shared/i18n'
-import { selectAccountMetricLabels } from '@shared/metricsDisplay'
+import { compactAccount, compactTab } from '@shared/compactMetrics'
 import { accountsForTab, visibleTabs } from '@shared/workspace'
 import { dispatch, useAppStore } from '../store'
 
@@ -33,17 +33,32 @@ function FooterIcon({
 }
 
 function AccountMetricLabels({ accountId, locale }: { accountId: string; locale: Locale }) {
-  const [cpu, ram] = useAppStore(useShallow(state => selectAccountMetricLabels(state.metrics, accountId)))
+  const [cpu, ram, status] = useAppStore(useShallow(state =>
+    compactAccount(state.expired ? null : state.metrics, accountId, state.expired, state.metricsPaused)))
+  if (status !== 'measured' && status !== 'warmup' && status !== 'unavailable') {
+    return <span data-account-metrics={accountId}>{performanceText(locale,status)}</span>
+  }
   return (
     <span data-account-metrics={accountId} className="flex gap-2 font-mono text-[11px] tabular-nums text-muted">
-      <span>{t(locale, 'cpu')} {cpu}</span>
+      <span>{status === 'warmup' ? performanceText(locale,'warmup') : t(locale, 'cpu')+' '+cpu}</span>
       <span>{t(locale, 'ram')} {ram}</span>
     </span>
   )
 }
 
+function TabSummary({ id, running, locale }: { id:string; running:number; locale:Locale }) {
+  const [cpu, ram, partial, overlap] = useAppStore(useShallow(state =>
+    compactTab(state.expired ? null : state.metrics, id, running)))
+  const note = [partial ? performanceText(locale,'incomplete') : '', overlap ? performanceText(locale,'crossTab') : ''].filter(Boolean).join(' · ')
+  return <div className="px-3 pb-2 text-xs tabular-nums text-muted" data-tab-metrics={id}>
+    <p>{t(locale,'cpu')} {cpu} · {t(locale,'ram')} {ram}</p>
+    {note && <p>{note}</p>}
+  </div>
+}
+
 function AccountRow({ account, active }: { account: Account; active: boolean }) {
   const locale = useAppStore(state => state.snapshot.locale)
+  const compact = useAppStore(state => state.compactMetrics)
   const running = account.status === 'running'
   const [menuOpen, setMenuOpen] = useState(false)
   const setMenu = (open: boolean) => {
@@ -81,7 +96,7 @@ function AccountRow({ account, active }: { account: Account; active: boolean }) 
               {running ? t(locale, 'online') : t(locale, 'closed')}
               {account.poppedOut ? ` · ${t(locale, 'poppedOut')}` : ''}
             </span>
-            {running ? (
+            {running && compact ? (
               <AccountMetricLabels accountId={account.id} locale={locale} />
             ) : null}
           </span>
@@ -205,6 +220,8 @@ export function Sidebar() {
   const tabs = visibleTabs(snapshot)
   const tab = hubOpen ? null : tabs.find((item) => item.id === snapshot.activeTabId) ?? null
   const accounts = tab ? accountsForTab(snapshot, tab.id) : []
+  const compact = useAppStore(state => state.compactMetrics)
+  const activeCount = accounts.filter(account => account.status === 'running').length
 
   if (collapsed) {
     return (
@@ -258,6 +275,7 @@ export function Sidebar() {
           <PanelLeftClose className="size-4" />
         </Button>
       </div>
+      {compact && tab && activeCount > 0 && <TabSummary id={tab.id} running={activeCount} locale={locale} />}
       <div className="min-h-0 flex-1 space-y-1 overflow-auto px-2 pb-2">
         {hubOpen ? <div className="px-2 py-3 text-xs text-muted"><p>{page==='performance'?performanceText(locale,'subtitle'):hubText(locale,'noAccount')}</p><p className="mt-2">{hubText(locale,'background')}</p></div> : null}
         {accounts.map((account) => (

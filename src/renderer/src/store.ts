@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { recoverNotice } from '@shared/compactMetrics'
 import type { CatalogEntry } from '@shared/catalog/types'
 import { initialPage, nextPage, requestedPage, type AppPage, type ModsSection } from '@shared/catalog/appPage'
 import type { ShortcutCommand } from '@shared/shortcuts'
@@ -40,6 +41,10 @@ type AppStore = {
   metrics: MetricsPayload | null
   metricsReceivedAt: number | null
   metricsPaused: boolean
+  compactMetrics: boolean
+  staleWarnings: boolean
+  staleRecovery: number
+  expired: boolean
   nav: Record<string, NavigationState>
   urlDraft: string
   urlFocused: boolean
@@ -75,6 +80,10 @@ export const useAppStore = create<AppStore>((set) => ({
   metrics: null,
   metricsReceivedAt: null,
   metricsPaused: false,
+  compactMetrics: true,
+  staleWarnings: true,
+  staleRecovery: 0,
+  expired: false,
   nav: {},
   urlDraft: '',
   urlFocused: false,
@@ -100,9 +109,13 @@ export const useAppStore = create<AppStore>((set) => ({
           previous[id].status!==next[id].status ||
           previous[id].tabId!==next[id].tabId))
     const metrics=changed?null:state.metrics
-    return {snapshot,metrics,metricsReceivedAt:metrics?state.metricsReceivedAt:null,hydrated:true,page:state.hydrated?nextPage(state.page,state.snapshot.activeTabId,snapshot.activeTabId,snapshot.tabs):initialPage(snapshot.tabs)}
+    return {snapshot,metrics,expired:changed?false:state.expired,staleRecovery:changed?0:state.staleRecovery,metricsReceivedAt:metrics?state.metricsReceivedAt:null,hydrated:true,page:state.hydrated?nextPage(state.page,state.snapshot.activeTabId,snapshot.activeTabId,snapshot.tabs):initialPage(snapshot.tabs)}
   }),
-  setMetrics: (metrics) => set({ metrics, metricsReceivedAt: metrics ? performance.now() : null, metricsPaused: metrics === null }),
+  setMetrics: metrics => set(state => ({
+    metrics, metricsReceivedAt: metrics ? performance.now() : null, metricsPaused: metrics === null,
+    expired:false,
+    staleRecovery:metrics ? recoverNotice(state.staleRecovery,!!metrics.measurement?.coverage.complete) : 0
+  })),
   setUpdateStatus: (updateStatus) => set({ updateStatus }),
   setNav: (nav) =>
     set((state) => ({
