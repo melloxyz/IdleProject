@@ -143,31 +143,70 @@ export async function verifyCacheMaintenance(win:BrowserWindow,nonce?:string):Pr
     }
     // Test-only hold in front of the real native clear to prove the main IPC lifecycle reservation.
     // No replacement game view, session wipe, or storage mutation may escape the lock.
+    // Observe the unrelated live renderer and real shell IPC before, during and
+    // immediately after a deliberately extended reservation, including native clear.
+    await gameB.executeJavaScript('window.pf3Ticks=[];window.pf3TickTimer=setInterval(()=>window.pf3Ticks.push(performance.now()),100)')
+    const tickSnapshot=():Promise<number[]>=>gameB.executeJavaScript('window.pf3Ticks.slice()')
+    const sampleIPC=async(duration:number)=>{
+      const started=performance.now(),samples:number[]=[]
+      do {
+        const at=performance.now()
+        await invoke<WorkspaceSnapshot>('getState')
+        samples.push(performance.now()-at)
+        await sleep(40)
+      }while(performance.now()-started<duration)
+      return samples
+    }
+    const p95=(samples:number[])=>{
+      assert(samples.length>=10,'insufficient IPC samples')
+      const ordered=[...samples].sort((a,b)=>a-b)
+      return ordered[Math.ceil(ordered.length*.95)-1]
+    }
+    const baselineIPC=await sampleIPC(1500)
+    const baselineTicks=await tickSnapshot()
+    assert(baselineTicks.length>=7,'neighbor idle tick baseline stalled')
     const originalClear=sessionA.clearCache
-    let entered=false,release!:()=>void,clearNativeMs=0
+    let entered=false,release!:()=>void,clearNativeMs=0,nativeIpcMs=0
     const held=new Promise<void>(resolve=>{release=resolve})
     sessionA.clearCache=async()=>{
       entered=true
       await held
       const started=performance.now()
-      try{await originalClear.call(sessionA)}finally{clearNativeMs=performance.now()-started}
+      const clearing=originalClear.call(sessionA).finally(()=>{clearNativeMs=performance.now()-started})
+      const ipcStarted=performance.now()
+      try{await Promise.all([clearing,invoke<WorkspaceSnapshot>('getState').then(()=>{nativeIpcMs=performance.now()-ipcStarted})])}
+      finally{await clearing}
     }
     const executionStart=performance.now()
     const attempt=invoke<CacheRun>('cacheExecute',review.token)
     let result:CacheRun
+    let duringIPC:Promise<number[]>|undefined
     try{
       await until(()=>entered,'native clear reservation')
+      duringIPC=sampleIPC(1800)
       const rejected=(action:WorkspaceAction)=>dispatch(action).then(()=>false,()=>true)
       assert(await rejected({type:'account/setStatus',id:a,status:'running'}),'reserved account started')
       assert(await rejected({type:'account/delete',id:a}),'reserved account removed')
       assert(await rejected({type:'tab/delete',id:tabId,wipeAccounts:true}),'reserved tab removed')
       assert(await invoke('clearSession',a).then(()=>false,()=>true),'reserved account destructive session clear allowed')
       assert(liveViews().get(b)?.view.webContents===gameB,'unrelated active account replaced during reservation')
+      await sleep(1500)
     }finally{
       release()
       try{result=await attempt}finally{sessionA.clearCache=originalClear}
     }
     const operationMs=performance.now()-executionStart
+    assert(duringIPC,'maintenance IPC sampler did not start')
+    const maintenanceIPC=await duringIPC
+    const afterIPC=await sampleIPC(1500)
+    const finalTicks=await tickSnapshot()
+    const deltas=finalTicks.slice(1).map((value,i)=>value-finalTicks[i])
+    const maxTickGapMs=Math.max(...deltas)
+    assert(finalTicks.length-baselineTicks.length>=15&&maxTickGapMs<=500,'neighbor tick continuity stalled')
+    const continuity={baselineTicks:baselineTicks.length,finalTicks:finalTicks.length,maxTickGapMs,
+      baselineIpcP95Ms:p95(baselineIPC),maintenanceIpcP95Ms:p95(maintenanceIPC),afterIpcP95Ms:p95(afterIPC),
+      nativeIpcMs,baselineIPC,maintenanceIPC,afterIPC,tickTimesMs:finalTicks}
+    await gameB.executeJavaScript('clearInterval(window.pf3TickTimer)')
     assert(result.status==='finished'&&result.results.length===1,'operation did not finish')
     const row=result.results[0]
     assert(row.id===a&&row.status==='cleared'&&row.before!==null&&row.after!==null&&row.before>row.after,'target cache did not decrease')
@@ -189,7 +228,7 @@ export async function verifyCacheMaintenance(win:BrowserWindow,nonce?:string):Pr
     await dispatch({type:'account/setStatus',id:workerId,status:'closed'})
     assert((await invoke<CacheRow[]>('cacheInspect',[workerId]))[0].status==='unavailable','service worker account allowed')
     assert(await invoke('cachePrepare',[workerId])===null,'service worker review allowed')
-    const evidence={before:row.before,after:row.after,neighborBefore,neighborAfter:await sessionB.getCacheSize(),hitsA:hits.get('A'),hitsB:hits.get('B'),measureMs,clearNativeMs,operationMs}
+    const evidence={before:row.before,after:row.after,neighborBefore,neighborAfter:await sessionB.getCacheSize(),hitsA:hits.get('A'),hitsB:hits.get('B'),measureMs,clearNativeMs,operationMs,continuity}
     console.log('PF3 native cache fixture PASS '+JSON.stringify(evidence))
     if(nonce){
       await sessionA.cookies.flushStore();await sessionB.cookies.flushStore()
