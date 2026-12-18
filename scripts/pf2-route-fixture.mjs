@@ -21,6 +21,9 @@ export async function verifyPerformance(win){
   assert.equal(process.env.IDLEPROJECT_VERIFY_RESULT,'1')
   assert.equal(process.env.IDLEPROJECT_VERIFY_PF2_ROUTE,'1')
   assert.ok(process.env.IDLEPROJECT_VERIFY_PROFILE)
+  // Keep the synthetic window out of the taskbar during desktop use.
+  // Native visibility, minimize/restore and all sampling checks remain active.
+  if(process.platform==='win32')win.setSkipTaskbar(true)
   const shell=win.webContents
   const run=js=>shell.executeJavaScript(js)
   const dispatch=action=>run('window.idleproject.dispatch('+JSON.stringify(action)+')')
@@ -153,7 +156,7 @@ export async function verifyPerformance(win){
     const targeted=process.env.IDLEPROJECT_VERIFY_PF2_TARGET==='0,8'
     const counts=targeted?[0,8]:[0,1,2,4,8]
     const startupWindow=process.env.IDLEPROJECT_VERIFY_PF2_STARTUP_WINDOW==='1'
-    if(startupWindow)assert.ok(process.platform==='win32'&&!targeted&&process.env.IDLEPROJECT_VERIFY_PF2_SUSTAINED==='1','startup window requires Windows full sustained run')
+    if(startupWindow)assert.ok(process.platform==='win32'&&!targeted,'startup window requires Windows full route matrix')
     let startup=null
     for(const count of counts){
       await show()
@@ -231,7 +234,7 @@ export async function verifyPerformance(win){
         if(stageReports!==stageStart)console.error('PF2_STAGE_DIAGNOSTIC '+JSON.stringify({count,phase:name,start:started,events:stageEvents}))
         assert.equal(stageReports-stageStart,0,'unexpected native geometry IPC in stable phase')
         assert.equal(requests-requestStart,0,'metrics caused game request')
-        if(current.some(s=>s.cpu===null||s.workingSetMiB===null))console.error('PF2_COVERAGE_DIAGNOSTIC '+JSON.stringify({count,phase:name,samples:current}))
+        if(current.some(s=>s.cpu===null||s.workingSetMiB===null))console.error('PF2_COVERAGE_DIAGNOSTIC '+JSON.stringify({count,phase:name,samples:current,events,invalidations,previous:samples[start-1]?.monotonicMs,started}))
         assert.ok(current.every(s=>s.cpu!==null&&s.workingSetMiB!==null),'incomplete steady sample')
         assert.ok(current.slice(1).every((s,i)=>s.sequence===current[i].sequence+1&&s.monotonicMs-current[i].monotonicMs>=800&&s.monotonicMs-current[i].monotonicMs<=2500),'unexpected sample cadence')
         const after=await ticks(items)
