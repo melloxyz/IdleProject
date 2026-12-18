@@ -36,6 +36,8 @@ describe('metric display subscriptions', () => {
     payload.aggregate.gpuCpu = 0
     payload.aggregate.gpuMemoryBytes = 0
     expect(selectAggregateMetricLabels(payload)).toEqual(['0.4%', '300 MB', '0.0% 0 B', '2h 0m'])
+    const partial={...payload,measurement:{...payload.measurement,capabilities:{...payload.measurement.capabilities,gpuProcess:'partial' as const}}}
+    expect(selectAggregateMetricLabels(partial)[2]).toBeNull()
     payload.aggregate.gpuMemoryBytes = null
     expect(selectAggregateMetricLabels(payload)[2]).toBeNull()
   })

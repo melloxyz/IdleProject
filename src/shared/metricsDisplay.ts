@@ -18,7 +18,7 @@ export function selectAggregateMetricLabels(metrics: MetricsPayload | null): rea
   return [
     formatMetric(coverage?.cpuComplete===false?null:aggregate?.cpu,formatCpu),
     formatMetric(coverage?.processComplete===false?null:aggregate?.memoryBytes,formatBytes),
-    coverage?.processComplete!==false && aggregate && hasGpuMetrics(aggregate) ? formatCpu(aggregate.gpuCpu) + ' ' + formatBytes(aggregate.gpuMemoryBytes) : null,
+    coverage?.processComplete!==false && metrics?.measurement?.capabilities.gpuProcess!=='partial' && aggregate && hasGpuMetrics(aggregate) ? formatCpu(aggregate.gpuCpu) + ' ' + formatBytes(aggregate.gpuMemoryBytes) : null,
     formatMetric(aggregate?.uptimeMs,formatUptime)
   ]
 }
