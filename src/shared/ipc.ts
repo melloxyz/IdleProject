@@ -12,6 +12,7 @@ import type { SecurityPolicyResult } from './securityPolicy'
 import type { SupportReviewRequest,SupportPreview,SupportExportRequest,SupportExportResult } from './supportReview'
 import type { PublicReviewRequest,PublicPreview,PublicHandoffRequest,PublicHandoffResult } from './supportPublic'
 import type { CatalogSnapshot, CatalogRefreshMode } from './catalog/status'
+import type { CacheRow, CacheReview, CacheRun } from './cacheMaintenance'
 
 export type NavCommand =
   | { kind: 'back'; accountId: string }
@@ -37,6 +38,11 @@ export type IdleProjectAPI = {
   dispatch: (action: WorkspaceAction) => Promise<WorkspaceSnapshot>
   navigate: (command: NavCommand) => Promise<void>
   clearSession: (accountId: string) => Promise<void>
+  cacheInspect: (ids: string[]) => Promise<CacheRow[] | null>
+  cachePrepare: (ids: string[]) => Promise<CacheReview | null>
+  cacheExecute: (token: string) => Promise<CacheRun>
+  cacheCancel: () => Promise<void>
+  onCacheProgress: (handler: (progress: { completed: number; total: number }) => void) => () => void
   reportStage: (report: StageReport) => void
   windowControl: (command: WindowCommand) => Promise<boolean>
   exportWorkspace: () => Promise<boolean>

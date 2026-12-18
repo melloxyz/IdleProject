@@ -53,6 +53,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     const escapePerformance=async()=>{await run('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');await until(()=>run('!document.querySelector("[data-testid=performance-page]")'),'Performance Escape')}
     await openPerformance()
     assert((await state()).tabs.length===0,'Performance created a fake game')
+    assert(await run('Boolean(document.querySelector("[data-testid=cache-maintenance]"))'),'cache maintenance panel absent')
     assert(await run('document.querySelector("[data-app-page=performance]").getAttribute("aria-current")==="page" && document.querySelectorAll("[data-performance-overview]").length===4'),'Performance navigation and overview')
     await escapePerformance()
     await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Performance empty return to Catalog')

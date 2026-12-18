@@ -6,6 +6,7 @@ import { performanceText, type PerformanceKey } from '@shared/performanceText'
 import type { MetricState, MetricsPayload } from '@shared/metricsAccounting'
 import type { Locale } from '@shared/types'
 import { useAppStore } from '../../store'
+import { CachePanel } from './CachePanel'
 
 type Translate=(key:PerformanceKey)=>string
 type Format=(value:number|null,metric:DashboardMetric)=>string
@@ -146,6 +147,7 @@ export function PerformancePage(){
       <section><div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">{tr('history')}</h2><div className="flex gap-1" role="group" aria-label={tr('range')}>{([30,60,120] as const).map(seconds=><Button key={seconds} size="sm" variant={range===seconds?'primary':'secondary'} aria-pressed={range===seconds} onPress={()=>setRange(seconds)}>{seconds}s</Button>)}</div></div><div className="grid grid-cols-2 gap-2"><HistoryChart payload={payload} range={range} metric="cpu" tr={tr} format={format}/><HistoryChart payload={payload} range={range} metric="memoryBytes" tr={tr} format={format}/></div></section>
       <GamesTable model={model} locale={locale} tr={tr} format={format}/>
       <ProcessTable model={model} tr={tr} format={format}/>
+      <CachePanel snapshot={snapshot}/>
       <p className="text-xs text-muted">{tr('noHardware')}</p>
     </div>
   </div>

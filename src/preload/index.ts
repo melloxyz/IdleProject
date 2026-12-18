@@ -24,6 +24,15 @@ const api: IdleProjectAPI = {
   dispatch: (action: WorkspaceAction) => ipcRenderer.invoke('idleproject:dispatch', action),
   navigate: (command: NavCommand) => ipcRenderer.invoke('idleproject:navigate', command),
   clearSession: (accountId: string) => ipcRenderer.invoke('idleproject:clearSession', accountId),
+  cacheInspect: ids => ipcRenderer.invoke('idleproject:cacheInspect', ids),
+  cachePrepare: ids => ipcRenderer.invoke('idleproject:cachePrepare', ids),
+  cacheExecute: token => ipcRenderer.invoke('idleproject:cacheExecute', token),
+  cacheCancel: () => ipcRenderer.invoke('idleproject:cacheCancel'),
+  onCacheProgress: handler => {
+    const listen = (_event: unknown, progress: {completed:number;total:number}) => handler(progress)
+    ipcRenderer.on('idleproject:cacheProgress', listen)
+    return () => ipcRenderer.removeListener('idleproject:cacheProgress', listen)
+  },
   reportStage: (report: StageReport) => {
     ipcRenderer.send('idleproject:reportStage', report)
   },
