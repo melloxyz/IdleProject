@@ -33,6 +33,15 @@ export async function verifyPerformance(win){
     console.log('PF2_CHILD_GONE '+JSON.stringify({at:performance.now(),route:activeRoute,type:details.type,reason:details.reason,exitCode:details.exitCode}))
   }
   app.on('child-process-gone',onChildGone)
+  const events=[]
+  const observers=['hide','show','minimize','restore'].map(name=>{
+    const observe=()=>{
+      events.push({name,at:performance.now(),sequence:samples.at(-1)?.sequence})
+      if(events.length>12)events.shift()
+    }
+    win.on(name,observe)
+    return ()=>win.removeListener(name,observe)
+  })
   const originalRead=app.getAppMetrics, originalSend=shell.send
   app.getAppMetrics=function(){reads++;nativeRows=originalRead.call(app);return nativeRows}
   shell.send=function(channel,...args){
@@ -205,7 +214,15 @@ export async function verifyPerformance(win){
         const start=samples.length, readStart=reads, stageStart=stageReports, requestStart=requests
         const started=performance.now()
         const expected=process.env.IDLEPROJECT_VERIFY_PF2_SUSTAINED==='1'&&count===4?120:4
-        await until(()=>samples.length>=start+expected,'scheduler samples '+count+' '+name,(expected+10)*10)
+        try {
+          await until(()=>samples.length>=start+expected,'scheduler samples '+count+' '+name,(expected+10)*10)
+        } catch(error) {
+          console.error('ROUTE_SCHEDULER_TIMEOUT '+JSON.stringify({count,name,started,now:performance.now(),
+            reads:reads-readStart,emissions:samples.length-start,invalidations,errors,events,
+            visible:win.isVisible(),minimized:win.isMinimized(),crashed:shell.isCrashed(),
+            last:samples.at(-1)?.monotonicMs}))
+          throw error
+        }
         const current=samples.slice(start)
         const elapsed=performance.now()-started
         assert.equal(errors.length,0,errors.join('; '))
@@ -259,6 +276,7 @@ export async function verifyPerformance(win){
     assert.equal(liveViews().size,0)
     await writeFile(join(app.getPath('userData'),'performance-result.json'),JSON.stringify({schemaVersion:1,candidate,targeted,results,startup},null,2))
   }finally{
+    for(const dispose of observers)dispose()
     app.getAppMetrics=originalRead
     shell.send=originalSend
     ipcMain.removeListener('idleproject:reportStage',onStage)
