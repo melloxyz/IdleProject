@@ -1005,7 +1005,6 @@ async function startPrimary(): Promise<void> {
           return
         }
         await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents),()=>extensionCenter?.verificationEnableLive(),startMetricsScheduler)
-        await verifyCacheMaintenance(mainWindow)
         await verifyCoreSecurity(mainWindow, preloadPath)
         await verifyExtensionRegistry(app.getVersion())
         await verifyExtensionIsolation(mainWindow)

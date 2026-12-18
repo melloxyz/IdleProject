@@ -6,8 +6,8 @@ import { createRequire } from 'node:module'
 import { randomBytes } from 'node:crypto'
 
 const require=createRequire(import.meta.url)
-const root=await mkdtemp(join(tmpdir(),'idleproject-cache-verify-'))
-const profile=join(root,'profile')
+const root=await mkdtemp(join(tmpdir(),'ip-cv-'))
+const profile=join(root,'p')
 await mkdir(profile)
 const version=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).version
 const nonce=randomBytes(16).toString('hex')

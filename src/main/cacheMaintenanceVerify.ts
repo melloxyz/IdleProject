@@ -19,9 +19,11 @@ async function until<T>(read:()=>T|undefined|null|false,label:string):Promise<T>
 }
 const idb = "const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('pf3-fixture',1);r.onupgradeneeded=()=>r.result.createObjectStore('sentinel');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});"
 async function seed(contents:WebContents,url:string,value:string):Promise<void> {
-  await contents.session.cookies.set({url,name:'pf3_sid',value,httpOnly:true,path:'/',expirationDate:Date.now()/1000+3600})
-  await contents.executeJavaScript("(async()=>{const value="+JSON.stringify(value)+";localStorage.setItem('pf3',value);"+idb+
-    "await new Promise((resolve,reject)=>{const tx=db.transaction('sentinel','readwrite');tx.objectStore('sentinel').put(value,'key');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close();const cache=await caches.open('pf3-storage');await cache.put('/sentinel',new Response(value));})()")
+  try { await contents.session.cookies.set({url,name:'pf3_sid',value,httpOnly:true,path:'/',expirationDate:Date.now()/1000+3600}) }
+  catch(error){throw Error('fixture cookie seed: '+String((error as {message?:unknown})?.message??error),{cause:error})}
+  const result=await contents.executeJavaScript("(async()=>{let phase='localStorage';try{const value="+JSON.stringify(value)+";localStorage.setItem('pf3',value);phase='IndexedDB';"+idb+
+    "await new Promise((resolve,reject)=>{const tx=db.transaction('sentinel','readwrite');tx.objectStore('sentinel').put(value,'key');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close();phase='CacheStorage';const cache=await caches.open('pf3-storage');await cache.put('/sentinel',new Response(value));return {ok:true};}catch(error){return {ok:false,phase,name:error?.name,message:error?.message}}})()")
+  assert(result?.ok,'fixture storage seed: '+JSON.stringify(result))
 }
 async function sentinel(contents:WebContents,value:string):Promise<void> {
   const actual=await contents.executeJavaScript("(async()=>{"+idb+"const stored=await new Promise((resolve,reject)=>{const r=db.transaction('sentinel').objectStore('sentinel').get('key');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});db.close();const cache=await caches.open('pf3-storage');return [localStorage.getItem('pf3'),stored,await (await cache.match('/sentinel')).text(),await (await fetch('/auth',{cache:'no-store'})).text()]})()")
@@ -36,7 +38,7 @@ export function guardCacheVerify(profile:string|undefined,portable:boolean):stri
   const nonce=process.env.IDLEPROJECT_CACHE_VERIFY_NONCE
   if(!profile||portable||!nonce||!/^[a-f0-9]{32}$/.test(nonce))throw Error('Missing cache verification fixture')
   const resolved=realpathSync.native(profile),parent=dirname(resolved)
-  if(basename(resolved)!=='profile'||!/^idleproject-cache-verify-[A-Za-z0-9]+$/.test(basename(parent))||
+  if(basename(resolved)!=='p'||!/^ip-cv-[A-Za-z0-9]+$/.test(basename(parent))||
      relative(realpathSync.native(tmpdir()),dirname(parent))!==''||!lstatSync(profile).isDirectory())throw Error('Unsafe cache verification profile')
   const marker=join(parent,'cache-fixture.json'),stat=lstatSync(marker)
   if(!stat.isFile()||stat.size>1024)throw Error('Invalid cache verification marker')
@@ -118,7 +120,9 @@ export async function verifyCacheMaintenance(win:BrowserWindow,nonce?:string):Pr
     popup.destroy();popup=undefined
     await until(()=>ownedIdleCacheSession(a),'popup disposal')
     stage='measure closed cache'
+    const measureStart=performance.now()
     const before=(await invoke<CacheRow[]>('cacheInspect',[a]))[0]
+    const measureMs=performance.now()-measureStart
     assert(before.status==='measured'&&before.bytes!==null&&before.bytes>0,'nonzero cache measurement')
     stage='cancel review'
     let review=await invoke<CacheReview|null>('cachePrepare',[a]);assert(review,'review A')
@@ -137,7 +141,33 @@ export async function verifyCacheMaintenance(win:BrowserWindow,nonce?:string):Pr
       assert(options.defaultId===0&&options.cancelId===0&&options.detail?.includes('PF3 A')&&!options.detail.includes('PF3 B'),'review exact selection')
       return {response:1,checkboxChecked:false}
     }
-    const result=await invoke<CacheRun>('cacheExecute',review.token)
+    // Test-only hold in front of the real native clear to prove the main IPC lifecycle reservation.
+    // No replacement game view, session wipe, or storage mutation may escape the lock.
+    const originalClear=sessionA.clearCache
+    let entered=false,release!:()=>void,clearNativeMs=0
+    const held=new Promise<void>(resolve=>{release=resolve})
+    sessionA.clearCache=async()=>{
+      entered=true
+      await held
+      const started=performance.now()
+      try{await originalClear.call(sessionA)}finally{clearNativeMs=performance.now()-started}
+    }
+    const executionStart=performance.now()
+    const attempt=invoke<CacheRun>('cacheExecute',review.token)
+    let result:CacheRun
+    try{
+      await until(()=>entered,'native clear reservation')
+      const rejected=(action:WorkspaceAction)=>dispatch(action).then(()=>false,()=>true)
+      assert(await rejected({type:'account/setStatus',id:a,status:'running'}),'reserved account started')
+      assert(await rejected({type:'account/delete',id:a}),'reserved account removed')
+      assert(await rejected({type:'tab/delete',id:tabId,wipeAccounts:true}),'reserved tab removed')
+      assert(await invoke('clearSession',a).then(()=>false,()=>true),'reserved account destructive session clear allowed')
+      assert(liveViews().get(b)?.view.webContents===gameB,'unrelated active account replaced during reservation')
+    }finally{
+      release()
+      try{result=await attempt}finally{sessionA.clearCache=originalClear}
+    }
+    const operationMs=performance.now()-executionStart
     assert(result.status==='finished'&&result.results.length===1,'operation did not finish')
     const row=result.results[0]
     assert(row.id===a&&row.status==='cleared'&&row.before!==null&&row.after!==null&&row.before>row.after,'target cache did not decrease')
@@ -159,7 +189,7 @@ export async function verifyCacheMaintenance(win:BrowserWindow,nonce?:string):Pr
     await dispatch({type:'account/setStatus',id:workerId,status:'closed'})
     assert((await invoke<CacheRow[]>('cacheInspect',[workerId]))[0].status==='unavailable','service worker account allowed')
     assert(await invoke('cachePrepare',[workerId])===null,'service worker review allowed')
-    const evidence={before:row.before,after:row.after,neighborBefore,neighborAfter:await sessionB.getCacheSize(),hitsA:hits.get('A'),hitsB:hits.get('B')}
+    const evidence={before:row.before,after:row.after,neighborBefore,neighborAfter:await sessionB.getCacheSize(),hitsA:hits.get('A'),hitsB:hits.get('B'),measureMs,clearNativeMs,operationMs}
     console.log('PF3 native cache fixture PASS '+JSON.stringify(evidence))
     if(nonce){
       await sessionA.cookies.flushStore();await sessionB.cookies.flushStore()

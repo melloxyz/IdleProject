@@ -12,23 +12,23 @@ const en = {
 type CacheTextKey=keyof typeof en
 const pt:Record<CacheTextKey,string>={
   title:'Manutenção de cache',note:'Somente cache HTTP de contas fechadas e ociosas. Não limpa cookies nem dados de login. O próximo carregamento pode ser mais lento.',
-  scan:'Medir página',scanNote:'Somente contas abertas nesta execução podem ser medidas. Sessões ativas ou incertas são excluidas.',
+  scan:'Medir página',scanNote:'Somente contas abertas nesta execução podem ser medidas. Sessões ativas ou incertas são excluídas.',
   empty:'Nenhuma conta',account:'Conta / jogo',size:'Cache HTTP',state:'Estado',measured:'Medido',active:'Ativa',busy:'Ocupada',unavailable:'Indisponível',
   previous:'Anterior',next:'Próxima',review:'Revisar seleção',confirm:'Confirmar limpeza',cancel:'Cancelar',cancelRemaining:'Cancelar restantes',
   reviewed:'Revise as contas e os tamanhos aproximados. Isto não libera RAM.',dialogTitle:'Limpar cache HTTP?',dialogDetail:'Somente o cache das contas fechadas listadas será limpo. Cookies e dados de login não seráo apagados. A limpeza não pode ser desfeita; a navegação normal recria o cache.',
   cleaning:'Manutenção em andamento',failed:'Falhou (efeito desconhecido)',cleared:'Limpo',skipped:'Ignorado',canceled:'Cancelado / não iniciado',
-  stale:'Seleção expirada ou alterada. Meça e revise novamente.',error:'Manutenção indisponivel. Tente novamente após outras operações.',
+  stale:'Seleção expirada ou alterada. Meça e revise novamente.',error:'Manutenção indisponível. Tente novamente após outras operações.',
   before:'Antes',after:'Depois',delta:'Redução observada do cache',select:'Selecionar',noMeasure:'Não medido',result:'Resultados',wait:'Aguarde a operação nativa atual terminar.'
 }
 const es:Record<CacheTextKey,string>={
   title:'Mantenimiento de cache',note:'Solo cache HTTP de cuentas cerradas e inactivas. No elimina cookies ni datos de inicio de sesión. La siguiente carga puede ser más lenta.',
-  scan:'Medir página',scanNote:'Solo se pueden medir cuentas abiertas en esta ejecucion. Se excluyen sesiónes activas o inciertas.',
+  scan:'Medir página',scanNote:'Solo se pueden medir cuentas abiertas en esta ejecución. Se excluyen sesiones activas o inciertas.',
   empty:'Sin cuentas',account:'Cuenta / juego',size:'Cache HTTP',state:'Estado',measured:'Medido',active:'Activa',busy:'Ocupada',unavailable:'No disponible',
   previous:'Anterior',next:'Siguiente',review:'Revisar selección',confirm:'Confirmar limpieza',cancel:'Cancelar',cancelRemaining:'Cancelar restantes',
   reviewed:'Revise las cuentas y los tamaños aproximados. Esto no libera RAM.',dialogTitle:'Limpiar cache HTTP?',dialogDetail:'Solo se limpiará la cache de las cuentas cerradas listadas. No se eliminan cookies ni datos de inicio de sesión. No se puede deshacer; la navegación normal reconstruye la cache.',
   cleaning:'Mantenimiento en curso',failed:'Falló (efecto desconocido)',cleared:'Limpiado',skipped:'Omitido',canceled:'Cancelado / no iniciado',
-  stale:'Selección caducada o modificada. Mida y revise de nuevo.',error:'Mantenimiento no disponible. Intente después de otras operaciónes.',
-  before:'Antes',after:'Después',delta:'Reducción observada de cache',select:'Selecciónar',noMeasure:'No medido',result:'Resultados',wait:'Espere a que termine la operación nativa actual.'
+  stale:'Selección caducada o modificada. Mida y revise de nuevo.',error:'Mantenimiento no disponible. Intente después de otras operaciones.',
+  before:'Antes',after:'Después',delta:'Reducción observada de cache',select:'Seleccionar',noMeasure:'No medido',result:'Resultados',wait:'Espere a que termine la operación nativa actual.'
 }
 const zh:Record<CacheTextKey,string>={
   title:'缓存维护',note:'仅清理已关闭且空闲账号的 HTTP 缓存。不清除 Cookie 或登录数据。下次加载可能较慢。',
