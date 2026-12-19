@@ -8,10 +8,11 @@ import { basename, join, resolve } from 'node:path'
 const first = '0.1.1-r6.1'
 const second = '0.1.1-r6.2'
 const [directory, mode] = process.argv.slice(2)
-if (process.platform !== 'win32' || !directory || !['--portable', '--nsis'].includes(mode)) throw new Error('Expected Windows fixture directory and --portable or --nsis')
+if (process.platform !== 'win32' || !directory || !['--portable', '--nsis', '--unpacked'].includes(mode)) throw new Error('Expected Windows fixture directory and --portable, --nsis or --unpacked')
 const portable = mode === '--portable'
-if (!portable && (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted')) throw new Error('NSIS installation is restricted to disposable GitHub-hosted Windows runners')
-const artifact = (version) => resolve(directory, version, 'IdleProject-' + version + '-' + (portable ? 'portable' : 'setup') + '-x64.exe')
+const unpacked = mode === '--unpacked'
+if (mode === '--nsis' && (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted')) throw new Error('NSIS installation is restricted to disposable GitHub-hosted Windows runners')
+const artifact = (version) => unpacked ? resolve(directory, version, 'win-unpacked', 'IdleProject.exe') : resolve(directory, version, 'IdleProject-' + version + '-' + (portable ? 'portable' : 'setup') + '-x64.exe')
 const root = await mkdtemp(join(await realpath(tmpdir()), 'idleproject-upgrade-'))
 const profile = join(root, portable ? 'IdleProject-data' : 'profile')
 const nonce = randomBytes(16).toString('hex')
@@ -55,7 +56,11 @@ async function probe(executable, phase, version) {
     const record = JSON.parse(await readFile(join(profile, name), 'utf8'))
     if (record.format !== 1 || createHash('sha256').update(Buffer.from(record.payload, 'base64')).digest('hex') !== record.sha256) throw new Error('Workspace integrity mismatch')
   }
-  console.log('Verified ' + (portable ? 'Portable' : 'installed NSIS') + ' ' + phase + ' ' + version + ' and graceful shutdown')
+  if (!portable) {
+    const marker = JSON.parse(await readFile(join(profile, 'release-seen.json'), 'utf8'))
+    if (marker.version !== (phase === 'seed' ? first : second)) throw new Error('Release notice marker mismatch')
+  }
+  console.log('Verified ' + (portable ? 'Portable' : unpacked ? 'unpacked package' : 'installed NSIS') + ' ' + phase + ' ' + version + ' and graceful shutdown')
 }
 
 try {
@@ -77,17 +82,29 @@ try {
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
     await cp(backup, profile, { recursive: true, errorOnExist: true, force: false })
     await probe(old, 'rollback', first)
+  } else if (unpacked) {
+    await probe(a, 'seed', first)
+    // Model an existing pre-notice profile: only remove the synthetic acknowledgement.
+    await rm(join(profile, 'release-seen.json'))
+    await probe(b, 'check', second)
+    await probe(b, 'reopen', second)
+    await probe(a, 'rollback', first)
+    if (await digest(a) !== aHash || await digest(b) !== bHash) throw new Error('Unpacked fixture changed')
   } else {
     const install = join(root, 'install')
     if (/\s/.test(install)) throw new Error('NSIS fixture install path must not contain whitespace')
     const installed = join(install, 'IdleProject.exe')
     await run(a, ['/S', '/currentuser', '/D=' + install], process.env, 180_000)
     await probe(installed, 'seed', first)
+    await rm(join(profile, 'release-seen.json'))
     await run(b, ['/S', '/currentuser', '/D=' + install], process.env, 180_000)
     await probe(installed, 'check', second)
+    await probe(installed, 'reopen', second)
+    await run(a, ['/S', '/currentuser', '/D=' + install], process.env, 180_000)
+    await probe(installed, 'rollback', first)
     // The runner is disposable; no local production profile or installation is used.
   }
-  console.log('Verified real two-build ' + (portable ? 'Portable upgrade and offline rollback' : 'NSIS installer upgrade'))
+  console.log('Verified real two-build ' + (portable ? 'Portable upgrade and offline rollback' : unpacked ? 'unpacked profile transition and rollback (no installer executed)' : 'NSIS installer upgrade and rollback'))
 } finally {
   await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
 }

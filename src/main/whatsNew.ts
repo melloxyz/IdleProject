@@ -11,6 +11,14 @@ export function releaseNotesForVersion(changelog: string, version: string): stri
   catch { return null }
 }
 
+/** Read only the running package's bounded, canonical release notes. */
+export async function installedWhatsNew(profile: string, appPath: string, version: string, existingWorkspace: boolean): Promise<WhatsNewStore> {
+  const store = new WhatsNewStore(profile)
+  const changelog = await readBounded(join(appPath, 'CHANGELOG.md'), 512 * 1024).catch(() => null)
+  await store.initialize(version, existingWorkspace, changelog ? releaseNotesForVersion(changelog.toString('utf8'), version) : null)
+  return store
+}
+
 /** A non-secret acknowledgement marker, independent of account/workspace data. */
 export class WhatsNewStore {
   private readonly path: string

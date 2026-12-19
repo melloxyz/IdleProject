@@ -25,8 +25,10 @@ describe('upgrade fixture guard', () => {
   it('requires the exact synthetic version, phase and nonce', () => {
     expect(guardUpgradeProfile(profile, false, 'seed')).toEqual(data)
     expect(() => guardUpgradeProfile(profile, false, 'check')).toThrow('version or identity')
+    expect(() => guardUpgradeProfile(profile, false, 'reopen')).toThrow('version or identity')
     getVersion.mockReturnValue(data.second)
     expect(guardUpgradeProfile(profile, false, 'check')).toEqual(data)
+    expect(guardUpgradeProfile(profile, false, 'reopen')).toEqual(data)
     expect(() => guardUpgradeProfile(profile, false, 'rollback')).toThrow()
   })
   it('accepts the same canonical Windows temporary directory with a different case', () => {

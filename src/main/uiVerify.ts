@@ -22,6 +22,21 @@ const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms
 function assert(value: unknown, label: string): asserts value {
   if (!value) throw new Error('E2E: ' + label)
 }
+/** Real renderer acknowledgment of the exact bundled upgrade fixture, no external services. */
+export async function verifyUpgradeNotice(win: BrowserWindow, expected: string): Promise<void> {
+  const wc = win.webContents
+  const run = (js: string) => wc.executeJavaScript(js, true)
+  const until = async (fn: () => Promise<unknown>, label: string) => {
+    for (let i = 0; i < 100; i++) { if (await fn().catch(() => false)) return; await wait(100) }
+    throw Error('Upgrade UI timeout: ' + label)
+  }
+  await until(() => run('document.querySelector("[data-testid=whats-new-notes]")?.textContent===' + JSON.stringify(expected)), 'bundled release notes')
+  const locale = (await run('window.idleproject.getState()') as WorkspaceSnapshot).locale
+  const label = t(locale, 'whatsNewContinue')
+  await until(() => run('(()=>{const b=[...document.querySelectorAll("[role=dialog] button")].find(e=>e.textContent.trim()===' + JSON.stringify(label) + '&&!e.disabled);if(!b)return false;b.click();return true})()'), 'acknowledge')
+  await until(() => run('!document.querySelector("[data-testid=whats-new-notes]") && window.idleproject.getWhatsNew().then(v=>v===null)'), 'closed and acknowledged')
+}
+
 export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string,contents:WebContents)=>void, enableLiveCompanion:()=>void, startMetricsScheduler:()=>()=>void): Promise<void> {
   const wc = win.webContents
   const run = (js: string) => wc.executeJavaScript(js, true)

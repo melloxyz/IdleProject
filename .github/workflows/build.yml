@@ -164,21 +164,27 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $path = (Resolve-Path package.json).Path
           $original = [IO.File]::ReadAllText($path)
+          $notesPath = (Resolve-Path CHANGELOG.md).Path
+          $originalNotes = [IO.File]::ReadAllText($notesPath)
           try {
             foreach ($version in @('0.1.1-r6.1','0.1.1-r6.2')) {
               $package = $original | ConvertFrom-Json
               $package.version = $version
               [IO.File]::WriteAllText($path, ($package | ConvertTo-Json -Depth 100))
+              [IO.File]::WriteAllText($notesPath, "# Changelog`n`n## [Unreleased]`n`n## [$version] - 2000-01-01`n`n### Added`n- Isolated upgrade fixture $version.`n")
               $output = Join-Path $env:RUNNER_TEMP "idleproject-fixtures/$version"
               pnpm exec electron-builder --win --x64 --publish never "--config.directories.output=$output"
               if ($LASTEXITCODE -ne 0) { throw "Fixture build failed: $version" }
             }
-          } finally { [IO.File]::WriteAllText($path, $original) }
-          git diff --exit-code -- package.json pnpm-lock.yaml
-          if ($LASTEXITCODE -ne 0) { throw 'Fixture build changed tracked version files' }
+          } finally {
+            [IO.File]::WriteAllText($path, $original)
+            [IO.File]::WriteAllText($notesPath, $originalNotes)
+          }
+          git diff --exit-code -- package.json pnpm-lock.yaml CHANGELOG.md
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture build changed tracked version or changelog files' }
       - name: Verify real Portable upgrade and rollback
         shell: pwsh
         run: node scripts/verify-upgrade.mjs (Join-Path $env:RUNNER_TEMP "idleproject-fixtures") --portable
-      - name: Verify real NSIS installation and upgrade
+      - name: Verify real NSIS installation, upgrade, restart and rollback
         shell: pwsh
         run: node scripts/verify-upgrade.mjs (Join-Path $env:RUNNER_TEMP "idleproject-fixtures") --nsis

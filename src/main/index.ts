@@ -52,7 +52,7 @@ import { CONSENT_FILE,REFRESH_FILE } from './extensions/pokeidle/consentStore'
 import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
 import { guardCatalogRestart, verifyCatalogRestart, type CatalogRestartPhase } from './catalogRestartVerify'
 import { verifyCoreSecurity } from './securityVerify'
-import { verifyUi } from './uiVerify'
+import { verifyUi, verifyUpgradeNotice } from './uiVerify'
 import { guardCacheVerify, verifyCacheMaintenance, verifyCacheRestart, type CacheVerifyPhase } from './cacheMaintenanceVerify'
 import { seedHubFixture } from './hubVerifyFixture'
 import { verifyPerformance } from './performanceVerify'
@@ -72,7 +72,7 @@ import {
 } from './appSession'
 import { stopSleepBlock, syncSleepBlock } from './sleepBlock'
 import { getUpdateStatus, handleUpdateCommand, startUpdater } from './updater'
-import { WhatsNewStore, releaseNotesForVersion } from './whatsNew'
+import { WhatsNewStore, installedWhatsNew } from './whatsNew'
 import {
   applyStage,
   clearAccountSession,
@@ -107,7 +107,7 @@ app.setName('IdleProject')
 
 const verifying = process.argv.includes('--verify-isolation')
 const upgradeArgs = process.argv.filter(arg => arg.startsWith('--verify-upgrade-'))
-const upgradePhase: UpgradePhase | undefined = upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-seed' ? 'seed' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-check' ? 'check' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-rollback' ? 'rollback' : undefined
+const upgradePhase: UpgradePhase | undefined = upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-seed' ? 'seed' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-check' ? 'check' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-reopen' ? 'reopen' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-rollback' ? 'rollback' : undefined
 if (upgradeArgs.length && (!verifying || !upgradePhase || process.env.IDLEPROJECT_VERIFY_RESULT !== '1')) throw new Error('Invalid isolated upgrade invocation')
 let upgradeFixture: ReturnType<typeof guardUpgradeProfile> | undefined
 const restartArgs=process.argv.filter(arg=>arg.startsWith('--verify-catalog-restart-'))
@@ -974,6 +974,21 @@ async function startPrimary(): Promise<void> {
       if (upgradePhase && upgradeFixture) {
         snapshot = await verifyUpgrade(upgradePhase, upgradeFixture)
         workspaceReady = true
+        if (!portable) {
+          whatsNewStore = await installedWhatsNew(app.getPath('userData'), app.getAppPath(), app.getVersion(), upgradePhase !== 'seed')
+          if (upgradePhase === 'check') {
+            const expected = 'Added:\n- Isolated upgrade fixture ' + app.getVersion() + '.'
+            if (whatsNewStore.pending?.version !== app.getVersion() || whatsNewStore.pending.notes !== expected) throw Error('Bundled upgrade notice mismatch')
+            bindAppSession({ getSnapshot: () => snapshot, iconPath })
+            installViewCallbacks()
+            registerIpc()
+            createWindow(false)
+            if (!mainWindow) throw Error('Upgrade verification shell unavailable')
+            await verifyUpgradeNotice(mainWindow, expected)
+            if (whatsNewStore.pending !== null) throw Error('Upgrade notice acknowledgement failed')
+          } else if (whatsNewStore.pending !== null) throw Error('Unexpected clean-install, restart or rollback notice')
+          console.log('Verified bundled notice ' + upgradePhase)
+        }
         beginQuit()
         return
       }
@@ -1045,9 +1060,7 @@ async function startPrimary(): Promise<void> {
   if (loaded.source === 'legacy-encrypted' || loaded.source === 'legacy-plain' || loaded.source === 'legacy-empty' || loaded.source === 'backup') await saveSnapshot(snapshot)
   workspaceReady = true
   if (app.isPackaged && process.platform === 'win32' && process.arch === 'x64' && !portable) {
-    whatsNewStore = new WhatsNewStore(app.getPath('userData'))
-    const changelog = await readBounded(join(app.getAppPath(), 'CHANGELOG.md'), 512 * 1024).catch(() => null)
-    await whatsNewStore.initialize(app.getVersion(), loaded.source !== 'new', changelog ? releaseNotesForVersion(changelog.toString('utf8'), app.getVersion()) : null)
+    whatsNewStore = await installedWhatsNew(app.getPath('userData'), app.getAppPath(), app.getVersion(), loaded.source !== 'new')
   }
   if (portable && snapshot.launchAtStartup) snapshot = { ...snapshot, launchAtStartup: false }
   bindAppSession({

@@ -8,7 +8,7 @@ import { applyAction, emptySnapshot } from '@shared/workspace'
 import type { WorkspaceSnapshot } from '@shared/types'
 import { loadSnapshot, saveSnapshot } from './persistence'
 
-export type UpgradePhase = 'seed' | 'check' | 'rollback'
+export type UpgradePhase = 'seed' | 'check' | 'reopen' | 'rollback'
 type Fixture = { nonce: string; first: string; second: string; portable: boolean }
 const origin = 'https://example.invalid'
 const ids = ['r6-account-a', 'r6-account-b']
@@ -28,7 +28,7 @@ export function guardUpgradeProfile(profile: string | undefined, portable: boole
   const data = JSON.parse(readFileSync(marker, 'utf8')) as Fixture
   if (data.nonce !== process.env.IDLEPROJECT_UPGRADE_NONCE || data.portable !== portable ||
       data.first !== '0.1.1-r6.1' || data.second !== '0.1.1-r6.2' ||
-      app.getVersion() !== (phase === 'check' ? data.second : data.first)) throw new Error('Upgrade fixture version or identity mismatch')
+      app.getVersion() !== (phase === 'check' || phase === 'reopen' ? data.second : data.first)) throw new Error('Upgrade fixture version or identity mismatch')
   return data
 }
 
@@ -42,11 +42,15 @@ export async function verifyUpgrade(phase: UpgradePhase, fixture: Fixture): Prom
     for (const id of ids) snapshot = applyAction(snapshot, { type: 'account/create', tabId, id, name: id })
     await saveSnapshot(snapshot)
     snapshot = applyAction(snapshot, { type: 'prefs/theme', theme: 'light' })
+    snapshot = applyAction(snapshot, { type: 'prefs/locale', locale: 'es' })
+    snapshot = applyAction(snapshot, { type: 'tab/layout', id: tabId, layout: 'columns' })
+    snapshot = applyAction(snapshot, { type: 'account/setMuted', id: ids[0], muted: true })
+    snapshot = applyAction(snapshot, { type: 'account/setZoom', id: ids[1], zoomFactor: 1.25 })
     await saveSnapshot(snapshot)
   } else {
     const previous = JSON.parse(await readFile(join(root, 'upgrade-seeded.json'), 'utf8'))
     if (previous.nonce !== fixture.nonce || previous.version !== fixture.first || loaded.source !== 'primary' ||
-        snapshot.theme !== 'light' || snapshot.tabs.length !== 1 || snapshot.tabs[0].id !== tabId ||
+        snapshot.theme !== 'light' || snapshot.locale !== 'es' || snapshot.tabs.length !== 1 || snapshot.tabs[0].id !== tabId || snapshot.tabs[0].layout !== 'columns' || snapshot.accounts[ids[0]]?.muted !== true || snapshot.accounts[ids[1]]?.zoomFactor !== 1.25 ||
         snapshot.tabs[0].accountOrder.join(',') !== ids.join(',') || Object.keys(snapshot.accounts).length !== 2 ||
         ids.some(id => snapshot.accounts[id]?.name !== id || snapshot.accounts[id]?.tabId !== tabId)) throw new Error('Persisted upgrade workspace mismatch')
     // Read the retained backup, without replacing it or recovering over the primary.
