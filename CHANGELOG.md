@@ -4,6 +4,16 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.38] - 2026-12-19
+
+### Added
+- Open the verified official Windows x64 Setup download directly from the update screen, with the official release page still available.
+- Show bundled release notes when a newer installed version opens with an existing profile, and remember the acknowledgement so the notice does not repeat.
+
+### Changed
+- Simplify in-place updates: install the new Setup over the existing installation using the same location and scope; keep the existing account and session profile.
+- Keep installation manual and publisher protections enabled. Back up your profile and exit IdleProject before running Setup. Portable, macOS and Linux retain their manual update paths.
+
 ## [0.4.37] - 2026-12-18
 
 ### Added
