@@ -40,7 +40,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Test sustained report gate
-        run: node --test scripts/performance-sustained-gate.test.mjs
+        run: node --test scripts/performance-sustained-gate.test.mjs scripts/performance-sustained-transition.test.mjs
       - name: Build disposable verification variant
         env:
           IDLEPROJECT_VERIFY_SUSTAINED_BUILD: '1'

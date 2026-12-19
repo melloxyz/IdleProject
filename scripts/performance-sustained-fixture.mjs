@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { liveViews } from '../src/main/views'
 import { collectMetrics } from '../src/main/metrics'
+import { createSustainedPhaseTracker } from './performance-sustained-transition.mjs'
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 const count = 4
@@ -68,19 +69,20 @@ export async function verifyPerformance(win) {
       assert.equal(win.isVisible(),name === 'visible')
       await checkAccounts()
       const before = await ticks()
-      collectMetrics(liveViews(),{accounts:current.accounts,shell}) // prime Electron CPU counters
+      const prime=collectMetrics(liveViews(),{accounts:current.accounts,shell}) // prime Electron CPU counters
+      const tracker=createSustainedPhaseTracker(prime)
       const started = performance.now(), samples = []
-      let metricsMessagesSent = 0
-      for (let i=0;i<120;i++) {
+      let metricsMessagesSent = 0, transition = null
+      while (!tracker.done) {
         const scheduled = performance.now()
         await wait(1000)
         const delayMs = Math.max(0,performance.now()-scheduled-1000)
         assert.equal(win.isVisible(),name === 'visible')
         const payload = collectMetrics(liveViews(),{accounts:current.accounts,shell})
-        assert.ok(payload.measurement.coverage.cpuComplete && payload.aggregate.cpu!==null && payload.aggregate.memoryBytes!==null,'Incomplete benchmark process sample')
+        const {kind,...timing}=tracker.observe(payload)
         // Verification startup bypasses the normal scheduler. Exercise its
-        // same metrics IPC only in the visible phase; hidden sampling is test instrumentation.
-        if (name === 'visible') {
+        // metrics IPC only for complete visible samples; hidden sampling is instrumentation.
+        if (kind==='complete' && name === 'visible') {
           shell.send('idleproject:metrics',payload)
           metricsMessagesSent++
         }
@@ -88,13 +90,22 @@ export async function verifyPerformance(win) {
         const snapshot = await run('window.idleproject.getState()')
         const ipcMs = performance.now()-ipcStart
         assert.ok(items.every(([id])=>snapshot.accounts[id]?.status==='running'))
-        samples.push({cpu:payload.aggregate.cpu,workingSetMiB:payload.aggregate.memoryBytes/1048576,ipcMs,delayMs})
+        const sample={...timing,cpu:kind==='complete'?payload.aggregate.cpu:null,workingSetMiB:payload.aggregate.memoryBytes/1048576,ipcMs,delayMs}
+        if(kind==='complete') samples.push(sample)
+        else {
+          transition=sample
+          console.log('Sustained GPU transition observed: '+JSON.stringify({phase:name,...sample}))
+        }
       }
+      const {attemptCount,transitionProof}=tracker.finish()
+      assert.equal(samples.length,120)
+      assert.equal(Boolean(transition),Boolean(transitionProof))
+      if(transition)transition={...transition,proof:transitionProof}
       const after = await ticks()
       const elapsedMs = performance.now()-started
       await checkAccounts()
-      phases.push({name,elapsedMs,minTicks:Math.min(...after.map((v,i)=>v-before[i])),metricsMessagesSent,samples})
-      console.log('Sustained fixture completed: '+name+'; 120 samples')
+      phases.push({name,elapsedMs,minTicks:Math.min(...after.map((v,i)=>v-before[i])),metricsMessagesSent,attemptCount,samples,transition})
+      console.log('Sustained fixture completed: '+name+'; 120 complete samples; '+attemptCount+' attempts')
     }
     // Validate actual renderer text outside the timed measurement phases.
     // Send known payloads over the existing main-to-renderer metrics IPC.
@@ -125,6 +136,6 @@ export async function verifyPerformance(win) {
     assert.equal(liveViews().size,0)
     await until(async()=>Object.keys((await readLabels()).accounts).length===0,'closed accounts remove metric labels')
     console.log('Renderer metric IPC verified: four accounts, changed labels, unrelated account labels, GPU availability, missing metrics and closed accounts')
-    await writeFile(join(app.getPath('userData'),'performance-result.json'),JSON.stringify({schemaVersion:1,sessionCount:count,phases}))
+    await writeFile(join(app.getPath('userData'),'performance-result.json'),JSON.stringify({schemaVersion:2,sessionCount:count,phases}))
   } finally {server.closeAllConnections();server.close()}
 }
