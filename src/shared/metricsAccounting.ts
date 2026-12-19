@@ -323,6 +323,16 @@ export class MetricsAccumulator {
     const gpu=sum(bucketRows.gpu)
     const processComplete=normalized.rejectedRows===0 && normalized.duplicateRows===0 && processes.length>0 && totals.memoryBytes!==null
     const cpuComplete=processComplete && processes.every(row=>row.cpu!==null) && totals.cpu!==null
+    // Diagnostic copy only: classify rejected rows and new process samples; no PID, account ID, names, URL or raw process values emitted.
+    if (!cpuComplete || !processComplete) {
+      const allowed=(value:unknown)=>typeof value==='string' && processTypes.includes(value as ProcessType)?value:'invalid'
+      console.error('UP3_DIAG_METRICS '+JSON.stringify({
+        sequence:this.sequence+1,monotonicDeltaMs:this.lastMonotonic===null?null:input.monotonicMs-this.lastMonotonic,
+        gap,warmup,processComplete,cpuComplete,rejectedRows:normalized.rejectedRows,duplicateRows:normalized.duplicateRows,
+        rows:input.rows.map(row=>({type:allowed(row?.type),idValid:positiveId(row?.pid),creationValid:nonnegative(row?.creationTime)&&row?.creationTime!==0,cpuValid:nonnegative(row?.cpu?.percentCPUUsage),workingSetValid:asBytes(row?.memory?.workingSetSize)!==null})),
+        processes:processes.map(row=>({type:row.type,bucket:row.bucket,newIdentity:!this.previousKeys.has(row.key),cpuMissing:row.cpu===null,ramMissing:row.memoryBytes===null}))
+      }))
+    }
     const accountComplete=invalidAccounts===0 && runningAccounts===attributedAccounts && !shellUncertain && !otherUnknown
     const coverage:Coverage={
       complete:processComplete && cpuComplete && accountComplete,processComplete,cpuComplete,accountComplete,

@@ -1050,6 +1050,12 @@ async function startPrimary(): Promise<void> {
       } else app.exit(code)
     } catch (error) {
       console.error('Isolation verification failed', error)
+      // Verification-only diagnostics to the already isolated synthetic profile, never to regular app data.
+      if (process.env.IDLEPROJECT_VERIFY_RESULT === '1') {
+        const message=error instanceof Error?error.message:'unknown'
+        const safeLabel=/^(?:E2E(?::| timeout:) |Upgrade UI timeout: )[A-Za-z0-9 ._()/-]{1,110}$/.test(message)?message:'unclassified verification failure'
+        await writeFile(join(app.getPath('userData'),'up3-verification-diagnostic.json'),JSON.stringify({stage:'isolated verification',label:safeLabel,portable})).catch(()=>{})
+      }
       app.exit(1)
     }
     return

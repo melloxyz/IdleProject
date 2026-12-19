@@ -77,6 +77,9 @@ export async function verifyPerformance(win) {
         const delayMs = Math.max(0,performance.now()-scheduled-1000)
         assert.equal(win.isVisible(),name === 'visible')
         const payload = collectMetrics(liveViews(),{accounts:current.accounts,shell})
+        if (!payload.measurement.coverage.cpuComplete || payload.aggregate.cpu===null || payload.aggregate.memoryBytes===null) {
+          console.error('UP3_DIAG_SUSTAINED '+JSON.stringify({phase:name,sample:i+1,delayMs,elapsedMs:performance.now()-started,coverage:payload.measurement.coverage,gap:payload.measurement.gap,state:payload.measurement.state,cpuMissing:payload.aggregate.cpu===null,ramMissing:payload.aggregate.memoryBytes===null,processClasses:payload.measurement.processes.map(p=>({type:p.type,bucket:p.bucket,cpuMissing:p.cpu===null,ramMissing:p.memoryBytes===null}))}))
+        }
         assert.ok(payload.measurement.coverage.cpuComplete && payload.aggregate.cpu!==null && payload.aggregate.memoryBytes!==null,'Incomplete benchmark process sample')
         // Verification startup bypasses the normal scheduler. Exercise its
         // same metrics IPC only in the visible phase; hidden sampling is test instrumentation.

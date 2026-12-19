@@ -39,6 +39,21 @@ try {
       child.once('error', reject)
       child.once('exit', ok)
     })
+    try {
+    if (process.env.IDLEPROJECT_UP3_DIAG_DIR) {
+      const out=resolve(process.env.IDLEPROJECT_UP3_DIAG_DIR)
+      const files={}
+      for (const name of ['up3-verification-diagnostic.json','up3-native-capture-diagnostic.json']) {
+        try {await copyFile(join(profile,name),join(out,name));files[name]=true}
+        catch (error) {files[name]=false;if(error.code!=='ENOENT')throw error}
+      }
+      let isolationResultPresent=false
+      try {await readFile(join(profile,'isolation-result.json'),'utf8');isolationResultPresent=true}catch{/* no result file after a failed verification */}
+      const diagnostic={portable,code,timedOut,isolationResultPresent,files}
+      console.log('UP3_DIAG_WRAPPER '+JSON.stringify(diagnostic))
+      await import('node:fs/promises').then(({writeFile})=>writeFile(join(out,'portable-wrapper-result.json'),JSON.stringify(diagnostic)))
+    }
+    }catch{console.error('UP3_DIAG_WRAPPER unavailable')}
     if (timedOut) throw new Error('Electron smoke exceeded aggregate deadline: ' + deadlineMs + 'ms')
     if (code !== 0) throw new Error('Electron smoke exit: ' + code)
     const result = JSON.parse(await readFile(join(profile, 'isolation-result.json'), 'utf8'))

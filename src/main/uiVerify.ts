@@ -699,10 +699,19 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       assert(await secondContents.executeJavaScript('document.body.dataset.captureClicks==="1"'),'single native click')
       await wait(3100)
       await clickNative('continuousCapture')
-      await until(()=>run('document.querySelector("[data-native-setting=continuousCapture]")?.dataset.state==="true"&&document.querySelector("[data-native-setting=captureUntilCaught]")?.dataset.state==="false"'),'native mutually exclusive capture')
+      // UP3 isolated diagnostic only: on failure record synthetic native checks and renderer projection.
+      const recordCaptureFailure=async(label:string)=>{
+        const native=await secondContents.executeJavaScript(`(()=>({untilCaught:document.querySelector('#auto-ball-captura')?.checked??null,continuous:document.querySelector('#auto-ball-sem-parar')?.checked??null,visible:document.querySelector('#p-auto')?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})??false,clickCount:Number(document.body.dataset.captureClicks??-1)}))()`).catch(()=>null)
+        const rendered=await run(`(()=>({visible:document.visibilityState,busy:document.querySelector('[data-testid=companion-panel]')?.getAttribute('aria-busy')??null,interval:document.querySelector('[data-companion-action=interval]')?.value??null,outcome:document.querySelector('[data-automation-outcome]')?.dataset.automationOutcome??null,controls:[...document.querySelectorAll('[data-native-control]')].map(b=>({key:b.dataset.nativeControl,disabled:b.disabled,checked:b.getAttribute('aria-checked')})),states:[...document.querySelectorAll('[data-native-setting]')].map(e=>({key:e.dataset.nativeSetting,state:e.dataset.state}))}))()`).catch(()=>null)
+        const current=await state().catch(()=>null)
+        const diagnostic={label,native,rendered,activeTabIsCompanion:current?.activeTabId===pcB.tabId,accountRunning:current?.accounts[pcB.id]?.status==='running',viewVisible:liveViews().get(pcB.id)?.visible??null,trace:await run('window.__pf2CompanionTrace?.events??[]').catch(()=>[])}
+        console.error('UP3_DIAG_NATIVE_CAPTURE '+JSON.stringify(diagnostic))
+        await writeFile(join(app.getPath('userData'),'up3-native-capture-diagnostic.json'),JSON.stringify(diagnostic)).catch(()=>{})
+      }
+      try {await until(()=>run('document.querySelector("[data-native-setting=continuousCapture]")?.dataset.state==="true"&&document.querySelector("[data-native-setting=captureUntilCaught]")?.dataset.state==="false"'),'native mutually exclusive capture')} catch(error){await recordCaptureFailure("native mutually exclusive capture").catch(()=>{});throw error}
       await wait(3100)
       await clickNative('continuousCapture')
-      await until(()=>run('document.querySelector("[data-native-setting=continuousCapture]")?.dataset.state==="false"'),'capture disabled observed')
+      try {await until(()=>run('document.querySelector("[data-native-setting=continuousCapture]")?.dataset.state==="false"'),'capture disabled observed')} catch(error){await recordCaptureFailure("capture disabled observed").catch(()=>{});throw error}
       assert(await secondContents.executeJavaScript('document.body.dataset.captureClicks==="3"'),'exactly three confirmed native clicks')
       await secondContents.executeJavaScript('document.querySelector("#tr-ativos").remove()')
       await until(()=>run('document.querySelector("[data-native-control=captureUntilCaught]")?.disabled===true'),'missing VIP blocks activation')
