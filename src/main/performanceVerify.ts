@@ -70,6 +70,13 @@ export async function verifyPerformance(win: BrowserWindow): Promise<void> {
           for(let j=0;j<10;j++) await dispatch({type:'account/activate',id:latest.tabs[0].activeAccountId})
           await wait(1000)
           const payload=collectMetrics(liveViews(),{accounts:current.accounts,shell:contents})
+          // Supplemental hosted evidence only: no extra sampling or changed acceptance.
+          console.log('NATIVE_CAPABILITIES '+JSON.stringify({
+            count,index:i,state:payload.measurement.state,coverage:payload.measurement.coverage,
+            capabilities:payload.measurement.capabilities,systemMemory:payload.measurement.systemMemory,
+            aggregate:payload.aggregate,privateRows:payload.measurement.processes.filter(row=>row.privateBytes!==null).length,
+            gpuRows:payload.measurement.processes.filter(row=>row.type==='GPU').length
+          }))
           if(!payload.measurement.coverage.cpuComplete || payload.aggregate.cpu===null || payload.aggregate.memoryBytes===null)throw Error('Incomplete benchmark process sample')
           samples.push({...payload.aggregate,cpu:payload.aggregate.cpu,memoryBytes:payload.aggregate.memoryBytes})
         }

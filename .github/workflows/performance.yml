@@ -1,33 +1,41 @@
-name: Performance baseline
+name: PF5 supplemental native validation
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/performance.yml'
-      - 'scripts/verify-performance.mjs'
-      - 'scripts/record-performance-environment.ps1'
-      - 'scripts/performance-baseline-gate*.mjs'
-      - 'src/main/**'
-      - 'src/preload/**'
-      - 'src/renderer/**'
-      - 'src/shared/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'electron.vite.config.ts'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: performance-${{ github.ref }}
-  cancel-in-progress: true
+  group: pf5-native-validation-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
-  baseline:
-    name: Synthetic performance / Windows
-    runs-on: windows-2025
-    timeout-minutes: 15
+  native:
+    name: Native metric capability and cache / ${{ matrix.id }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: linux-x64, os: ubuntu-24.04, arch: x86_64 }
+          - { id: mac-x64, os: macos-15-intel, arch: x86_64 }
+          - { id: mac-arm64, os: macos-15, arch: arm64 }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Assert exact candidate ancestry and fixture-only diff
+        shell: bash
+        run: |
+          base=abb4e68e7f83bbe8b57d66ad5f482f1e2eec4ef4
+          test "$(git rev-parse HEAD^)" = "$base"
+          expected=$(printf '%s\n' .github/workflows/performance.yml scripts/verify-native-capability-evidence.mjs src/main/performanceVerify.ts)
+          test "$(git diff --name-only "$base" HEAD)" = "$expected"
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          git diff --check "$base" HEAD
+          mkdir -p native-evidence
+          git diff "$base" HEAD > native-evidence/fixture-diff.txt
+          printf '%s\n' "$base" "$(git rev-parse HEAD)" > native-evidence/source-identities.txt
+          uname -a > native-evidence/runner.txt
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10.34.0
@@ -36,32 +44,45 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm check:private
       - run: pnpm build
-      - name: Record runner context
-        shell: pwsh
-        run: ./scripts/record-performance-environment.ps1 -Scenario short
-      - name: Test the benchmark regression gate
-        run: node --test scripts/performance-baseline-gate.test.mjs
-      - name: Measure isolated 1, 2, 4 and 8 sessions
-        run: pnpm verify:performance performance-baseline.json
-      - name: Enforce core regression budgets
-        run: node scripts/performance-baseline-gate.mjs performance-baseline.json
-      - name: Verify and summarize benchmark
-        shell: pwsh
+      - name: Prepare native fixture environment
+        id: ready
+        shell: bash
         run: |
-          $rows = Get-Content performance-baseline.json -Raw | ConvertFrom-Json
-          $summary = @('','### Synthetic loopback sessions','CPU reported by Electron; summed working set can count shared pages more than once. GPU process CPU/RAM are not hardware GPU utilization/VRAM. Hosted runner is not comparable to the owner PC.','', '| Sessions | CPU (%) | Working set (MiB) | GPU process CPU (%) | GPU process RAM (MiB) | Min timer ticks | Hidden ticks | Native calls (visible / bounds / attach / mute / zoom) |','|---:|---:|---:|---:|---:|---:|---:|---:|')
-          foreach ($r in $rows) {
-            $summary += "| $($r.count) | $([math]::Round($r.cpu,3)) | $([math]::Round($r.workingSetMiB,1)) | $([math]::Round($r.gpuProcessCpu,3)) | $([math]::Round($r.gpuProcessWorkingSetMiB,1)) | $($r.minTicks) | $($r.hiddenTicks) | $($r.nativeCalls.visible) / $($r.nativeCalls.bounds) / $($r.nativeCalls.attach) / $($r.nativeCalls.mute) / $($r.nativeCalls.zoom) |"
-          }
-          $summary | Add-Content -Path $env:GITHUB_STEP_SUMMARY
-
-      - name: Upload reproducible benchmark evidence
+          node --version >> native-evidence/runner.txt
+          node -e 'console.log(require("electron"))' >> native-evidence/runner.txt
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            helper="$(dirname "$(node -p 'require("electron")')")/chrome-sandbox"
+            test -f "$helper"
+            sudo chown root:root "$helper"
+            sudo chmod 4755 "$helper"
+            test "$(stat -c '%u:%g:%a' "$helper")" = '0:0:4755'
+          fi
+      - name: Original synthetic benchmark and capability evidence
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a pnpm verify:performance native-evidence/short.json 2>&1 | tee native-evidence/metrics.log
+          else
+            pnpm verify:performance native-evidence/short.json 2>&1 | tee native-evidence/metrics.log
+          fi
+          node scripts/performance-baseline-gate.mjs native-evidence/short.json | tee native-evidence/baseline-gate.txt
+          node scripts/verify-native-capability-evidence.mjs native-evidence/metrics.log native-evidence/capabilities.json | tee native-evidence/capability-gate.txt
+      - name: Original PF3 native cache and restart verification
+        if: ${{ !cancelled() && steps.ready.conclusion == 'success' }}
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a node scripts/verify-cache-maintenance.mjs 2>&1 | tee native-evidence/cache.log
+          else
+            node scripts/verify-cache-maintenance.mjs 2>&1 | tee native-evidence/cache.log
+          fi
+      - name: Archive native evidence (including failure logs)
+        if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: performance-short-evidence
-          path: |
-            performance-environment.json
-            performance-baseline.json
-          if-no-files-found: error
+          name: pf5-native-${{ matrix.id }}
+          path: native-evidence/
           retention-days: 90
+          if-no-files-found: error
