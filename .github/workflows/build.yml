@@ -1,32 +1,32 @@
-name: Build distribution
+name: UP3 diagnostic - native smoke
 on:
-  workflow_call:
   workflow_dispatch:
     inputs:
       upgrade_probe:
-        description: Run isolated Windows upgrade fixtures instead of distribution
+        description: Disabled for diagnostic branch
         type: boolean
         default: false
       upgrade_stable_probe:
-        description: Run synthetic stable Mod continuity and interrupted NSIS recovery fixtures
+        description: Disabled for diagnostic branch
         type: boolean
         default: false
 permissions:
   contents: read
+concurrency:
+  group: up3-diagnostic-native-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   package:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.upgrade_probe && !inputs.upgrade_stable_probe)
-    name: Package / ${{ matrix.id }}
+    if: github.repository == 'melloxyz/IdleProject' && github.ref == 'refs/heads/diagnostic/up3-runner-1fe644e' && !inputs.upgrade_probe && !inputs.upgrade_stable_probe
+    name: Diagnostic native / ${{ matrix.id }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { id: win-x64, os: windows-2025, target: win, arch: x64 }
-          - { id: mac-x64, os: macos-15-intel, target: mac, arch: x64 }
-          - { id: mac-arm64, os: macos-15, target: mac, arch: arm64 }
-          - { id: linux-x64, os: ubuntu-24.04, target: linux, arch: x64 }
+          - { id: win-portable-x64, os: windows-2025 }
+          - { id: mac-arm64, os: macos-15 }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -41,164 +41,52 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:private
-      - run: pnpm lint
-      - run: pnpm test
-      - run: pnpm typecheck
       - run: pnpm build
-      - name: Package without publishing
-        shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
-          ARCH: ${{ matrix.arch }}
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: pnpm exec electron-builder "--$TARGET" "--$ARCH" --publish never
-      - name: Windows packaged application and real Portable smoke
+      - name: Build disposable Windows Portable only
         if: runner.os == 'Windows'
         shell: bash
-        run: |
-          node scripts/verify-isolation.mjs dist/win-unpacked/IdleProject.exe
-          node scripts/verify-isolation.mjs "$(find dist -maxdepth 1 -name '*-portable-x64.exe' -print -quit)" --portable
-      - name: Configure packaged Electron sandbox on Linux runner
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          helper="dist/linux-unpacked/chrome-sandbox"
-          test -f "$helper"
-          sudo chown root:root "$helper"
-          sudo chmod 4755 "$helper"
-          test "$(stat -c '%u:%g:%a' "$helper")" = "0:0:4755"
-      - name: Linux packaged application smoke
-        if: runner.os == 'Linux'
-        run: xvfb-run -a node scripts/verify-isolation.mjs dist/linux-unpacked/idleproject
-      - name: macOS packaged application smoke
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm exec electron-builder --win portable --x64 --publish never
+      - name: Build disposable macOS ARM64 package
         if: runner.os == 'macOS'
         shell: bash
         env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          case "$ARCH" in
-            x64) app="dist/mac/IdleProject.app"; expected="x86_64" ;;
-            arm64) app="dist/mac-arm64/IdleProject.app"; expected="arm64" ;;
-            *) echo "Unsupported macOS architecture: $ARCH" >&2; exit 1 ;;
-          esac
-          executable="$app/Contents/MacOS/IdleProject"
-          test -x "$executable"
-          actual="$(lipo -archs "$executable")"
-          echo "Smoke executable: $executable; architecture: $actual; runner: $(uname -m)"
-          test "$actual" = "$expected"
-          test "$(uname -m)" = "$expected"
-          node scripts/verify-isolation.mjs "$executable"
-      - name: Collect distribution and SBOM
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm exec electron-builder --mac --arm64 --publish never
+      - name: Prepare isolated diagnostic output
+        shell: bash
+        run: mkdir -p diagnostics
+      - name: Real Windows Portable smoke
+        if: runner.os == 'Windows'
         shell: bash
         env:
-          PLATFORM_ID: ${{ matrix.id }}
+          IDLEPROJECT_UP3_DIAG_DIR: ${{ github.workspace }}/diagnostics
         run: |
-          node scripts/release-assets.mjs collect "$PLATFORM_ID"
-          pnpm list --depth Infinity --json | node scripts/sbom.mjs "release-assets/sbom-$PLATFORM_ID.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+          portable="$(find dist -maxdepth 1 -name '*-portable-x64.exe' -print -quit)"
+          test -f "$portable"
+          node scripts/verify-isolation.mjs "$portable" --portable
+      - name: macOS ARM64 packaged application smoke
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          IDLEPROJECT_UP3_DIAG_DIR: ${{ github.workspace }}/diagnostics
+        run: |
+          executable="dist/mac-arm64/IdleProject.app/Contents/MacOS/IdleProject"
+          test -x "$executable"
+          actual="$(lipo -archs "$executable")"
+          echo "Smoke architecture: $actual; runner: $(uname -m)"
+          test "$actual" = arm64
+          test "$(uname -m)" = arm64
+          node scripts/verify-isolation.mjs "$executable"
+      - name: Archive only allowlisted synthetic diagnostic reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-${{ matrix.id }}
-          path: release-assets/*
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
-
-  verify:
-    name: Verify distribution metadata
-    needs: package
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: release-*
-          path: release-assets
-          merge-multiple: true
-      - run: node scripts/release-assets.mjs finalize
-      - name: Independently verify checksums
-        run: cd release-assets && sha256sum -c SHA256SUMS.txt
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: distribution-metadata
+          name: up3-diagnostic-native-${{ matrix.id }}
           path: |
-            release-assets/release-notes.*
-            release-assets/update-*.json
-            release-assets/*.yml
-            release-assets/SHA256SUMS.txt
-          if-no-files-found: error
+            diagnostics/portable-wrapper-result.json
+            diagnostics/up3-verification-diagnostic.json
+            diagnostics/up3-native-capture-diagnostic.json
+          if-no-files-found: warn
           retention-days: 7
-          overwrite: true
-
-  upgrade-fixture:
-    name: Real Windows upgrade fixtures
-    if: github.event_name == 'workflow_dispatch' && (inputs.upgrade_probe || inputs.upgrade_stable_probe) && github.repository == 'melloxyz/IdleProject'
-    runs-on: windows-2025
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 10.34.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check:private
-      - run: pnpm lint
-      - run: pnpm test
-      - run: pnpm typecheck
-      - run: pnpm build
-      - name: Build two local-only fixture versions
-        shell: pwsh
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          STABLE_FIXTURES: "${{ inputs.upgrade_stable_probe }}"
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $path = (Resolve-Path package.json).Path
-          $original = [IO.File]::ReadAllText($path)
-          $notesPath = (Resolve-Path CHANGELOG.md).Path
-          $originalNotes = [IO.File]::ReadAllText($notesPath)
-          try {
-            $versions = if ($env:STABLE_FIXTURES -eq 'true') { @('0.4.901','0.4.902') } else { @('0.1.1-r6.1','0.1.1-r6.2') }
-            foreach ($version in $versions) {
-              $package = $original | ConvertFrom-Json
-              $package.version = $version
-              [IO.File]::WriteAllText($path, ($package | ConvertTo-Json -Depth 100))
-              [IO.File]::WriteAllText($notesPath, "# Changelog`n`n## [Unreleased]`n`n## [$version] - 2000-01-01`n`n### Added`n- Isolated upgrade fixture $version.`n")
-              $output = Join-Path $env:RUNNER_TEMP "idleproject-fixtures/$version"
-              pnpm exec electron-builder --win --x64 --publish never "--config.directories.output=$output"
-              if ($LASTEXITCODE -ne 0) { throw "Fixture build failed: $version" }
-            }
-          } finally {
-            [IO.File]::WriteAllText($path, $original)
-            [IO.File]::WriteAllText($notesPath, $originalNotes)
-          }
-          git diff --exit-code -- package.json pnpm-lock.yaml CHANGELOG.md
-          if ($LASTEXITCODE -ne 0) { throw 'Fixture build changed tracked version or changelog files' }
-      - name: Verify real Portable upgrade and rollback
-        shell: pwsh
-        env:
-          STABLE_FIXTURES: "${{ inputs.upgrade_stable_probe }}"
-        run: |
-          $fixtureArgs = @(if ($env:STABLE_FIXTURES -eq 'true') { '--stable' })
-          node scripts/verify-upgrade.mjs (Join-Path $env:RUNNER_TEMP "idleproject-fixtures") --portable @fixtureArgs
-      - name: Verify real NSIS installation, upgrade, restart and rollback
-        shell: pwsh
-        env:
-          STABLE_FIXTURES: "${{ inputs.upgrade_stable_probe }}"
-        run: |
-          $fixtureArgs = @(if ($env:STABLE_FIXTURES -eq 'true') { '--stable' })
-          node scripts/verify-upgrade.mjs (Join-Path $env:RUNNER_TEMP "idleproject-fixtures") --nsis @fixtureArgs
