@@ -27,6 +27,11 @@ const shared = new Set<MessageKey>([
 ])
 
 const frozenEn: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans' | 'updates' | 'updateCheck' | 'updateDownload' | 'updateInstall' | 'updateRetry' | 'updateCancelling' | 'updateOpenRelease' | 'updateManualHint' | 'updateChecking' | 'updateCurrent' | 'updateAvailable' | 'updateDownloaded' | 'updateDeferred' | 'updateInstalling' | 'updateDevelopment' | 'updateManualPackage' | 'updateNotConfigured' | 'updateIdle' | 'updateCheckError' | 'updateDownloadError' | 'updateInstallError' | 'updateInstalledVersion' | 'updateNotes' | 'updateConsent'>, string> = {
+  updateOpenSetup: "Download Setup",
+  updateSetupHint: "Download the official Setup. Verify the package, back up your profile, exit IdleProject (including the tray), then run Setup over the existing installation. Do not uninstall first.",
+  whatsNewTitle: "What's new",
+  whatsNewContinue: "Continue",
+  whatsNewSaveError: "Could not save acknowledgement. Try again.",
   supportTitle: "Help & Support",
   supportQuestion: "How can we help?",
   supportHelp: "I need help",
@@ -254,6 +259,11 @@ const frozenEn: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans' | 'update
 }
 
 const frozenPt: Record<Exclude<MessageKey, 'localeEs' | 'localeZhHans' | 'updates' | 'updateCheck' | 'updateDownload' | 'updateInstall' | 'updateRetry' | 'updateCancelling' | 'updateOpenRelease' | 'updateManualHint' | 'updateChecking' | 'updateCurrent' | 'updateAvailable' | 'updateDownloaded' | 'updateDeferred' | 'updateInstalling' | 'updateDevelopment' | 'updateManualPackage' | 'updateNotConfigured' | 'updateIdle' | 'updateCheckError' | 'updateDownloadError' | 'updateInstallError' | 'updateInstalledVersion' | 'updateNotes' | 'updateConsent'>, string> = {
+  updateOpenSetup: "Baixar instalador",
+  updateSetupHint: "Baixe o Setup oficial. Verifique o pacote, fa\u00e7a backup do perfil, encerre o IdleProject (inclusive na bandeja) e execute o Setup sobre a instala\u00e7\u00e3o existente. N\u00e3o desinstale antes.",
+  whatsNewTitle: "Novidades da vers\u00e3o",
+  whatsNewContinue: "Continuar",
+  whatsNewSaveError: "N\u00e3o foi poss\u00edvel salvar a confirma\u00e7\u00e3o. Tente novamente.",
   supportTitle: "Ajuda e suporte",
   supportQuestion: "Como podemos ajudar?",
   supportHelp: "Preciso de ajuda",

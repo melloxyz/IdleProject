@@ -72,6 +72,7 @@ import {
 } from './appSession'
 import { stopSleepBlock, syncSleepBlock } from './sleepBlock'
 import { getUpdateStatus, handleUpdateCommand, startUpdater } from './updater'
+import { WhatsNewStore, releaseNotesForVersion } from './whatsNew'
 import {
   applyStage,
   clearAccountSession,
@@ -144,6 +145,7 @@ const preloadPath = fileURLToPath(new URL('../preload/index.cjs', import.meta.ur
 const gotTheLock = app.requestSingleInstanceLock()
 
 let mainWindow: BrowserWindow | null = null
+let whatsNewStore: WhatsNewStore | undefined
 const openSecurityPolicy=createSecurityPolicyOpener({
   allowed:()=>!!mainWindow&&!mainWindow.isDestroyed()&&!importing&&!quitPending&&!updatePreparing,
   open:url=>shell.openExternal(url)
@@ -926,6 +928,8 @@ function registerIpc(): void {
   trustedHandle('idleproject:invalidateSupportReport',()=>supportReview.invalidate())
   trustedHandle('idleproject:portable', () => portable)
   trustedHandle('idleproject:getUpdateStatus', getUpdateStatus)
+  trustedHandle('idleproject:getWhatsNew', () => whatsNewStore?.pending ?? null)
+  trustedHandle('idleproject:ackWhatsNew', () => whatsNewStore?.acknowledge() ?? false)
   trustedHandle('idleproject:updateCommand', (command) => {
     if (!validateCommand('update', command)) rejectPayload()
     return handleUpdateCommand(command as UpdateCommand)
@@ -983,6 +987,10 @@ async function startPrimary(): Promise<void> {
         bindAppSession({ getSnapshot: () => snapshot, iconPath })
         installViewCallbacks()
         if (process.env.IDLEPROJECT_VERIFY_PERFORMANCE !== '1') await seedHubFixture(app.getPath('userData'))
+        if (!restartPhase && !cachePhase && process.env.IDLEPROJECT_VERIFY_PERFORMANCE !== '1') {
+          whatsNewStore = new WhatsNewStore(app.getPath('userData'))
+          await whatsNewStore.initialize(app.getVersion(), true, 'Added:\n- Isolated release notice fixture.')
+        }
         registerIpc()
         createWindow(false)
         if (!mainWindow) throw new Error('Verification shell unavailable')
@@ -1036,6 +1044,11 @@ async function startPrimary(): Promise<void> {
   // Persist a validated legacy migration before running views; original files remain intact.
   if (loaded.source === 'legacy-encrypted' || loaded.source === 'legacy-plain' || loaded.source === 'legacy-empty' || loaded.source === 'backup') await saveSnapshot(snapshot)
   workspaceReady = true
+  if (app.isPackaged && process.platform === 'win32' && process.arch === 'x64' && !portable) {
+    whatsNewStore = new WhatsNewStore(app.getPath('userData'))
+    const changelog = await readBounded(join(app.getAppPath(), 'CHANGELOG.md'), 512 * 1024).catch(() => null)
+    await whatsNewStore.initialize(app.getVersion(), loaded.source !== 'new', changelog ? releaseNotesForVersion(changelog.toString('utf8'), app.getVersion()) : null)
+  }
   if (portable && snapshot.launchAtStartup) snapshot = { ...snapshot, launchAtStartup: false }
   bindAppSession({
     getSnapshot: () => snapshot,

@@ -80,6 +80,8 @@ const api: IdleProjectAPI = {
     return () => ipcRenderer.removeListener('idleproject:update', listen)
   },
   getUpdateStatus: () => ipcRenderer.invoke('idleproject:getUpdateStatus'),
+  getWhatsNew: () => ipcRenderer.invoke('idleproject:getWhatsNew'),
+  ackWhatsNew: () => ipcRenderer.invoke('idleproject:ackWhatsNew'),
   updateCommand: (command: UpdateCommand) => ipcRenderer.invoke('idleproject:updateCommand', command)
 }
 

@@ -48,6 +48,11 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     server.listen(0,'127.0.0.1');await once(server,'listening')
     const address=server.address();assert(address&&typeof address!=='string','fixture address')
     const url='http://127.0.0.1:'+address.port+'/'
+    await until(()=>run('Boolean(document.querySelector("[data-testid=whats-new-notes]"))'),'bundled release notice fixture')
+    assert(await run('document.querySelector("[data-testid=whats-new-notes]").textContent.includes("Isolated release notice fixture.")'),'release notice text')
+    await click('whatsNewContinue','[role=dialog]')
+    await until(()=>run('!document.querySelector("[data-testid=whats-new-notes]")'),'release notice acknowledged')
+    assert(await run('window.idleproject.getWhatsNew().then(v=>v===null)'),'release notice cleared in main')
     await until(()=>run('Boolean(document.querySelector("#games-hub") && !document.querySelector("[role=dialog]"))'),'initial Catalog')
     const openPerformance=async()=>{await until(()=>run('(()=>{const b=document.querySelector("[data-app-page=performance]");if(!b)return false;b.click();return true})()'),'open Performance');await until(()=>run('Boolean(document.querySelector("[data-testid=performance-page]"))'),'Performance mounted')}
     const escapePerformance=async()=>{await run('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');await until(()=>run('!document.querySelector("[data-testid=performance-page]")'),'Performance Escape')}

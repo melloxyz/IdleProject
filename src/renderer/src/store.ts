@@ -4,7 +4,7 @@ import type { CatalogEntry } from '@shared/catalog/types'
 import { initialPage, nextPage, requestedPage, type AppPage, type ModsSection } from '@shared/catalog/appPage'
 import type { ShortcutCommand } from '@shared/shortcuts'
 import type { MetricsPayload, NavigationState, WorkspaceSnapshot } from '@shared/types'
-import type { UpdateStatus } from '@shared/updateStatus'
+import type { UpdateStatus, WhatsNew } from '@shared/updateStatus'
 import type { RuntimeIssue } from '@shared/resilience'
 import type { SupportContext } from '@shared/support'
 import { activeAccount, emptySnapshot, type WorkspaceAction } from '@shared/workspace'
@@ -23,6 +23,7 @@ export type DialogKind =
   | { id: 'catalog-open'; entry: CatalogEntry; revision: number }
   | { id: 'account-rename'; accountId: string }
   | { id: 'settings'; tab?: 'updates' }
+  | { id: 'whats-new'; notice: WhatsNew }
   | { id: 'support'; context?: SupportContext; returnFocus?: HTMLElement }
   | {
       id: 'confirm'

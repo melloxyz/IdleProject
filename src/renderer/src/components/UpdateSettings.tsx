@@ -7,7 +7,7 @@ import { useAppStore } from '../store'
 
 const labels: Record<UpdateCommand, MessageKey> = {
   check: 'updateCheck', download: 'updateDownload', apply: 'updateInstall',
-  later: 'updateLater', retry: 'updateRetry', cancel: 'cancel', 'open-release': 'updateOpenRelease'
+  later: 'updateLater', retry: 'updateRetry', cancel: 'cancel', 'open-release': 'updateOpenRelease', 'open-setup': 'updateOpenSetup'
 }
 export function updateLabel(status: UpdateStatus): MessageKey {
   switch (status.phase) {
@@ -42,11 +42,11 @@ export function UpdateSettings() {
         </div>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        {updateActions(status).map(command => <Button key={command} size="sm" variant={command === 'later' ? 'ghost' : 'secondary'} onPress={() => {
+        {updateActions(status).map(command => <Button key={command} size="sm" variant={command === 'open-setup' ? 'primary' : command === 'later' ? 'ghost' : 'secondary'} onPress={() => {
           void window.idleproject.updateCommand(command).catch(() => useAppStore.getState().setRuntimeIssue('renderer-operation'))
         }}>{t(locale, labels[command])}</Button>)}
       </div>
-      {status.phase === 'manual-available' ? <><p className="break-all text-xs text-muted">{status.artifact}</p><p className="text-xs text-muted">{t(locale, 'updateManualHint')}</p></> : <p className="text-xs text-muted">{t(locale, 'updateConsent')}</p>}
+      {status.phase === 'manual-available' ? <><p className="break-all text-xs text-muted">{status.artifact}</p><p className="text-xs text-muted">{t(locale, status.setup ? 'updateSetupHint' : 'updateManualHint')}</p></> : <p className="text-xs text-muted">{t(locale, 'updateConsent')}</p>}
     </section>
   )
 }

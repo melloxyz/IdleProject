@@ -22,13 +22,14 @@ export function App() {
   useEffect(() => {
     let cancelled = false
     const store = useAppStore.getState()
-    void Promise.all([window.idleproject.getState(), window.idleproject.getPlatform(), window.idleproject.getVersion(), window.idleproject.isPortable()]).then(
-      ([snapshot, platform, version, portable]) => {
+    void Promise.all([window.idleproject.getState(), window.idleproject.getPlatform(), window.idleproject.getVersion(), window.idleproject.isPortable(), window.idleproject.getWhatsNew().catch(() => null)]).then(
+      ([snapshot, platform, version, portable, notice]) => {
         if (cancelled) {
           return
         }
         store.setSnapshot(snapshot)
         store.setMeta({ platform, version, portable })
+        if (notice?.version === version && useAppStore.getState().dialog.id === 'none') store.setDialog({ id: 'whats-new', notice })
         const account = activeAccount(snapshot)
         if (account) {
           store.setUrlDraft(account.url)

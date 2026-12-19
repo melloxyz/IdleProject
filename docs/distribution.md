@@ -24,6 +24,8 @@ The regular channel receives newer regular releases. Preview builds can also fin
 
 Before updating, exit IdleProject, including the tray process, and make a private offline backup of your profile. Verify the replacement package before installing or opening it.
 
+For installed Windows x64, **Download Setup** opens the specific official installer in your browser when verified release metadata is available; **Open official release** remains an alternative. Download and verify the Setup, exit the running app, then run the new installer over the existing installation using the same location and install scope. Do not uninstall the old version or delete the profile first. Setup is still run manually; the app never launches an unsigned installer. Windows may identify an unsigned installer as an unknown publisher. Keep OS protections enabled. After opening a newer installed version, its bundled release notes can appear offline; acknowledging the notice records only the version in the profile. A fresh install does not show an upgrade notice. Existing profiles without an acknowledgement marker see the current release notes once without assuming which older version they used.
+
 - **Windows Setup** uses the operating system's application profile.
 - **Windows Portable** uses `IdleProject-data/` next to the Portable executable. Keep both in a writable folder. Launch at startup is unavailable in Portable.
 - **macOS** updates use the matching DMG for Intel or Apple silicon.
