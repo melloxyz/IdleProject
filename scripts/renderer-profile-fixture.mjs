@@ -41,7 +41,7 @@ export async function verifyPerformance(win) {
     const settle=()=>run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
     const mib=1048576
     const payload=(i,changing)=>({
-      at:1000*i,perAccount:Object.fromEntries(ids.map((id,n)=>[id,{cpu:changing?1+(i%2)+n:1+n,memoryBytes:(100+n)*mib,lastActivityAt:i}])),
+      at:1000*i,perAccount:Object.fromEntries(ids.map((id,n)=>[id,{state:'measured',cpu:changing?1+(i%2)+n:1+n,memoryBytes:(100+n)*mib,lastActivityAt:i}])),
       aggregate:{cpu:changing?10+(i%2):10,memoryBytes:406*mib,gpuCpu:null,gpuMemoryBytes:null,fps:null,uptimeMs:7200000+i}
     })
     const send=async p=>{

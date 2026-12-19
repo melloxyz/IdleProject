@@ -1,6 +1,7 @@
 import { diagnosticDefinition } from '@shared/diagnosticCodes'
 import { createSupportContext } from '@shared/support'
 import { hubText } from '@shared/catalog/hubView'
+import { performanceText } from '@shared/performanceText'
 import { extensionText } from '@shared/extensions/centerText'
 import { updateLabel } from './UpdateSettings'
 import { useShallow } from 'zustand/react/shallow'
@@ -19,15 +20,28 @@ const layoutLabel: Record<LayoutMode, MessageKey> = {
 }
 
 function AggregateMetricLabels({ locale }: { locale: Locale }) {
-  const [cpu, ram, gpu, uptime] = useAppStore(useShallow(state => selectAggregateMetricLabels(state.metrics)))
+  const [cpu, ram, gpu, uptime] = useAppStore(useShallow(state => selectAggregateMetricLabels(state.expired ? null : state.metrics)))
   return (
     <>
       <span data-aggregate-metric="cpu">{t(locale, 'cpu')} {cpu}</span>
       <span data-aggregate-metric="ram">{t(locale, 'ram')} {ram}</span>
-      {gpu !== null ? <span data-aggregate-metric="gpu">{t(locale, 'gpu')} {gpu}</span> : null}
+      {gpu !== null ? <span data-aggregate-metric="gpu">{t(locale, 'gpuProcess')} {gpu}</span> : null}
       <span data-aggregate-metric="uptime">{t(locale, 'uptime')} {uptime}</span>
     </>
   )
+}
+
+function PerformanceLink({locale}:{locale:Locale}) {
+  const compact = useAppStore(state => state.compactMetrics)
+  const warning = useAppStore(state => state.staleWarnings && state.staleRecovery > 0)
+  const expired = useAppStore(state => state.expired)
+  const label = performanceText(locale,'open')
+  return <button type="button" data-performance-link title={label} className="flex min-w-0 items-center gap-2 truncate hover:text-foreground focus-visible:outline"
+    onClick={() => useAppStore.getState().setPage('performance')}>
+    <span className="sr-only">{label}</span>
+    {compact ? <AggregateMetricLabels locale={locale} /> : performanceText(locale,'title')}
+    {warning && <span className="text-signal">{performanceText(locale,expired?'stale':'recovering')}</span>}
+  </button>
 }
 
 export function StatusBar() {
@@ -54,7 +68,7 @@ export function StatusBar() {
     <footer className="flex h-8 items-center gap-3 border-t border-hairline bg-canvas px-4 font-mono text-xs tabular-nums text-muted">
       {issue ? <button className="max-w-64 truncate text-signal" role="status" title={t(locale, issueLabel[issue]) + (diagnostic && diagnostic.severity !== 'info' ? ' (' + diagnostic.id + ')' : '')} onClick={() => useAppStore.getState().setRuntimeIssue(null)}>{t(locale, issueLabel[issue])}</button> : <span className="text-signal">{t(locale, 'statusReady')}</span>}
       {diagnostic && diagnostic.severity !== 'info' ? <button type="button" className="max-w-32 truncate text-signal hover:text-foreground" title={t(locale,'supportBug')} onClick={() => {const context=createSupportContext(issue);if(context)useAppStore.getState().setDialog({id:'support',context})}}>{t(locale,'supportBug')}</button>:null}
-      <span>{hubOpen ? (page === 'mods' ? extensionText(locale,'title') : hubText(locale,'title')) : tab?.name ?? '-'}</span>
+      <span>{hubOpen ? (page === 'performance' ? performanceText(locale,'title') : page === 'mods' ? extensionText(locale,'title') : hubText(locale,'title')) : tab?.name ?? '-'}</span>
       <span>{tab ? t(locale, layoutLabel[tab.layout]) : '-'}</span>
       <span>{account?.name ?? '-'}</span>
       <span className="flex-1" />
@@ -63,7 +77,7 @@ export function StatusBar() {
       </span>
       {sleepBlocked ? <span role="status">{t(locale, 'sleepBlocked')}</span> : null}
       {warnRunningStart ? <span className="text-signal">{t(locale, 'runningStartWarning')}</span> : null}
-      <AggregateMetricLabels locale={locale} />
+      <PerformanceLink locale={locale} />
       {!['idle', 'disabled', 'current'].includes(updateStatus.phase) ? (
         <button className="max-w-44 truncate text-signal" title={t(locale, updateLabel(updateStatus))} onClick={() => useAppStore.getState().setDialog({ id: 'settings', tab: 'updates' })}>
           {updateStatus.phase === 'downloading' ? updateStatus.percent + '%' : t(locale, updateLabel(updateStatus))}

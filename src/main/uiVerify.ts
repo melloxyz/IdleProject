@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os'
 import { t, type MessageKey } from '@shared/i18n'
 import { hubText, type HubKey } from '@shared/catalog/hubView'
 import { LOCALES } from '@shared/types'
+import { performanceText } from '@shared/performanceText'
+import { MetricsAccumulator,type MetricInput } from '@shared/metricsAccounting'
 import type { WorkspaceSnapshot } from '@shared/types'
 import { liveViews } from './views'
 import { flushDiagnostics } from './diagnostics'
@@ -20,7 +22,7 @@ const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms
 function assert(value: unknown, label: string): asserts value {
   if (!value) throw new Error('E2E: ' + label)
 }
-export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string,contents:WebContents)=>void, enableLiveCompanion:()=>void): Promise<void> {
+export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string,contents:WebContents)=>void, enableLiveCompanion:()=>void, startMetricsScheduler:()=>()=>void): Promise<void> {
   const wc = win.webContents
   const run = (js: string) => wc.executeJavaScript(js, true)
   const state = () => run('window.idleproject.getState()') as Promise<WorkspaceSnapshot>
@@ -47,6 +49,14 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     const address=server.address();assert(address&&typeof address!=='string','fixture address')
     const url='http://127.0.0.1:'+address.port+'/'
     await until(()=>run('Boolean(document.querySelector("#games-hub") && !document.querySelector("[role=dialog]"))'),'initial Catalog')
+    const openPerformance=async()=>{await until(()=>run('(()=>{const b=document.querySelector("[data-app-page=performance]");if(!b)return false;b.click();return true})()'),'open Performance');await until(()=>run('Boolean(document.querySelector("[data-testid=performance-page]"))'),'Performance mounted')}
+    const escapePerformance=async()=>{await run('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');await until(()=>run('!document.querySelector("[data-testid=performance-page]")'),'Performance Escape')}
+    await openPerformance()
+    assert((await state()).tabs.length===0,'Performance created a fake game')
+    assert(await run('Boolean(document.querySelector("[data-testid=cache-maintenance]"))'),'cache maintenance panel absent')
+    assert(await run('document.querySelector("[data-app-page=performance]").getAttribute("aria-current")==="page" && document.querySelectorAll("[data-performance-overview]").length===4'),'Performance navigation and overview')
+    await escapePerformance()
+    await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Performance empty return to Catalog')
     await until(()=>run('(()=>{const b=document.querySelector("[data-app-page=mods]");if(!b)return false;b.click();return true})()'),'Mods available with no games')
     await until(()=>run('Boolean(document.querySelector("[data-testid=mods-page]")) && document.querySelector("[data-marketplace-section=installed]")?.getAttribute("aria-pressed")==="true"'),'Mods installed default')
     await clickHub('title','header')
@@ -478,6 +488,7 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await until(()=>secondContents.executeJavaScript('document.querySelector(".bolsa-grade img").complete&&document.querySelector(".bolsa-grade img").naturalWidth>0'),'capture sprite decoded')
       await wait(1100)
       const captureResult=await liveCommand('capture') as {authorized:boolean;hud?:{inventory?:{rows:{quantity:number;sprite?:string}[]};market?:{rows:{gold:number;unit?:boolean}[]}}}
+      console.log('V3 capture diagnostic '+JSON.stringify({authorized:captureResult.authorized,quantity:captureResult.hud?.inventory?.rows[0]?.quantity??null,sprite:!!captureResult.hud?.inventory?.rows[0]?.sprite,gold:captureResult.hud?.market?.rows[0]?.gold??null,unit:captureResult.hud?.market?.rows[0]?.unit??null,visible:liveViews().get(pcB.id)?.visible}))
       assert(captureResult.authorized&&captureResult.hud?.inventory?.rows[0]?.quantity===52&&!!captureResult.hud.inventory.rows[0].sprite&&captureResult.hud.market?.rows[0]?.gold===77&&captureResult.hud.market.rows[0].unit===true,'explicit visible capture and gold offer unit price')
       assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'capture lease released')
       await wait(1100)
@@ -532,7 +543,17 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       assert(await run('window.idleproject.extensionCommand({kind:"pick"}).then(s=>s.status==="ok")'),'RMT package update')
       await secondContents.executeJavaScript("(() => {\n const modal=document.querySelector('#modal'),box=modal.querySelector('.modal-caixa');\n const oldOpen=document.querySelector('#btn-bolsa').onclick;\n document.querySelector('#btn-bolsa').onclick=()=>{box.dataset.modal='bolsa';oldOpen();};\n document.body.dataset.marketOpens='0';document.body.dataset.historyOpens='0';document.body.dataset.economicClicks='0';\n document.body.insertAdjacentHTML('beforeend','<div class=\"menu-topo\"><button data-modal=\"community\">RMT</button></div>');\n const historyMarkup='<div class=\"cm-hist-lista global\"><div class=\"cm-hist-linha\"><span class=\"cm-hist-item\">Fixture trade x 2</span><span class=\"cm-hist-nick\">PRIVATE_SELLER</span><span class=\"cm-hist-valor\"><span class=\"cm-preco\"><span class=\"mk-moeda\"><img alt=\"ouro\" width=\"14\" height=\"14\">246</span></span></span></div><div class=\"cm-hist-linha\"><span class=\"cm-hist-item\">Excluded gem</span><span class=\"cm-hist-valor\"><span class=\"cm-preco orb\">40</span></span></div><div class=\"cm-hist-linha\"><span class=\"cm-hist-item\"><span class=\"cm-hist-orb\">Excluded transfer</span></span><span class=\"cm-hist-valor\"><span class=\"cm-preco\"><span class=\"mk-moeda\"><img alt=\"ouro\" width=\"14\" height=\"14\">20</span></span></span></div></div>';\n document.querySelector('.menu-topo button[data-modal=\"community\"]').onclick=()=>{\n  box.dataset.modal='community';modal.hidden=false;modal.classList.remove('hidden');\n  document.body.dataset.marketOpens=String(Number(document.body.dataset.marketOpens)+1);\n  box.querySelector('#cm-lista')?.remove();\n  box.insertAdjacentHTML('beforeend','<div id=\"cm-lista\" class=\"cm-lista-itens\"><div class=\"cmi-tabela\"><button class=\"cmi-linha\"><span class=\"cmi-nome\"><b>Stale fixture</b></span><span class=\"cmi-precos\"><span class=\"cmi-de\"><span class=\"cm-preco\"><span class=\"mk-moeda\"><img alt=\"ouro\">999</span></span></span></span></button></div></div>');\n  const table=box.querySelector('.cmi-tabela');\n  setTimeout(()=>{if(table.isConnected)table.innerHTML='<button class=\"cmi-linha\" data-item=\"876543\"><span class=\"cmi-ico\"><img src=\"/assets/new-stone.png\" width=\"16\" height=\"16\"></span><span class=\"cmi-nome\"><b>Active fixture stone</b></span><span class=\"cmi-precos\"><span class=\"cmi-de\"><span class=\"cm-preco\" title=\"1.234\"><span class=\"mk-moeda\"><img alt=\"ouro\">1.2k</span></span></span></span></button><button class=\"cmi-linha\"><span class=\"cmi-nome\"><b>Gem only fixture</b></span><span class=\"cmi-precos\"><span class=\"cmi-de\"><span class=\"cm-preco orb\">10</span></span></span></button>';},250);\n  box.querySelector('#cm-historico-global')?.remove();\n  box.insertAdjacentHTML('beforeend','<button id=\"cm-historico-global\">Price history</button><button id=\"fixture-buy\">Buy</button>');\n  box.querySelector('#fixture-buy').onclick=()=>{document.body.dataset.economicClicks='1';};\n  box.querySelector('#cm-historico-global').onclick=()=>{\n   document.body.dataset.historyOpens=String(Number(document.body.dataset.historyOpens)+1);\n   box.insertAdjacentHTML('beforeend','<div class=\"cm-folha\"><button class=\"cm-fechar\">Close</button><div id=\"cm-hist-corpo\" class=\"cm-hist cm-hist-global\"><div class=\"cm-vazio\">…</div></div></div>');\n   const sheet=box.querySelector('.cm-folha'),host=sheet.querySelector('#cm-hist-corpo');\n   sheet.querySelector('.cm-fechar').onclick=()=>sheet.remove();\n   setTimeout(()=>{if(host.isConnected)host.innerHTML=historyMarkup;},150);\n  };\n };\n return true;\n})()")
       await openCompanion('Companion B')
-      await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'RMT scope renewed consent')
+      try {
+        await until(()=>run('!!document.querySelector("[data-companion-action=enable]")'),'RMT scope renewed consent')
+      } catch(error) {
+        console.error('RMT consent fixture state',JSON.stringify({
+          visible:win.isVisible(),minimized:win.isMinimized(),correctPanel:await panelAccount(pcB.id),
+          panel:await run('!!document.querySelector("[data-testid=companion-panel]")'),
+          actions:await run('Array.from(document.querySelectorAll("[data-companion-action]"),el=>el.dataset.companionAction)'),
+          opened:await secondContents.executeJavaScript('document.body.dataset.marketOpens')
+        }))
+        throw error
+      }
       assert(await secondContents.executeJavaScript('document.body.dataset.marketOpens==="0"'),'no RMT before grant')
       await pcClick('enable')
       await run('document.querySelector("[data-companion-section=market]").click()')
@@ -609,6 +630,16 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await pcClick('return')
       assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'v7 closed lease')
       console.log('Verified native automation v7: renewed read consent, visible state, external change refresh, hidden state unavailable, no writes')
+      await openCompanion('Companion B')
+      await until(async()=> (await liveCommand('status') as {authorized:boolean}).authorized,'Performance Companion lease opened')
+      await openPerformance()
+      await until(()=>run('!document.querySelector("[data-testid=companion-panel]")'),'Performance closes Companion panel')
+      await until(async()=>!(await liveCommand('status') as {authorized:boolean}).authorized,'Performance revokes Companion lease')
+      await escapePerformance()
+      assert(await run('!document.querySelector("[data-testid=companion-panel]")'),'Performance return unexpectedly reopened Companion')
+      console.log('Verified Performance navigation closes the existing Companion lease without reopening')
+      // Diagnostic observer limited to the isolated synthetic Companion fixture.
+      await run(`(()=>{const events=[];let last='';const add=(event)=>{events.push({at:Math.round(performance.now()),...event});if(events.length>64)events.shift()};const collect=()=>{const p=document.querySelector('[data-testid=companion-panel]'),a=document.querySelector('[data-app-page][aria-current=page]'),d=document.querySelector('[role=dialog]');const current={panel:!!p,version:p?.querySelector('h2 span')?.textContent??null,section:p?.querySelector('[data-companion-section][aria-pressed=true]')?.dataset.companionSection??null,page:a?.dataset.appPage??'game',dialog:!!d,visibility:document.visibilityState};const value=JSON.stringify(current);if(value!==last){last=value;add(current)}};const observer=new MutationObserver(collect);observer.observe(document.querySelector('#root'),{childList:true,subtree:true,attributes:true,attributeFilter:['aria-current','aria-pressed','data-testid']});const escape=e=>{if(e.key==='Escape')add({escape:true,trusted:e.isTrusted})};const off=window.idleproject.onExtensionChanged(()=>add({extensionChanged:true}));window.addEventListener('keydown',escape,true);window.__pf2CompanionTrace={events,stop:()=>{observer.disconnect();off();window.removeEventListener('keydown',escape,true)}};collect();return true})()`)
       const controlDashboard=Buffer.from(JSON.stringify({version:8,provider:'pokeidle.native-controls.v8',sections:['inventory','market','automation'],metrics:['trainer','pokemon','profit','kills','captures'],intervals:[1000,5000],defaultInterval:5000}))
       const controlManifest={...automationManifest,version:'0.2.6',files:[{path:'dashboard.json',size:controlDashboard.length,sha256:createHash('sha256').update(controlDashboard).digest('hex')}]}
       await writeFile(packageFile,JSON.stringify({format:1,entries:[{path:'manifest.json',base64:Buffer.from(JSON.stringify(controlManifest)).toString('base64')},{path:'dashboard.json',base64:controlDashboard.toString('base64')}]}))
@@ -625,7 +656,16 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       await openCompanion('Companion B')
       await pcClick('enable')
       await run('document.querySelector("[data-companion-section=automation]").click()')
-      const clickNative=async(key:string)=>until(()=>run('(()=>{const b=document.querySelector("[data-native-control='+key+']");if(!b||b.disabled)return false;b.click();return true})()'),'native control '+key)
+      const clickNative=async(key:string)=>{
+        try {await until(()=>run('(()=>{const b=document.querySelector("[data-native-control='+key+']");if(!b||b.disabled)return false;b.click();return true})()'),'native control '+key)}
+        catch(error){
+          const detail=await run('(()=>({visible:document.visibilityState,busy:document.querySelector("[data-testid=companion-panel]")?.getAttribute("aria-busy"),interval:document.querySelector("[data-companion-action=interval]")?.value,outcome:document.querySelector("[data-automation-outcome]")?.dataset.automationOutcome,controls:[...document.querySelectorAll("[data-native-control]")].map(b=>({key:b.dataset.nativeControl,disabled:b.disabled,checked:b.getAttribute("aria-checked")})),states:[...document.querySelectorAll("[data-native-setting]")].map(e=>({key:e.dataset.nativeSetting,state:e.dataset.state}))}))()')
+          console.error('Native control verification diagnostic',key,JSON.stringify(detail))
+          const current=await state()
+          console.error('V8 lifecycle trace '+JSON.stringify({activeTabIsCompanion:current.activeTabId===pcB.tabId,accountRunning:current.accounts[pcB.id]?.status==='running',poppedOut:current.accounts[pcB.id]?.poppedOut,viewVisible:liveViews().get(pcB.id)?.visible,trace:await run('window.__pf2CompanionTrace?.events??[]')}))
+          throw error
+        }
+      }
       await until(()=>run('document.querySelector("[data-native-control=captureUntilCaught]")?.disabled===false'),'v8 VIP observed')
       dialog.showMessageBox=async()=>({response:0,checkboxChecked:false})
       await clickNative('captureUntilCaught')
@@ -670,6 +710,8 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
       console.log('Verified PC7 pending native confirmation invalidated on panel closure; no late setting write')
 
       assert(!(await liveCommand('read') as {authorized:boolean}).authorized,'v8 closed lease')
+      console.log('V8 lifecycle trace '+JSON.stringify(await run('window.__pf2CompanionTrace?.events??[]')))
+      await run('window.__pf2CompanionTrace?.stop();delete window.__pf2CompanionTrace')
       console.log('Verified native controls v8: renewed consent, per-change confirmation/cancel, one native click, capture exclusivity, disable and missing VIP guard; server acknowledgement not claimed')
 
       const simulatorDashboard=Buffer.from(JSON.stringify({version:9,provider:'pokeidle.simulator.v9',sections:['inventory','market','automation','simulator'],metrics:['trainer','pokemon','profit','kills','captures'],intervals:[1000,5000],defaultInterval:5000}))
@@ -734,6 +776,54 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     await click('mute','header')
     await until(async()=>native.webContents.isAudioMuted(),'muted again')
     await native.webContents.executeJavaScript('localStorage.setItem("hub-session","retained");window.hubTicks=0;setInterval(()=>window.hubTicks++,50)')
+    if(!win.isVisible())win.showInactive()
+    const stopPerformanceMetrics=startMetricsScheduler()
+    const beforePerformance=await state()
+    const originalUrl=native.webContents.getURL()
+    const perfTicks=await native.webContents.executeJavaScript('window.hubTicks')
+    await until(()=>run('!!document.querySelector("[data-tab-metrics]")'),'compact tab summary')
+    await run('document.querySelector("footer [data-performance-link]").click()')
+    await until(()=>run('!!document.querySelector("[data-testid=performance-page]")'),'Performance via footer')
+    await until(async()=>!native.getVisible(),'Performance hides embedded native view')
+    await until(()=>run('!!document.querySelector("[data-performance-sample]")?.getAttribute("data-performance-sample")'),'Performance receives real collector sample')
+    await until(()=>run('(()=>{const b=document.querySelector("[data-performance-game] button");if(!b)return false;b.click();return true})()'),'expand performance game')
+    await until(()=>run('!!document.querySelector("[data-performance-account]")'),'Performance account row')
+    assert(await run('document.querySelectorAll("[data-performance-overview]").length===4'),'four resource tiles')
+    assert(await native.webContents.executeJavaScript('window.hubTicks')>perfTicks,'Performance paused game timers')
+    assert(native.webContents.getURL()===originalUrl && liveViews().get(accountId)?.view===native,'Performance replaced or reloaded native view')
+    const duringPerformance=await state()
+    assert(JSON.stringify(duringPerformance.tabs)===JSON.stringify(beforePerformance.tabs) && duringPerformance.accounts[accountId].status==='running' && duringPerformance.accounts[accountId].muted===beforePerformance.accounts[accountId].muted && duringPerformance.accounts[accountId].zoomFactor===beforePerformance.accounts[accountId].zoomFactor,'Performance mutated game state')
+    for(const locale of LOCALES){
+      await run('window.idleproject.dispatch('+JSON.stringify({type:'prefs/locale',locale})+')')
+      await until(()=>run('document.querySelector("[data-testid=performance-page] h1")?.textContent.trim()==='+JSON.stringify(performanceText(locale,'title'))),'Performance locale '+locale)
+    }
+    await run('window.idleproject.dispatch({type:"prefs/locale",locale:"pt"})')
+    await run('window.idleproject.dispatch({type:"prefs/theme",theme:"light"})')
+    await until(()=>run('document.documentElement.classList.contains("light") && !!document.querySelector("[data-testid=performance-page]")'),'Performance light theme')
+    await run('window.idleproject.dispatch({type:"prefs/theme",theme:"dark"})')
+    const oldBounds=win.getBounds()
+    try{
+      win.setSize(1024,700)
+      await until(()=>run('(()=>{const p=document.querySelector("[data-testid=performance-page]");return !!p && p.scrollWidth<=p.clientWidth+1 && !!document.querySelector("[data-app-page=performance]")})()'),'Performance minimum window')
+    }finally{win.setBounds(oldBounds)}
+    stopPerformanceMetrics()
+    // Synthetic payloads only in the isolated verification suite: model a new
+    // GPU process appearing between real collector ticks, as observed in PF2.
+    const accumulator=new MetricsAccumulator()
+    const rows=[{pid:1,creationTime:100,type:'Browser',cpu:{percentCPUUsage:1},memory:{workingSetSize:102400}},{pid:2,creationTime:100,type:'GPU',cpu:{percentCPUUsage:2},memory:{workingSetSize:51200}}]
+    const metricInput:MetricInput={rows,accounts:[],before:[],after:[],shellBefore:null,shellAfter:null,mainPid:1,at:1000,monotonicMs:1000,uptimeMs:1000,systemMemory:{total:1024000,free:409600}}
+    accumulator.sample(metricInput)
+    const nextRows=[...rows,{pid:3,creationTime:2000,type:'GPU',cpu:{percentCPUUsage:0},memory:{workingSetSize:30720}}]
+    wc.send('idleproject:metrics',accumulator.sample({...metricInput,rows:nextRows,at:2000,monotonicMs:2000,uptimeMs:2000}))
+    await until(()=>run('document.querySelector("[data-testid=performance-page]")?.dataset.performanceState==="incomplete"&&document.querySelector("[data-performance-overview=appCpu]")?.textContent==="N/A"&&document.querySelector("[data-performance-overview=appRam]")?.textContent==="180 MiB"&&document.querySelector("[data-performance-overview=gpu]")?.textContent==="N/A / 80 MiB"'),'Performance incomplete GPU interval')
+    wc.send('idleproject:metrics',accumulator.sample({...metricInput,rows:nextRows,at:3000,monotonicMs:3000,uptimeMs:3000}))
+    await until(()=>run('document.querySelector("[data-testid=performance-page]")?.dataset.performanceState==="live"&&document.querySelector("[data-performance-overview=gpu]")?.textContent==="2% / 80 MiB"'),'Performance complete GPU interval recovered')
+    await until(()=>run('document.querySelector("[data-testid=performance-page]")?.dataset.performanceState==="stale" && document.querySelector("footer [data-aggregate-metric=cpu]")?.textContent.endsWith("N/A")'),'shared metric expiry')
+    wc.send('idleproject:metrics',null)
+    console.log('Verified Performance incomplete GPU CPU remains unavailable, valid RAM retained and fresh complete interval recovers')
+    await escapePerformance()
+    await until(async()=>native.getVisible(),'Performance restores embedded view')
+    assert(liveViews().get(accountId)?.view===native && await native.webContents.executeJavaScript('localStorage.getItem("hub-session")')==='retained','Performance lost session')
     await click('newTab','header')
     await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Hub via plus')
     await until(async()=>!native.getVisible(),'native game hidden')
@@ -746,6 +836,10 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     assert(await native.webContents.executeJavaScript('localStorage.getItem("hub-session")')==='retained','Hub lost session')
     await run('window.idleproject.dispatch('+JSON.stringify({type:'account/setPoppedOut',id:accountId,poppedOut:true})+')')
     await until(async()=>Boolean(liveViews().get(accountId)?.poppedOut),'native popout')
+    await openPerformance()
+    assert(native.getVisible() && Boolean(liveViews().get(accountId)?.poppedOut),'Performance hid popout')
+    await escapePerformance()
+    assert(liveViews().get(accountId)?.view===native,'Performance replaced popout')
     await click('newTab','header')
     await until(()=>run('Boolean(document.querySelector("#games-hub"))'),'Hub with popout')
     assert(native.getVisible() && Boolean(liveViews().get(accountId)?.poppedOut),'Hub hid popout')

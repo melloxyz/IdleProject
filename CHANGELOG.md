@@ -4,6 +4,20 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.37] - 2026-12-18
+
+### Added
+- Add a dedicated Performance Center with application and account metrics, process attribution, bounded history, and per-game summaries.
+- Add reviewed cache maintenance for eligible closed accounts, preserving authentication and storage and leaving active accounts untouched.
+- Add configurable compact performance indicators and direct navigation from the status bar.
+
+### Changed
+- Use bounded native process measurements with stable identities, explicit coverage and freshness, and no periodic shell sampling when hidden or minimized.
+- Distinguish unavailable metrics and GPU-process measurements from hardware GPU utilization, VRAM, or FPS. Working set is not unique physical memory.
+
+### Fixed
+- Invalidate stale readings when account topology or native window lifecycle changes and verify account isolation through cache maintenance.
+
 ## [0.4.36] - 2026-12-15
 
 ### Changed

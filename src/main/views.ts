@@ -1,4 +1,4 @@
-import { BrowserWindow, WebContentsView, session, type WebContents } from 'electron'
+import { BrowserWindow, WebContentsView, session, webContents, type Session, type WebContents } from 'electron'
 import iconPath from '../../assets/icon.png?asset'
 import { partitionForAccount } from '@shared/partition'
 import { isWebUrl } from '@shared/security'
@@ -22,6 +22,44 @@ type LiveView = {
 }
 
 const live = new Map<string, LiveView>()
+const knownCacheSessions = new Map<string, Session>()
+const cacheActivity = new WeakMap<Session, { downloads: number; workerSeen: boolean }>()
+
+/** Track only sessions actually acquired by the trusted game view path.
+ * Never create a new Chromium partition to inspect its cache. */
+function rememberCacheSession(id: string, ses: Session): void {
+  knownCacheSessions.set(id, ses)
+  if (cacheActivity.has(ses)) return
+  const activity = { downloads: 0, workerSeen: false }
+  cacheActivity.set(ses, activity)
+  try {
+    ses.on('will-download', (_event, item) => {
+      activity.downloads++
+      item.once('done', (_event, state) => {
+        if (state === 'completed' || state === 'cancelled') activity.downloads--
+        // Interrupted downloads may resume; keep the session conservatively excluded.
+      })
+    })
+    activity.workerSeen = Object.keys(ses.serviceWorkers.getAllRunning()).length > 0
+    ses.serviceWorkers.on('registration-completed', () => { activity.workerSeen = true })
+    ses.serviceWorkers.on('running-status-changed', () => { activity.workerSeen = true })
+  } catch { activity.workerSeen = true } // Tracking unavailable: game still works, maintenance disabled.
+}
+
+export function forgetCacheSession(id: string): void { knownCacheSessions.delete(id) }
+export function forgetAllCacheSessions(): void { knownCacheSessions.clear() }
+
+export function ownedIdleCacheSession(id: string): Session | null {
+  const ses = knownCacheSessions.get(id)
+  const activity = ses && cacheActivity.get(ses)
+  if (!ses || !activity || live.has(id) || activity.downloads || activity.workerSeen) return null
+  try {
+    if (!ses.isPersistent() || !ses.storagePath || Object.keys(ses.serviceWorkers.getAllRunning()).length) return null
+    if (webContents.getAllWebContents().some(contents => !contents.isDestroyed() && contents.session === ses)) return null
+    if (BrowserWindow.getAllWindows().some(win => !win.isDestroyed() && win.webContents.session === ses)) return null
+    return ses
+  } catch { return null }
+}
 let failNextView=false
 /** Internal isolated restart fixture only; never exposed through IPC. */
 export function failNextViewForVerification():void {
@@ -120,6 +158,7 @@ function attachSessionHandlers(account: Account, contents: WebContents): void {
 
 function createView(account: Account, initialUrl?: string): LiveView {
   const ses = session.fromPartition(partitionForAccount(account.id), { cache: true })
+  rememberCacheSession(account.id, ses)
   configureSessionPolicy(ses, true)
   const view = new WebContentsView({
     webPreferences: {

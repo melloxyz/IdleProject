@@ -72,26 +72,7 @@ export type WorkspaceSnapshot = {
   lastRunningAccountIds: string[]
 }
 
-export type AccountMetrics = {
-  cpu: number
-  memoryBytes: number
-  lastActivityAt: number | null
-}
-
-export type AggregateMetrics = {
-  cpu: number
-  memoryBytes: number
-  gpuCpu: number | null
-  gpuMemoryBytes: number | null
-  fps: number | null
-  uptimeMs: number
-}
-
-export type MetricsPayload = {
-  at: number
-  perAccount: Record<string, AccountMetrics>
-  aggregate: AggregateMetrics
-}
+export type { AccountMetrics, AggregateMetrics, MetricsPayload } from './metricsAccounting'
 
 export type NavigationState = {
   accountId: string

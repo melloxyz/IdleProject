@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { recoverNotice } from '@shared/compactMetrics'
 import type { CatalogEntry } from '@shared/catalog/types'
 import { initialPage, nextPage, requestedPage, type AppPage, type ModsSection } from '@shared/catalog/appPage'
 import type { ShortcutCommand } from '@shared/shortcuts'
@@ -38,6 +39,12 @@ type AppStore = {
   hydrated: boolean
   setPage: (page: AppPage, section?: ModsSection) => void
   metrics: MetricsPayload | null
+  metricsReceivedAt: number | null
+  metricsPaused: boolean
+  compactMetrics: boolean
+  staleWarnings: boolean
+  staleRecovery: number
+  expired: boolean
   nav: Record<string, NavigationState>
   urlDraft: string
   urlFocused: boolean
@@ -52,7 +59,7 @@ type AppStore = {
   runtimeIssue: RuntimeIssue | null
   setRuntimeIssue: (issue: RuntimeIssue | null) => void
   setSnapshot: (snapshot: WorkspaceSnapshot) => void
-  setMetrics: (metrics: MetricsPayload) => void
+  setMetrics: (metrics: MetricsPayload | null) => void
   setUpdateStatus: (updateStatus: UpdateStatus) => void
   setNav: (nav: NavigationState) => void
   setUrlDraft: (value: string) => void
@@ -71,6 +78,12 @@ export const useAppStore = create<AppStore>((set) => ({
   hydrated: false,
   setPage: (page, section) => set(state => ({ page: requestedPage(page, state.snapshot.tabs), modsSection: section ?? state.modsSection })),
   metrics: null,
+  metricsReceivedAt: null,
+  metricsPaused: false,
+  compactMetrics: true,
+  staleWarnings: true,
+  staleRecovery: 0,
+  expired: false,
   nav: {},
   urlDraft: '',
   urlFocused: false,
@@ -84,8 +97,25 @@ export const useAppStore = create<AppStore>((set) => ({
   popoverOpen: false,
   runtimeIssue: null,
   setRuntimeIssue: runtimeIssue => set({ runtimeIssue }),
-  setSnapshot: (snapshot) => set(state => ({ snapshot, hydrated: true, page: state.hydrated ? nextPage(state.page, state.snapshot.activeTabId, snapshot.activeTabId, snapshot.tabs) : initialPage(snapshot.tabs) })),
-  setMetrics: (metrics) => set({ metrics }),
+  setSnapshot: (snapshot) => set(state => {
+    // Compare authoritative account membership, not the capped metric details.
+    // Only topology changes invalidate the previous sample; the next native
+    // sample restores freshness without marking the scheduler as paused.
+    const previous=state.snapshot.accounts, next=snapshot.accounts
+    const changed=state.metrics!==null && previous!==next &&
+      (Object.keys(previous).length!==Object.keys(next).length ||
+        Object.keys(previous).some(id=>
+          !Object.hasOwn(next,id) ||
+          previous[id].status!==next[id].status ||
+          previous[id].tabId!==next[id].tabId))
+    const metrics=changed?null:state.metrics
+    return {snapshot,metrics,expired:changed?false:state.expired,staleRecovery:changed?0:state.staleRecovery,metricsReceivedAt:metrics?state.metricsReceivedAt:null,hydrated:true,page:state.hydrated?nextPage(state.page,state.snapshot.activeTabId,snapshot.activeTabId,snapshot.tabs):initialPage(snapshot.tabs)}
+  }),
+  setMetrics: metrics => set(state => ({
+    metrics, metricsReceivedAt: metrics ? performance.now() : null, metricsPaused: metrics === null,
+    expired:false,
+    staleRecovery:metrics ? recoverNotice(state.staleRecovery,!!metrics.measurement?.coverage.complete) : 0
+  })),
   setUpdateStatus: (updateStatus) => set({ updateStatus }),
   setNav: (nav) =>
     set((state) => ({

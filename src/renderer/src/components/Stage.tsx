@@ -17,6 +17,7 @@ import type { Rect, StageReport } from '@shared/types'
 import { accountsForTab, visibleTabs } from '@shared/workspace'
 import { dispatch, useAppStore } from '../store'
 import { GamesHub } from './GamesHub'
+import { PerformancePage } from './performance/PerformancePage'
 import { ExtensionSettings } from './ExtensionSettings'
 import { isGamePage } from '@shared/catalog/appPage'
 import { companionEligible,companionText,nativeCompanionPanels,type CompanionHud } from '@shared/extensions/companion'
@@ -75,7 +76,7 @@ export function Stage({extension,companionId,capture,onCompanion,onCompanionClos
 
   return (
     <section ref={ref} className="relative h-full overflow-hidden bg-background">
-      {!hydrated ? null : page === 'catalog' ? <GamesHub /> : page === 'mods' ? (
+      {!hydrated ? null : page === 'catalog' ? <GamesHub /> : page === 'performance' ? <PerformancePage /> : page === 'mods' ? (
         <div className="h-full overflow-y-auto p-4 sm:p-6" data-testid="mods-page">
           <div className="mx-auto max-w-5xl"><ExtensionSettings section={modsSection} onSectionChange={section=>useAppStore.getState().setPage('mods',section)} /></div>
         </div>

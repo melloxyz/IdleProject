@@ -3,6 +3,7 @@ import { companionPanelAccount,type CompanionHud } from '@shared/extensions/comp
 import type { CenterEntry } from '@shared/extensions/center'
 import { DASHBOARD_ID } from '@shared/extensions/dynamicDashboard'
 import { t } from '@shared/i18n'
+import { returnFromAppPage } from '@shared/catalog/appPage'
 import { fromDomKeyboardEvent, isChromeCommand, matchShortcut } from '@shared/shortcuts'
 import { runChromeShortcut } from '../chromeShortcuts'
 import { useAppStore } from '../store'
@@ -54,7 +55,7 @@ export function Shell() {
         return
       }
       const store = useAppStore.getState()
-      if (event.key === 'Escape' && !event.defaultPrevented && store.page!=='game' && store.dialog.id === 'none' && !store.popoverOpen && store.snapshot.tabs.some(tab => !tab.archived)) { event.preventDefault(); store.setPage('game'); return }
+      if (event.key === 'Escape' && !event.defaultPrevented && store.page!=='game' && store.dialog.id === 'none' && !store.popoverOpen && returnFromAppPage(store.page,store.snapshot.activeTabId,store.snapshot.tabs)!==store.page) { event.preventDefault(); store.setPage(returnFromAppPage(store.page,store.snapshot.activeTabId,store.snapshot.tabs)); return }
       if(event.key==='Escape'&&shown&&!event.defaultPrevented&&store.dialog.id==='none'){event.preventDefault();setSelected(null);return}
       if (event.defaultPrevented || store.dialog.id !== 'none') return
       const command = matchShortcut(fromDomKeyboardEvent(event), snapshot.shortcuts, 'chrome')

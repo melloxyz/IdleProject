@@ -19,6 +19,9 @@ import { validateAccountId, validateAction, validateCommand, validateNavigation,
 import { configureSessionPolicy } from './securityPolicy'
 import { recordDiagnostic, flushDiagnostics, openDiagnostics, collectSupportDiagnostics } from './diagnostics'
 import { SupportReviewSession } from './supportReview'
+import { CacheMaintenance } from './cacheMaintenance'
+import { cacheSelection, validCacheToken } from '@shared/cacheMaintenance'
+import { cacheText } from '@shared/cacheText'
 import { createSecurityPolicyOpener } from './supportSecurityPolicy'
 import { saveReviewedSupportFile } from './supportExport'
 import { validateSupportReviewRequest,validateSupportExportRequest } from '@shared/supportReview'
@@ -50,10 +53,11 @@ import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgrade
 import { guardCatalogRestart, verifyCatalogRestart, type CatalogRestartPhase } from './catalogRestartVerify'
 import { verifyCoreSecurity } from './securityVerify'
 import { verifyUi } from './uiVerify'
+import { guardCacheVerify, verifyCacheMaintenance, verifyCacheRestart, type CacheVerifyPhase } from './cacheMaintenanceVerify'
 import { seedHubFixture } from './hubVerifyFixture'
 import { verifyPerformance } from './performanceVerify'
-import { collectMetrics } from './metrics'
-import { shouldSampleMetrics } from '@shared/performance'
+import { collectMetrics, pauseMetrics, resetMetrics } from './metrics'
+import { runMetricsTick, shouldSampleMetrics } from '@shared/performance'
 import { checkpointSnapshot, completeLegacyProfileTransition, loadSnapshot, saveSnapshot } from './persistence'
 import { decodeWorkspace, decodeGameList } from '@shared/workspaceDocument'
 import { atomicWrite, readBounded, STORE_FILE, BACKUP_FILE } from '@shared/workspaceStore'
@@ -76,6 +80,9 @@ import {
   flushAll,
   hideEmbeddedViews,
   liveViews,
+  ownedIdleCacheSession,
+  forgetCacheSession,
+  forgetAllCacheSessions,
   navigate,
   restartView,
   setChromeWindow,
@@ -106,6 +113,10 @@ const restartArgs=process.argv.filter(arg=>arg.startsWith('--verify-catalog-rest
 const restartPhase:CatalogRestartPhase|undefined=restartArgs.length===1 && restartArgs[0]==='--verify-catalog-restart-seed'?'seed':restartArgs.length===1 && restartArgs[0]==='--verify-catalog-restart-check'?'check':undefined
 if(restartArgs.length && (!verifying || !restartPhase || upgradePhase || process.env.IDLEPROJECT_VERIFY_RESULT!=='1')) throw Error('Invalid catalog restart invocation')
 let restartFixture:ReturnType<typeof guardCatalogRestart>|undefined
+const cacheArgs=process.argv.filter(arg=>arg.startsWith('--verify-cache-maintenance-'))
+const cachePhase:CacheVerifyPhase|undefined=cacheArgs.length===1&&cacheArgs[0]==='--verify-cache-maintenance-seed'?'seed':cacheArgs.length===1&&cacheArgs[0]==='--verify-cache-maintenance-check'?'check':undefined
+if(cacheArgs.length&&(!verifying||!cachePhase||upgradePhase||restartPhase||process.env.IDLEPROJECT_VERIFY_RESULT!=='1'||process.env.IDLEPROJECT_VERIFY_PERFORMANCE==='1'))throw Error('Invalid cache verification invocation')
+let cacheNonce:string|undefined
 if (verifying && (process.env.IDLEPROJECT_VERIFY_RESULT !== '1' ||
     (!process.env.PORTABLE_EXECUTABLE_DIR && !process.env.IDLEPROJECT_VERIFY_PROFILE))) {
   console.error('Verification requires an isolated test profile; use pnpm verify:isolation')
@@ -119,6 +130,7 @@ try {
   const profile = portablePath ?? (verifying ? process.env.IDLEPROJECT_VERIFY_PROFILE : undefined)
   if (upgradePhase) upgradeFixture = guardUpgradeProfile(profile, portable, upgradePhase)
   if(restartPhase) restartFixture=guardCatalogRestart(profile,portable)
+  if(cachePhase)cacheNonce=guardCacheVerify(profile,portable)
   if (profile) {
     mkdirSync(profile, { recursive: true })
     app.setPath('userData', profile)
@@ -202,6 +214,46 @@ const shellBudget = new RecoveryBudget()
 const gameTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const trackedRecovery = new Set<string>()
 const awaitingRecovery = new Set<string>()
+class CacheBusyError extends Error {}
+const pendingSessionClears = new Set<string>()
+const describeCacheAccount = (id: string) => {
+  const account = snapshot.accounts[id]
+  const game = snapshot.tabs.find(tab => tab.id === account?.tabId)
+  return { id, name: account?.name ?? id, game: game?.name ?? '', status: account?.status === 'running' ? 'active' as const : pendingSessionClears.has(id) ? 'busy' as const : 'unavailable' as const }
+}
+const cacheMaintenance = new CacheMaintenance({
+  allowed: () => workspaceReady && !!mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isCrashed() &&
+    !importing && !quitPending && !updatePreparing && pendingRemovals.size === 0,
+  describe: describeCacheAccount,
+  resolve: id => {
+    if (!validateAccountId(id, snapshot)) return null
+    const account = snapshot.accounts[id]
+    if (account.status !== 'closed' || pendingSessionClears.has(id) || gameTimers.has(id)) return null
+    const tab = snapshot.tabs.find(tab => tab.id === account.tabId && tab.accountOrder.includes(id))
+    const ses = tab && ownedIdleCacheSession(id)
+    return ses && tab ? { id, name: account.name, game: tab.name, identity: account, session: ses } : null
+  },
+  confirm: async rows => {
+    const window = mainWindow
+    if (!window || window.isDestroyed()) return false
+    const locale = snapshot.locale
+    const tr = (key: Parameters<typeof cacheText>[1]) => cacheText(locale,key)
+    const size = new Intl.NumberFormat(locale==='pt'?'pt-BR':locale, {maximumFractionDigits:2})
+    const detail = rows.map(row => JSON.stringify(row.name)+' / '+JSON.stringify(row.game)+' : '+size.format((row.bytes ?? 0)/1024**2)+' MiB').join('\n')
+    const response = await dialog.showMessageBox(window, {type:'warning',title:tr('title'),message:tr('dialogTitle'),
+      detail: tr('dialogDetail')+'\n\n'+detail,buttons:[tr('cancel'),tr('confirm')],defaultId:0,cancelId:0,noLink:true})
+    return response.response === 1 && mainWindow === window && !window.isDestroyed()
+  },
+  progress: (completed,total) => {
+    const contents=mainWindow?.webContents
+    if(contents&&!contents.isDestroyed()&&!contents.isCrashed()) contents.send('idleproject:cacheProgress',{completed,total})
+  }
+})
+function validatedCacheIds(input: unknown): string[] {
+  const ids = cacheSelection(input)
+  if (!ids || !ids.every(id => validateAccountId(id, snapshot))) return rejectPayload()
+  return ids
+}
 
 function sendIssue(issue: RuntimeIssue): void {
   const contents = mainWindow?.webContents
@@ -333,6 +385,7 @@ function applyDispatchEffects(action: WorkspaceAction, before: WorkspaceSnapshot
     app.setLoginItemSettings({ openAtLogin: action.value })
   }
   if (before.accounts !== snapshot.accounts && action.type !== 'account/touch') for (const id of Object.keys(before.accounts)) {
+    if (!Object.hasOwn(snapshot.accounts,id)) forgetCacheSession(id)
     if (Object.hasOwn(snapshot.accounts,id) && before.accounts[id].homeUrl !== snapshot.accounts[id].homeUrl) void extensionCenter?.revokeAccount(id).catch(()=>{recordDiagnostic('session-clear-failed');sendIssue('session-clear-failed')})
   }
   // Destructive renderer actions await cleanup after native view disposal in dispatch.
@@ -357,6 +410,18 @@ function commitAll(actions: WorkspaceAction[], initialUrls?: ReadonlyMap<string,
   if (actions.length === 0 || importing || quitPending) {
     return snapshot
   }
+  const reserved = cacheMaintenance.reservedId()
+  if (reserved) {
+    let proposed = snapshot
+    for (const action of actions) {
+      if (action.type === 'prefs/launchAtStartup' && !canLaunchAtStartup(portable)) continue
+      proposed = applyAction(proposed,action)
+    }
+    const account = snapshot.accounts[reserved]
+    const beforeTab = snapshot.tabs.find(tab => tab.id === account?.tabId)
+    const afterTab = proposed.tabs.find(tab => tab.id === account?.tabId)
+    if (proposed.accounts[reserved] !== account || beforeTab?.name !== afterTab?.name) throw new CacheBusyError('Account cache maintenance is busy')
+  }
   const initial = snapshot
   let needsNativeSync = false
   for (const action of actions) {
@@ -378,6 +443,7 @@ function commit(action: WorkspaceAction): WorkspaceSnapshot {
 }
 
 function createWindow(reveal = true): void {
+  resetMetrics()
   const bounds = snapshot.windowBounds
   mainWindow = new BrowserWindow({
     width: bounds?.width ?? 1440,
@@ -411,10 +477,28 @@ function createWindow(reveal = true): void {
   Menu.setApplicationMenu(null)
   attachAccountLoop(mainWindow.webContents, 'chrome')
 
+  // Chromium visibility can stay "visible" when throttling is disabled.
+  // Send one lifecycle invalidation, not a metric sample, on native suspension.
+  const metricsWindow=mainWindow
+  let metricsPauseNotified=false
+  const suspendShellMetrics=()=>{
+    pauseMetrics()
+    if(metricsPauseNotified||metricsWindow.isDestroyed()||metricsWindow.webContents.isDestroyed()||metricsWindow.webContents.isCrashed())return
+    metricsPauseNotified=true
+    try {metricsWindow.webContents.send('idleproject:metrics',null)}catch{recordDiagnostic('metrics-failed')}
+  }
+  const resumeShellMetrics=()=>{
+    if(metricsWindow.isVisible()&&!metricsWindow.isMinimized())metricsPauseNotified=false
+  }
+  mainWindow.on('hide',suspendShellMetrics)
+  mainWindow.on('minimize',suspendShellMetrics)
+  mainWindow.on('show',resumeShellMetrics)
+  mainWindow.on('restore',resumeShellMetrics)
   mainWindow.on('ready-to-show', () => { if (reveal) mainWindow?.show() })
   mainWindow.on('resized', persistBounds)
   mainWindow.on('moved', persistBounds)
   mainWindow.on('closed', () => {
+    resetMetrics()
     cancelRecovery()
     detachMainWindow()
     setChromeWindow(null)
@@ -438,6 +522,7 @@ function createWindow(reveal = true): void {
 
   let shellTimer: ReturnType<typeof setTimeout> | undefined
   const recoverShell = () => {
+    pauseMetrics()
     if (shellTimer || quitPending || contents.isDestroyed()) return
     hideEmbeddedViews()
     const delay = shellBudget.failure('shell')
@@ -468,14 +553,15 @@ function createWindow(reveal = true): void {
       recoverShell()
     }
   })
-  contents.on('did-start-navigation',details=>{if(details.isMainFrame)supportReview.invalidate()})
+  contents.on('did-start-navigation',details=>{if(details.isMainFrame){supportReview.invalidate();cacheMaintenance.cancel()}})
   contents.on('render-process-gone', (_event, details) => {
     supportReview.invalidate()
+    cacheMaintenance.cancel()
     extensionCenter?.cancelPending()
     recordDiagnostic('shell-crash', details.exitCode)
     recoverShell()
   })
-  contents.on('destroyed', () => { supportReview.invalidate(); extensionCenter?.cancelPending(); if (shellTimer) clearTimeout(shellTimer) })
+  contents.on('destroyed', () => { supportReview.invalidate(); cacheMaintenance.cancel(); extensionCenter?.cancelPending(); if (shellTimer) clearTimeout(shellTimer) })
   loadShell()
 }
 
@@ -677,9 +763,20 @@ function registerIpc(): void {
     }
     navigate(command.accountId, command.kind)
   }, 1)
+  trustedHandle('idleproject:cacheInspect', input => cacheMaintenance.inspect(validatedCacheIds(input)), 1)
+  trustedHandle('idleproject:cachePrepare', input => cacheMaintenance.prepare(validatedCacheIds(input)), 1)
+  trustedHandle('idleproject:cacheExecute', input => {
+    if (!validCacheToken(input)) rejectPayload()
+    return cacheMaintenance.execute(input)
+  }, 1)
+  trustedHandle('idleproject:cacheCancel', () => cacheMaintenance.cancel())
   trustedHandle('idleproject:clearSession', async (accountId) => {
     if (!validateAccountId(accountId, snapshot)) rejectPayload()
+    if (cacheMaintenance.reserved(accountId) || pendingSessionClears.has(accountId)) throw new Error('Account session is busy')
+    cacheMaintenance.invalidateAccount(accountId)
+    pendingSessionClears.add(accountId)
     try { await extensionCenter?.revokeAccount(accountId); await clearAccountSession(accountId) } catch { recordDiagnostic('session-clear-failed'); sendIssue('session-clear-failed'); throw new Error('Session clear failed') }
+    finally { pendingSessionClears.delete(accountId) }
   }, 1)
   ipcMain.on('idleproject:reportStage', (event, ...args: unknown[]) => {
     if (trustedSender(event) && args.length === 1 && validateStage(args[0])) applyStage(args[0])
@@ -736,7 +833,8 @@ function registerIpc(): void {
         detail: 'A backup of the current workspace will be saved. Imported accounts start closed. Existing browser session data is not deleted.',
         buttons: ['Cancel', 'Import'], defaultId: 0, cancelId: 0
       })
-      if (response.response !== 1 || importing || quitPending || pendingRemovals.size) return false
+      if (response.response !== 1 || importing || quitPending || pendingRemovals.size || cacheMaintenance.busy) return false
+      cacheMaintenance.cancel()
       supportReview.invalidate()
       importing = true
       try {
@@ -747,6 +845,7 @@ function registerIpc(): void {
         await saveSnapshot(snapshot)
         await checkpointSnapshot(snapshot)
         await saveSnapshot(replacement)
+        forgetAllCacheSessions()
         snapshot = replacement
         // Disk commit succeeded; do not report an import failure if view refresh fails.
         try { afterSnapshotWrite() } catch { recordDiagnostic('workspace-view-refresh-failed'); showDiagnostic('runtimeWorkspaceRefreshFailed','workspace-view-refresh-failed') }
@@ -841,6 +940,25 @@ async function settleInheritedProfile(): Promise<void> {
   })
 }
 
+function startMetricsScheduler(): () => void {
+  const metricsInterval=setInterval(() => {
+    const win=mainWindow
+    if(!win){pauseMetrics();return}
+    try {
+      runMetricsTick(
+        ()=>mainWindow===win && !win.isDestroyed() && !win.webContents.isDestroyed() &&
+          shouldSampleMetrics(win.isVisible(),win.isMinimized(),win.webContents.isCrashed()),
+        ()=>collectMetrics(liveViews(),{accounts:snapshot.accounts,shell:win.webContents}),
+        payload=>win.webContents.send('idleproject:metrics',payload),
+        pauseMetrics
+      )
+    } catch { pauseMetrics(); recordDiagnostic('metrics-failed') }
+  }, 1000)
+  const stop=()=>{clearInterval(metricsInterval);resetMetrics();app.removeListener('will-quit',stop)}
+  app.once('will-quit',stop)
+  return stop
+}
+
 async function startPrimary(): Promise<void> {
   recordDiagnostic('startup')
   marketplace=verifying?new MarketplaceCatalogService(join(app.getPath('userData'),'marketplace-verify'),null):createMarketplaceCatalogService(join(app.getPath('userData'),'marketplace'))
@@ -855,7 +973,7 @@ async function startPrimary(): Promise<void> {
         beginQuit()
         return
       }
-      if(!restartPhase) await verifyPersistence()
+      if(!restartPhase&&!cachePhase) await verifyPersistence()
       const loaded = await loadSnapshot()
       snapshot = loaded.snapshot
       await settleInheritedProfile()
@@ -873,12 +991,20 @@ async function startPrimary(): Promise<void> {
           beginQuit()
           return
         }
+        if(cachePhase&&cacheNonce){
+          if(cachePhase==='seed'){
+            if(loaded.source!=='new'||snapshot.tabs.length!==0)throw Error('Cache fixture seed must be empty')
+            await verifyCacheMaintenance(mainWindow,cacheNonce)
+          }else await verifyCacheRestart(mainWindow,snapshot,cacheNonce)
+          beginQuit()
+          return
+        }
         if(restartPhase && restartFixture){
           await verifyCatalogRestart(mainWindow,snapshot,loaded.source,restartPhase,restartFixture)
           beginQuit()
           return
         }
-        await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents),()=>extensionCenter?.verificationEnableLive())
+        await verifyUi(mainWindow,(id,contents)=>extensionCenter?.verificationCompanion(id,contents),()=>extensionCenter?.verificationEnableLive(),startMetricsScheduler)
         await verifyCoreSecurity(mainWindow, preloadPath)
         await verifyExtensionRegistry(app.getVersion())
         await verifyExtensionIsolation(mainWindow)
@@ -923,7 +1049,12 @@ async function startPrimary(): Promise<void> {
   installViewCallbacks()
 
   bindAccountLoop({
-    commitAll,
+    commitAll: actions => {
+      try { commitAll(actions) } catch (error) {
+        if (!(error instanceof CacheBusyError)) throw error
+        sendIssue('renderer-operation')
+      }
+    },
     getSnapshot: () => snapshot,
     overlayOpen: stageOverlayOpen,
     chromeEditable: stageChromeEditable
@@ -946,7 +1077,8 @@ async function startPrimary(): Promise<void> {
         }
       },
       persist: async () => {
-        if (quitPending || importing || !workspaceReady || pendingRemovals.size) throw new Error('Workspace busy')
+        if (quitPending || importing || !workspaceReady || pendingRemovals.size || cacheMaintenance.busy) throw new Error('Workspace busy')
+        cacheMaintenance.cancel()
         updatePreparing = true
         supportReview.invalidate()
         quitPending = true
@@ -972,13 +1104,7 @@ async function startPrimary(): Promise<void> {
     })
   })
 
-  setInterval(() => {
-    if (!mainWindow || mainWindow.isDestroyed() || !shouldSampleMetrics(mainWindow.isVisible(), mainWindow.isMinimized(), mainWindow.webContents.isCrashed())) return
-    try {
-      const payload = collectMetrics(liveViews())
-      mainWindow.webContents.send('idleproject:metrics', payload)
-    } catch { recordDiagnostic('metrics-failed') }
-  }, 1000)
+  startMetricsScheduler()
 }
 
 if (!gotTheLock) {
@@ -988,6 +1114,7 @@ if (!gotTheLock) {
   process.on('uncaughtException', () => {
     if (fatalPending) return
     fatalPending = true
+    cacheMaintenance.cancel()
     supportReview.invalidate()
     quitPending = true
     extensionCenter?.invalidateAll()
@@ -1015,6 +1142,7 @@ if (!gotTheLock) {
     event.preventDefault()
     if (importing) { quitAfterImport = true; return }
     if (quitPending) return
+    cacheMaintenance.cancel()
     supportReview.invalidate()
     quitPending = true
     extensionCenter?.invalidateAll()
@@ -1023,6 +1151,7 @@ if (!gotTheLock) {
     void (async () => {
       for (;;) {
         try {
+          await cacheMaintenance.waitForIdle()
           await Promise.allSettled([...pendingRemovals])
           await persistCurrent()
           await flushAll()

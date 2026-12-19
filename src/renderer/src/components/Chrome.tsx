@@ -2,6 +2,7 @@ import { isWebUrl } from '@shared/security'
 import type { ReactNode } from 'react'
 import {
   ArrowLeft,
+  Activity,
   Gamepad2,
   Puzzle,
   ArrowRight,
@@ -23,6 +24,8 @@ import {
 } from 'lucide-react'
 import { Button, Dropdown, Label } from '@heroui/react'
 import { t } from '@shared/i18n'
+import { performanceText } from '@shared/performanceText'
+import { returnFromAppPage } from '@shared/catalog/appPage'
 import { hubText } from '@shared/catalog/hubView'
 import { extensionText } from '@shared/extensions/centerText'
 import type { LayoutMode, Locale } from '@shared/types'
@@ -125,6 +128,7 @@ export function Chrome() {
         <div className="chrome-tabstrip min-w-0 flex-1">
         <button type="button" data-app-page="catalog" className={`chrome-tab hub-tab ${page === 'catalog' ? 'is-active' : ''}`} aria-label={hubText(locale,'title')} aria-current={page === 'catalog' ? 'page' : undefined} onClick={() => useAppStore.getState().setPage('catalog')}><span className="chrome-tab-surface"/><span className="chrome-tab-label flex items-center gap-1.5"><Gamepad2 className="size-4 shrink-0"/>{hubText(locale,'title')}</span></button>
         <button type="button" data-app-page="mods" className={`chrome-tab hub-tab ${page === 'mods' ? 'is-active' : ''}`} aria-label={extensionText(locale,'title')} aria-current={page === 'mods' ? 'page' : undefined} onClick={() => useAppStore.getState().setPage('mods','installed')}><span className="chrome-tab-surface"/><span className="chrome-tab-label flex items-center gap-1.5"><Puzzle className="size-4 shrink-0"/>{extensionText(locale,'title')}</span></button>
+        <button type="button" data-app-page="performance" className={`chrome-tab hub-tab performance-tab ${page === 'performance' ? 'is-active' : ''}`} aria-label={performanceText(locale,'title')} title={performanceText(locale,'title')} aria-current={page === 'performance' ? 'page' : undefined} onClick={() => useAppStore.getState().setPage('performance')}><span className="chrome-tab-surface"/><span className="chrome-tab-label flex items-center gap-1.5"><Activity className="size-4 shrink-0"/><span className="performance-tab-text">{performanceText(locale,'title')}</span></span></button>
         {tabs.map((item) => {
           const active = !hubOpen && item.id === snapshot.activeTabId
           return (
@@ -185,7 +189,7 @@ export function Chrome() {
       </div>
 
       <div className="flex h-11 items-center gap-1 bg-canvas px-2">
-        <IconButton label={hubOpen ? hubText(locale,'return') : t(locale, 'back')} disabled={hubOpen ? !tabs.length : !accountNav?.canGoBack} onPress={() => hubOpen ? useAppStore.getState().setPage('game') : go('back')}>
+        <IconButton label={page==='performance'?performanceText(locale,'return'):hubOpen ? hubText(locale,'return') : t(locale, 'back')} disabled={hubOpen ? returnFromAppPage(page,snapshot.activeTabId,snapshot.tabs)===page : !accountNav?.canGoBack} onPress={() => hubOpen ? useAppStore.getState().setPage(returnFromAppPage(page,snapshot.activeTabId,snapshot.tabs)) : go('back')}>
           <ArrowLeft className="size-4" />
         </IconButton>
         <IconButton label={t(locale, 'forward')} disabled={!accountNav?.canGoForward} onPress={() => go('forward')}>
