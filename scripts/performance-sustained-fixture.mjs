@@ -77,7 +77,31 @@ export async function verifyPerformance(win) {
         const delayMs = Math.max(0,performance.now()-scheduled-1000)
         assert.equal(win.isVisible(),name === 'visible')
         const payload = collectMetrics(liveViews(),{accounts:current.accounts,shell})
-        assert.ok(payload.measurement.coverage.cpuComplete && payload.aggregate.cpu!==null && payload.aggregate.memoryBytes!==null,'Incomplete benchmark process sample')
+        try {
+          assert.ok(payload.measurement.coverage.cpuComplete && payload.aggregate.cpu!==null && payload.aggregate.memoryBytes!==null,'Incomplete benchmark process sample')
+        } catch (error) {
+          try {
+            const history = payload.history.slice(-3)
+            console.error('UP3_DIAG_FIXTURE '+JSON.stringify({
+              phase:name, sample:i+1, delayMs, elapsedMs:performance.now()-started,
+              sequence:payload.sequence,
+              monotonicDeltaMs:history.length>1 ? history.at(-1).monotonicMs-history.at(-2).monotonicMs : null,
+              coverage:payload.measurement.coverage, gap:payload.measurement.gap, state:payload.measurement.state,
+              cpuMissing:payload.aggregate.cpu===null, ramMissing:payload.aggregate.memoryBytes===null,
+              detailCounts:payload.measurement.detailCounts, truncated:payload.measurement.truncated,
+              processClasses:payload.measurement.processes.map(p=>({
+                type:p.type,bucket:p.bucket,cpuMissing:p.cpu===null,ramMissing:p.memoryBytes===null
+              })),
+              recentHistory:history.map(p=>({
+                sequence:p.sequence,gap:p.gap,cpuComplete:p.cpuComplete,processComplete:p.processComplete,
+                cpuMissing:p.cpu===null,ramMissing:p.memoryBytes===null
+              }))
+            }))
+          } catch {
+            // Preserve the original assertion even if diagnostic serialization fails.
+          }
+          throw error
+        }
         // Verification startup bypasses the normal scheduler. Exercise its
         // same metrics IPC only in the visible phase; hidden sampling is test instrumentation.
         if (name === 'visible') {

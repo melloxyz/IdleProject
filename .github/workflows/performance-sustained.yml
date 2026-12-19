@@ -1,29 +1,14 @@
-name: Sustained core performance
+name: UP3 fixture-only diagnostic
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/performance-sustained.yml'
-      - 'scripts/*performance-sustained*'
-      - 'scripts/record-performance-environment.ps1'
-      - 'src/main/index.ts'
-      - 'src/main/views.ts'
-      - 'src/main/metrics.ts'
-      - 'src/main/appSession.ts'
-      - 'src/main/persistence.ts'
-      - 'src/preload/**'
-      - 'src/renderer/**'
-      - 'src/shared/**'
-      - 'electron.vite.config.ts'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: sustained-performance-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   sustained:
+    if: github.repository == 'melloxyz/IdleProject' && github.ref == 'refs/heads/diagnostic/up3-fixture-only-1fe644e'
     name: Sustained core / Windows
     runs-on: windows-2025
     timeout-minutes: 20
@@ -54,11 +39,12 @@ jobs:
         run: node scripts/performance-sustained-gate.mjs performance-sustained.json
 
       - name: Upload reproducible benchmark evidence
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: performance-sustained-evidence
+          name: up3-fixture-only-evidence
           path: |
             performance-environment.json
             performance-sustained.json
-          if-no-files-found: error
-          retention-days: 90
+          if-no-files-found: warn
+          retention-days: 7
