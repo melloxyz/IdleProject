@@ -193,12 +193,12 @@ jobs:
         env:
           STABLE_FIXTURES: "${{ inputs.upgrade_stable_probe }}"
         run: |
-          $fixtureArgs = if ($env:STABLE_FIXTURES -eq 'true') { @('--stable') } else { @() }
+          $fixtureArgs = @(if ($env:STABLE_FIXTURES -eq 'true') { '--stable' })
           node scripts/verify-upgrade.mjs (Join-Path $env:RUNNER_TEMP "idleproject-fixtures") --portable @fixtureArgs
       - name: Verify real NSIS installation, upgrade, restart and rollback
         shell: pwsh
         env:
           STABLE_FIXTURES: "${{ inputs.upgrade_stable_probe }}"
         run: |
-          $fixtureArgs = if ($env:STABLE_FIXTURES -eq 'true') { @('--stable') } else { @() }
+          $fixtureArgs = @(if ($env:STABLE_FIXTURES -eq 'true') { '--stable' })
           node scripts/verify-upgrade.mjs (Join-Path $env:RUNNER_TEMP "idleproject-fixtures") --nsis @fixtureArgs
