@@ -31,6 +31,20 @@ describe('upgrade fixture guard', () => {
     expect(guardUpgradeProfile(profile, false, 'reopen')).toEqual(data)
     expect(() => guardUpgradeProfile(profile, false, 'rollback')).toThrow()
   })
+  it('accepts only the exact synthetic stable pair, not real stable releases or mixed pairs', async () => {
+    const stable = { ...data, first: '0.4.901', second: '0.4.902' }
+    await writeFile(marker, JSON.stringify(stable))
+    getVersion.mockReturnValue(stable.first)
+    expect(guardUpgradeProfile(profile, false, 'seed')).toEqual(stable)
+    expect(() => guardUpgradeProfile(profile, false, 'reopen')).toThrow('version or identity')
+    getVersion.mockReturnValue(stable.second)
+    expect(guardUpgradeProfile(profile, false, 'check')).toEqual(stable)
+    expect(guardUpgradeProfile(profile, false, 'reopen')).toEqual(stable)
+    await writeFile(marker, JSON.stringify({ ...stable, first: '0.4.37' }))
+    expect(() => guardUpgradeProfile(profile, false, 'check')).toThrow('version or identity')
+    await writeFile(marker, JSON.stringify({ ...stable, first: data.first }))
+    expect(() => guardUpgradeProfile(profile, false, 'check')).toThrow('version or identity')
+  })
   it('accepts the same canonical Windows temporary directory with a different case', () => {
     if (process.platform !== 'win32') return
     const alternate = root.toUpperCase()

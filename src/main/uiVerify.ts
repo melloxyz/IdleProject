@@ -23,7 +23,7 @@ function assert(value: unknown, label: string): asserts value {
   if (!value) throw new Error('E2E: ' + label)
 }
 /** Real renderer acknowledgment of the exact bundled upgrade fixture, no external services. */
-export async function verifyUpgradeNotice(win: BrowserWindow, expected: string): Promise<void> {
+export async function verifyUpgradeNotice(win: BrowserWindow, expected: string, acknowledge = true): Promise<void> {
   const wc = win.webContents
   const run = (js: string) => wc.executeJavaScript(js, true)
   const until = async (fn: () => Promise<unknown>, label: string) => {
@@ -31,6 +31,7 @@ export async function verifyUpgradeNotice(win: BrowserWindow, expected: string):
     throw Error('Upgrade UI timeout: ' + label)
   }
   await until(() => run('document.querySelector("[data-testid=whats-new-notes]")?.textContent===' + JSON.stringify(expected)), 'bundled release notes')
+  if (!acknowledge) return
   const locale = (await run('window.idleproject.getState()') as WorkspaceSnapshot).locale
   const label = t(locale, 'whatsNewContinue')
   await until(() => run('(()=>{const b=[...document.querySelectorAll("[role=dialog] button")].find(e=>e.textContent.trim()===' + JSON.stringify(label) + '&&!e.disabled);if(!b)return false;b.click();return true})()'), 'acknowledge')
