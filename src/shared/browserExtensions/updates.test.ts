@@ -1,0 +1,156 @@
+import {createHash,generateKeyPairSync,sign} from 'node:crypto'
+import {mkdtemp,mkdir,rm,readFile,writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {afterEach,describe,expect,it,vi} from 'vitest'
+import {parseManifest,parseScope,type BrowserDescriptor,type BrowserDisclosure} from './contract'
+import {browserExtensionIdFromKey,browserPolicyDigest} from '../../main/browserExtensions/packages'
+import {acceptBrowserIndex,authenticateBrowserIndex,latestBrowserRelease,reviewedBrowserRelease,type ReviewedRelease} from '../../main/browserExtensions/updateTrust'
+import {BrowserExtensionUpdates} from '../../main/browserExtensions/updates'
+import {BrowserExtensionRegistry} from '../../main/browserExtensions/registry'
+
+const domain='IdleProject-BrowserExtensions/index/v1\0',base='https://fixture.example/extensions/',now=1_800_000_000
+const signing=generateKeyPairSync('ed25519'),other=generateKeyPairSync('ed25519')
+const key=generateKeyPairSync('rsa',{modulusLength:2048}).publicKey.export({type:'spki',format:'der'}).toString('base64')
+const id=browserExtensionIdFromKey(key),game='https://game.example',scope=parseScope({origin:game,paths:['/*']})
+const a='f00dccc1-5f75-42c3-a947-0123456789a1',b='f00dccc1-5f75-42c3-a947-0123456789a2'
+const disclosure:BrowserDisclosure={status:'none-identified',transfers:[]}
+function pkg(version:string,notice:BrowserDisclosure=disclosure,rollbackDigest:string|null=null){
+  const manifest={manifest_version:3,name:'Synthetic',version,key,permissions:['storage'],content_scripts:[{matches:[game+'/*'],js:['fixture.js']}]}
+  const bytes=Buffer.from(JSON.stringify({schemaVersion:1,files:Object.entries({'manifest.json':JSON.stringify(manifest),'fixture.js':'// version '+version}).map(([path,data])=>({path,data:Buffer.from(data).toString('base64')}))}))
+  const input={id,gameId:'fixture',scope,engineMajor:45,disclosure:notice}
+  const descriptor:BrowserDescriptor={...input,version,bytes:bytes.length,digest:createHash('sha256').update(bytes).digest('hex'),policyDigest:browserPolicyDigest(input,parseManifest(JSON.stringify(manifest),scope))}
+  return {bytes,release:{descriptor,rollbackDigest}}
+}
+const v1=pkg('1.0'),v2=pkg('1.1',disclosure,v1.release.descriptor.digest)
+const v3=pkg('1.2',{status:'identified',transfers:[{endpoint:'https://metrics.example/report',categories:['synthetic stats']}]})
+const d1=v1.release.descriptor,d2=v2.release.descriptor,d3=v3.release.descriptor
+function wire(releases:ReviewedRelease[],revision=1,revokedDigests:string[]=[],patch:Record<string,unknown>={},privateKey=signing.privateKey,signatureDomain=domain){
+  const payload=Buffer.from(JSON.stringify({schemaVersion:1,revision,issuedAt:now,expiresAt:now+86400*7,releases,revokedDigests,...patch}))
+  return Buffer.from(JSON.stringify({schemaVersion:1,index:payload.toString('base64'),signature:sign(null,Buffer.concat([Buffer.from(signatureDomain),payload]),privateKey).toString('base64')}))
+}
+const authenticate=(bytes:Buffer)=>authenticateBrowserIndex(bytes,signing.publicKey)
+const index1=wire([v1.release]),index2=wire([v1.release,v2.release],2),index3=wire([v1.release,v2.release,v3.release],3)
+const roots:string[]=[]
+afterEach(async()=>{for(const root of roots.splice(0))await rm(root,{recursive:true,force:true})})
+async function fixture(){
+  const root=await mkdtemp(join(tmpdir(),'be1-up-'));roots.push(root)
+  let feed:Buffer=index1,clock=now,offline=false,bodyOverride:Buffer|null=null
+  const fetcher=vi.fn<typeof fetch>(async (url,init)=>{
+    expect(init?.credentials).toBe('omit');expect(init?.redirect).toBe('error');expect(init?.referrerPolicy).toBe('no-referrer')
+    expect(init?.signal).toBeDefined()
+    if(offline)throw Error('offline')
+    if(url===base+'index.json')return new Response(Uint8Array.from(feed))
+    const p=[v1,v2,v3].find(p=>url===base+'packages/'+p.release.descriptor.digest+'.json')
+    return p?new Response(Uint8Array.from(bodyOverride??p.bytes)):new Response(null,{status:404})
+  })
+  const options={source:{baseUrl:base,key:signing.publicKey},engineMajor:45,now:()=>clock,fetcher}
+  const open=()=>BrowserExtensionUpdates.open(root,options)
+  const service=await open()
+  const registry=()=>BrowserExtensionRegistry.open(root,{isReviewed:d=>service.isReviewed(d),isLatest:d=>service.latest(d.id)?.digest===d.digest,getAccount:accountId=>[a,b].includes(accountId)?{account:{id:accountId,tabId:'fixture',homeUrl:game},tab:{id:'fixture',baseUrl:game}}:null})
+  return {root,service,open,registry,options,fetcher,setFeed:(value:Buffer)=>{feed=value},advance:(seconds:number)=>{clock+=seconds},offline:()=>{offline=true},override:(value:Buffer)=>{bodyOverride=value}}
+}
+
+describe('BE1 signed update authority',()=>{
+  it('binds exact reviewed data to a separate Ed25519 domain and key',()=>{
+    const i=authenticate(index1)
+    expect(acceptBrowserIndex(null,i,now)).toBe('new')
+    expect(reviewedBrowserRelease(i,d1,45,now)?.descriptor.digest).toBe(d1.digest)
+    expect(reviewedBrowserRelease(i,{...d1,gameId:'other'},45,now)).toBeNull()
+    expect(reviewedBrowserRelease(i,d1,46,now)).toBeNull()
+    expect(()=>authenticateBrowserIndex(index1,null)).toThrow()
+    expect(()=>authenticate(wire([v1.release],1,[],{},other.privateKey))).toThrow()
+    expect(()=>authenticate(wire([v1.release],1,[],{},signing.privateKey,'IdleProject-Marketplace/v1/catalog\0'))).toThrow()
+    const raw=JSON.parse(index1.toString());raw.index=Buffer.from('{}').toString('base64')
+    expect(()=>authenticate(Buffer.from(JSON.stringify(raw)))).toThrow()
+  })
+  it('rejects replay, equivocation, dropped history, backfill, same numeric version and revoked reauthorization',()=>{
+    const i1=authenticate(index1),i2=authenticate(index2)
+    expect(acceptBrowserIndex(i1,i2,now)).toBe('new')
+    expect(acceptBrowserIndex(i2,i2,now)).toBe('same')
+    expect(()=>acceptBrowserIndex(i2,i1,now)).toThrow()
+    expect(()=>acceptBrowserIndex(i2,authenticate(wire([v1.release,v2.release],2,[],{expiresAt:now+3600})),now)).toThrow()
+    expect(()=>acceptBrowserIndex(i2,authenticate(wire([v2.release],3)),now)).toThrow()
+    expect(()=>authenticate(wire([v1.release,{...v2.release,rollbackDigest:null,descriptor:{...d2,version:'1.0.0'}}]))).toThrow()
+    const rewritten={...v1.release,descriptor:{...d1,digest:'a'.repeat(64)}}
+    expect(()=>acceptBrowserIndex(i2,authenticate(wire([rewritten,{...v2.release,rollbackDigest:null}],3)),now)).toThrow()
+    const revoked=authenticate(wire([v1.release,v2.release],3,[d1.digest]))
+    expect(()=>acceptBrowserIndex(revoked,authenticate(wire([v1.release,v2.release],4)),now)).toThrow()
+    expect(reviewedBrowserRelease(revoked,d1,45,now)).toBeNull()
+  })
+  it('rejects expired/future indexes and does not downgrade from a revoked or incompatible latest version',()=>{
+    expect(()=>acceptBrowserIndex(null,authenticate(wire([v1.release],1,[],{expiresAt:now})),now)).toThrow()
+    expect(()=>acceptBrowserIndex(null,authenticate(wire([v1.release],1,[],{issuedAt:now+301})),now)).toThrow()
+    expect(latestBrowserRelease(authenticate(wire([v1.release,v2.release],2,[d2.digest])),id,45,now)).toBeNull()
+    expect(latestBrowserRelease(authenticate(wire([v1.release,{descriptor:{...d2,engineMajor:46},rollbackDigest:null}],2)),id,45,now)).toBeNull()
+    expect(()=>authenticate(wire([v1.release,{...v3.release,rollbackDigest:d1.digest}]))).toThrow()
+  })
+})
+describe('BE1 verified update staging and preferences',()=>{
+  it('inert when unconfigured, rejects arbitrary origins and non-public key',async()=>{
+    const f=await fixture()
+    const absent=await BrowserExtensionUpdates.open(join(f.root,'absent'),{...f.options,source:null})
+    expect(await absent.check()).toBe('unconfigured');expect(absent.latest(id)).toBeNull();expect(f.fetcher).not.toHaveBeenCalled()
+    for(const url of ['http://fixture.example/extensions/','https://fixture.example/../updates/','https://user@fixture.example/extensions/','https://fixture.example/extensions/?token=a','https://127.0.0.1/extensions/']){
+      await expect(BrowserExtensionUpdates.open(f.root,{...f.options,source:{baseUrl:url,key:signing.publicKey}})).rejects.toThrow()
+    }
+    await expect(BrowserExtensionUpdates.open(f.root,{...f.options,source:{baseUrl:base,key:signing.privateKey}})).rejects.toThrow()
+  })
+  it('checks once, shares in-flight request, stages separately and persists trust across process-equivalent reopen',async()=>{
+    const f=await fixture(),one=f.service.check(),two=f.service.check()
+    expect(one).toBe(two);expect(await one).toBe('fresh')
+    expect(await f.service.check()).toBe('rate-limited')
+    expect(await f.service.stageLatest(id)).toMatchObject({digest:d1.digest})
+    expect(await f.service.verifyForActivation(d1)).toContain(d1.digest)
+    expect((await f.open()).isReviewed(d1)).toBe(true)
+    f.setFeed(index2);f.advance(61)
+    expect(await f.service.check(true)).toBe('fresh')
+    expect(await f.service.stageLatest(id,d1)).toMatchObject({digest:d2.digest})
+    expect(f.service.rollbackCandidate(d2)?.digest).toBe(d1.digest)
+    expect(await readFile(join(f.root,'packages',d1.digest,'files','fixture.js'),'utf8')).toBe('// version 1.0')
+    expect((await f.open()).latest(id)?.digest).toBe(d2.digest)
+    await expect(f.service.stageLatest(id,d2)).rejects.toThrow()
+  })
+  it('preserves global/account grants for identical policy, requires new notice on changed policy and pins trusted old contexts',async()=>{
+    const f=await fixture(),u=f.service
+    await u.check();await u.stageLatest(id)
+    const r=await f.registry();await r.install(d1);await r.setGlobal(id,true);await r.setAccount(id,a,true,d1.policyDigest)
+    f.setFeed(index2);f.advance(61);await u.check(true);await u.stageLatest(id,d1)
+    expect(r.desired(id,a,game)?.digest).toBe(d1.digest) // staging alone is not activation
+    await r.promote(d2)
+    expect(r.desired(id,a,game)?.digest).toBe(d2.digest);expect(r.desired(id,b,game)).toBeNull()
+    expect(r.desiredPinned(d1,a,game)?.digest).toBe(d1.digest)
+    await expect(r.promote(d1)).rejects.toThrow()
+    f.setFeed(index3);f.advance(61);await u.check(true);await u.stageLatest(id,d2);await r.promote(d3)
+    expect(r.desired(id,a,game)).toBeNull()
+    expect(r.desiredPinned(d2,a,game)?.digest).toBe(d2.digest)
+    await expect(r.setAccount(id,a,true,d2.policyDigest)).rejects.toThrow()
+    await r.setAccount(id,a,true,d3.policyDigest)
+    expect(r.desired(id,a,game)?.digest).toBe(d3.digest)
+    expect(r.desiredPinned(d2,a,game)).toBeNull()
+    expect((await f.registry()).desired(id,a,game)?.digest).toBe(d3.digest)
+  })
+  it('keeps last valid trust on bad transport, expires offline and persists monotonic revocation',async()=>{
+    const f=await fixture(),u=f.service
+    await u.check();await u.stageLatest(id)
+    f.setFeed(wire([v1.release,v2.release],2,[d1.digest]));f.advance(61)
+    expect(await u.check(true)).toBe('fresh');expect(u.isReviewed(d1)).toBe(false)
+    expect((await f.open()).isReviewed(d1)).toBe(false)
+    f.setFeed(index1);f.advance(61)
+    expect(await u.check(true)).toBe('unavailable');expect(u.isReviewed(d1)).toBe(false)
+    f.offline();f.advance(61)
+    expect(await u.check(true)).toBe('unavailable');expect(u.isReviewed(d2)).toBe(true)
+    f.advance(86400*8);expect(u.isReviewed(d2)).toBe(false);expect(u.latest(id)).toBeNull()
+    expect((await f.open()).snapshot().revision).toBe(2)
+  })
+  it('rejects wrong bytes, unexpected files and durable unfinished index journal without silently falling back',async()=>{
+    const f=await fixture(),u=f.service
+    await u.check();f.override(Buffer.from('wrong'))
+    await expect(u.stageLatest(id)).rejects.toThrow()
+    await mkdir(join(f.root,'packages',d1.digest));await writeFile(join(f.root,'packages',d1.digest,'untrusted'),'x')
+    await expect(u.stageLatest(id)).rejects.toThrow()
+    await writeFile(join(f.root,'index.pending'),'unfinished')
+    const reopened=await f.open();expect(reopened.snapshot().blocked).toBe(true);expect(reopened.isReviewed(d1)).toBe(false)
+    expect(await reopened.check()).toBe('blocked')
+  })
+})

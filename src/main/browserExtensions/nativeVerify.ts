@@ -11,6 +11,7 @@ import {parseDescriptor,parseManifest,parseScope,type BrowserDescriptor,type Bro
 import {browserExtensionIdFromKey,browserPolicyDigest,stageBrowserPackage,verifyBrowserPackage} from './packages'
 import {BrowserExtensionRegistry} from './registry'
 import {BrowserExtensionLifecycle} from './lifecycle'
+import {readUpdateProof,type NativeUpdatePhase} from './nativeUpdateVerify'
 import {destroyAllViews,liveViews,navigate,setBrowserExtensionLifecycle,setChromeWindow,syncViews} from '../views'
 
 function assert(value:unknown,label:string):asserts value{if(!value)throw Error('Browser extensions: '+label)}
@@ -20,7 +21,7 @@ async function until(fn:()=>boolean|Promise<boolean>,label:string):Promise<void>
   while(Date.now()<deadline){if(await fn())return;await sleep(100)}
   throw Error('Browser extensions timed out: '+label)
 }
-export function guardBrowserExtensionVerify(profile:string|undefined,validMode:boolean):void{
+export function guardBrowserExtensionVerify(profile:string|undefined,validMode:boolean,phase?:NativeUpdatePhase):void{
   const nonce=process.env.IDLEPROJECT_BROWSER_EXTENSION_NONCE??''
   if(!validMode||app.isPackaged||process.env.IDLEPROJECT_VERIFY_RESULT!=='1'||process.env.PORTABLE_EXECUTABLE_DIR||
     !profile||!/^[0-9a-f]{32}$/.test(nonce))throw Error('Invalid development-only browser extension fixture')
@@ -28,11 +29,12 @@ export function guardBrowserExtensionVerify(profile:string|undefined,validMode:b
   const stat=lstatSync(profile)
   if(!stat.isDirectory()||stat.isSymbolicLink()||basename(canonical)!=='profile'||
     !/^be1-native-[A-Za-z0-9]+$/.test(basename(parent))||
-    relative(realpathSync.native(tmpdir()),dirname(parent))!==''||readdirSync(canonical).length)throw Error('Unsafe nonempty browser extension profile')
+    relative(realpathSync.native(tmpdir()),dirname(parent))!==''||(phase!=='check'&&readdirSync(canonical).length))throw Error('Unsafe browser extension profile')
   const marker=join(parent,'fixture.json'),markerStat=lstatSync(marker)
   if(!markerStat.isFile()||markerStat.isSymbolicLink()||markerStat.size>1024)throw Error('Unsafe browser extension fixture marker')
   const data=JSON.parse(readFileSync(marker,'utf8'))
-  if(data.nonce!==nonce||data.version!==app.getVersion())throw Error('Browser extension fixture mismatch')
+  if(data.nonce!==nonce||data.version!==app.getVersion()||(phase?data.mode!=='update':data.mode!==undefined))throw Error('Browser extension fixture mismatch')
+  if(phase==='check')readUpdateProof(canonical)
 }
 async function listen(server:Server):Promise<string>{
   await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)})

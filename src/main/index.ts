@@ -39,6 +39,7 @@ import { accountIdsToWipe, applyAction, emptySnapshot, exportGameList, exportMet
 import { attachAccountLoop, bindAccountLoop } from './accountLoop'
 import { verifyIsolation } from './isolationVerify'
 import {guardBrowserExtensionVerify,verifyBrowserExtensions} from './browserExtensions/nativeVerify'
+import {verifyBrowserExtensionUpdate,type NativeUpdatePhase} from './browserExtensions/nativeUpdateVerify'
 import { verifyExtensionRegistry } from './extensions/registryVerify'
 import { verifyExtensionIsolation } from './extensions/isolationVerify'
 import { verifyCapabilityBroker } from './extensions/brokerVerify'
@@ -120,7 +121,10 @@ const cachePhase:CacheVerifyPhase|undefined=cacheArgs.length===1&&cacheArgs[0]==
 if(cacheArgs.length&&(!verifying||!cachePhase||upgradePhase||restartPhase||process.env.IDLEPROJECT_VERIFY_RESULT!=='1'||process.env.IDLEPROJECT_VERIFY_PERFORMANCE==='1'))throw Error('Invalid cache verification invocation')
 let cacheNonce:string|undefined
 const browserExtensionVerify=process.argv.includes('--verify-browser-extensions')
-if(browserExtensionVerify)guardBrowserExtensionVerify(process.env.IDLEPROJECT_VERIFY_PROFILE,verifying&&!upgradePhase&&!restartPhase&&!cachePhase&&process.env.IDLEPROJECT_VERIFY_PERFORMANCE!=='1')
+const browserUpdateArgs=process.argv.filter(arg=>arg.startsWith('--verify-browser-extensions-update-'))
+const browserUpdatePhase:NativeUpdatePhase|undefined=browserUpdateArgs.length===1&&browserUpdateArgs[0]==='--verify-browser-extensions-update-seed'?'seed':browserUpdateArgs.length===1&&browserUpdateArgs[0]==='--verify-browser-extensions-update-check'?'check':undefined
+if(browserUpdateArgs.length&&(!browserExtensionVerify||!browserUpdatePhase))throw Error('Invalid browser extension update fixture invocation')
+if(browserExtensionVerify)guardBrowserExtensionVerify(process.env.IDLEPROJECT_VERIFY_PROFILE,verifying&&!upgradePhase&&!restartPhase&&!cachePhase&&process.env.IDLEPROJECT_VERIFY_PERFORMANCE!=='1',browserUpdatePhase)
 if (verifying && (process.env.IDLEPROJECT_VERIFY_RESULT !== '1' ||
     (!process.env.PORTABLE_EXECUTABLE_DIR && !process.env.IDLEPROJECT_VERIFY_PROFILE))) {
   console.error('Verification requires an isolated test profile; use pnpm verify:isolation')
@@ -968,7 +972,7 @@ function startMetricsScheduler(): () => void {
 
 async function startPrimary(): Promise<void> {
   if(browserExtensionVerify){
-    try{await verifyBrowserExtensions();app.exit(0)}catch(error){console.error('Browser extension native fixture failed',error);app.exit(1)}
+    try{if(browserUpdatePhase)await verifyBrowserExtensionUpdate(browserUpdatePhase);else await verifyBrowserExtensions();app.exit(0)}catch(error){console.error('Browser extension native fixture failed',error);app.exit(1)}
     return
   }
   recordDiagnostic('startup')

@@ -1,0 +1,154 @@
+import {app,BrowserWindow,session,type WebContents} from 'electron'
+import {createHash,createPublicKey,generateKeyPairSync,randomUUID,sign,type KeyObject} from 'node:crypto'
+import {lstatSync,readFileSync} from 'node:fs'
+import {writeFile} from 'node:fs/promises'
+import {createServer,type Server} from 'node:http'
+import {dirname,join} from 'node:path'
+import {emptySnapshot} from '@shared/workspace'
+import {isBrowserAccountId,parseManifest,parseScope,type BrowserDescriptor,type BrowserDisclosure} from '@shared/browserExtensions/contract'
+import type {Account} from '@shared/types'
+import {browserExtensionIdFromKey,browserPolicyDigest} from './packages'
+import {BrowserExtensionUpdates} from './updates'
+import {BrowserExtensionRegistry} from './registry'
+import {BrowserExtensionLifecycle} from './lifecycle'
+import {destroyAllViews,flushAll,liveViews,navigate,setBrowserExtensionLifecycle,setChromeWindow,syncViews} from '../views'
+import type {ReviewedRelease} from './updateTrust'
+
+export type NativeUpdatePhase='seed'|'check'
+type Proof={nonce:string;version:string;port:number;tabId:string;a:string;b:string;id:string;publicKey:string;feed:string;bundle:string}
+const nonce=()=>process.env.IDLEPROJECT_BROWSER_EXTENSION_NONCE??''
+const domain='IdleProject-BrowserExtensions/index/v1\0'
+function assert(value:unknown,label:string):asserts value{if(!value)throw Error('BE1 update fixture: '+label)}
+const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(fn:()=>boolean|Promise<boolean>,label:string){
+  const end=Date.now()+15000
+  while(Date.now()<end){if(await fn())return;await sleep(100)}
+  throw Error('BE1 update timed out: '+label)
+}
+export function readUpdateProof(profile:string):Proof{
+  const path=join(dirname(profile),'update-seed.json'),stat=lstatSync(path)
+  assert(stat.isFile()&&!stat.isSymbolicLink()&&stat.size<128*1024,'invalid proof file')
+  const p=JSON.parse(readFileSync(path,'utf8')) as Proof
+  assert(p.nonce===nonce()&&p.version===app.getVersion()&&Number.isInteger(p.port)&&p.port>1024&&p.port<=65535&&
+    isBrowserAccountId(p.a)&&isBrowserAccountId(p.b)&&p.a!==p.b&&isBrowserAccountId(p.tabId)&&/^[a-p]{32}$/.test(p.id)&&
+    typeof p.publicKey==='string'&&typeof p.feed==='string'&&typeof p.bundle==='string','invalid seed proof')
+  return p
+}
+async function listen(server:Server,port:number):Promise<number>{
+  await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve)})
+  const address=server.address()
+  assert(address&&typeof address!=='string','loopback address')
+  return address.port
+}
+function signed(releases:ReviewedRelease[],revision:number,key:KeyObject):Buffer{
+  const now=Math.floor(Date.now()/1000),payload=Buffer.from(JSON.stringify({schemaVersion:1,revision,issuedAt:now,expiresAt:now+86400,releases,revokedDigests:[]}))
+  return Buffer.from(JSON.stringify({schemaVersion:1,index:payload.toString('base64'),signature:sign(null,Buffer.concat([Buffer.from(domain),payload]),key).toString('base64')}))
+}
+function pkg(origin:string,key:string,version:string,rollbackDigest:string|null){
+  const scope=parseScope({origin,paths:['/game/*']},true),id=browserExtensionIdFromKey(key)
+  const manifest={manifest_version:3,name:'Original BE1 version fixture',key,version,permissions:['storage'],content_scripts:[
+    {matches:['http://127.0.0.1/game/*'],js:['fixture.js'],run_at:'document_idle'}
+  ]}
+  const script='(async()=>{const label=location.pathname.endsWith("/a")?"A":"B";const data=await chrome.storage.local.get("be1");document.body.dataset.previous=data.be1??"";if(!data.be1)await chrome.storage.local.set({be1:label});document.body.dataset.extensionVersion='+JSON.stringify(version)+';})().catch(()=>document.body.dataset.error="storage");'
+  const manifestText=JSON.stringify(manifest),data=Buffer.from(JSON.stringify({schemaVersion:1,files:Object.entries({'manifest.json':manifestText,'fixture.js':script}).map(([path,text])=>({path,data:Buffer.from(text).toString('base64')}))}))
+  const disclosure:BrowserDisclosure={status:'none-identified',transfers:[]}
+  const input={id,gameId:'synthetic-update',scope,engineMajor:Number(process.versions.electron.split('.')[0]),disclosure}
+  const descriptor:BrowserDescriptor={...input,version,digest:createHash('sha256').update(data).digest('hex'),bytes:data.length,policyDigest:browserPolicyDigest(input,parseManifest(manifestText,scope),true)}
+  return {data,release:{descriptor,rollbackDigest}}
+}
+function account(id:string,tabId:string,origin:string,label:'A'|'B'):Account{
+  const url=origin+'/game/'+label.toLowerCase()
+  return {id,tabId,name:label,color:'#334455',url,homeUrl:url,status:'running',muted:true,zoomFactor:1,lastActivityAt:null,poppedOut:false,freeBounds:null}
+}
+async function waitView(a:Account,version:string,previous:string):Promise<WebContents>{
+  await until(async()=>{
+    const wc=liveViews().get(a.id)?.view.webContents
+    if(!wc||wc.isDestroyed()||wc.getURL()!==a.url||wc.isLoadingMainFrame())return false
+    return await wc.executeJavaScript('document.body?.dataset.extensionVersion==='+JSON.stringify(version)+'&&document.body.dataset.previous==='+JSON.stringify(previous))===true
+  },a.name+' version '+version+' persistent extension data')
+  const wc=liveViews().get(a.id)!.view.webContents
+  assert(wc.session.extensions.getAllExtensions().length===1&&wc.session.extensions.getAllExtensions()[0].version===version,'native version mismatch')
+  return wc
+}
+async function site(wc:WebContents,label:string,persisted:boolean){
+  const value=await wc.executeJavaScript('({cookie:document.cookie.includes("be1='+label+'"),storage:localStorage.getItem("be1")==="'+label+'",prior:window.__persisted===true})') as {cookie:boolean;storage:boolean;prior:boolean}
+  assert(value.cookie&&value.storage&&value.prior===persisted,'site data persistence')
+}
+export async function verifyBrowserExtensionUpdate(phase:NativeUpdatePhase):Promise<void>{
+  const profile=app.getPath('userData'),root=join(profile,'be1-update'),prior=phase==='check'?readUpdateProof(profile):null
+  let feed:Buffer=Buffer.alloc(0),bundle:Buffer=Buffer.alloc(0),packagePath='',requests=0,badRequest=false
+  const server=createServer((req,res)=>{
+    if(req.url==='/updates/index.json'||req.url===packagePath){
+      if(req.method!=='GET'||req.headers.cookie||req.headers.authorization||req.headers.referer)badRequest=true
+      requests++;const data=req.url==='/updates/index.json'?feed:bundle
+      res.writeHead(200,{'content-type':'application/json','content-length':data.length});res.end(data);return
+    }
+    const label=req.url==='/game/b'?'B':'A'
+    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'})
+    res.end('<!doctype html><title>Synthetic '+label+'</title><script>window.__persisted=localStorage.getItem("be1")==="'+label+'"&&document.cookie.includes("be1='+label+'");if(!localStorage.getItem("be1"))localStorage.setItem("be1","'+label+'");if(!document.cookie.includes("be1="))document.cookie="be1='+label+'; Max-Age=3600; Path=/; SameSite=Lax";</script><body>Fixture</body>')
+  })
+  let win:BrowserWindow|undefined
+  try{
+    const port=await listen(server,prior?.port??0),origin='http://127.0.0.1:'+port
+    const tabId=prior?.tabId??randomUUID(),a=account(prior?.a??randomUUID(),tabId,origin,'A'),b=account(prior?.b??randomUUID(),tabId,origin,'B')
+    const snapshot=emptySnapshot()
+    snapshot.accounts={[a.id]:a,[b.id]:b};snapshot.tabs=[{id:tabId,name:'Synthetic update',baseUrl:origin,layout:'grid',accountOrder:[a.id,b.id],activeAccountId:a.id,archived:false}]
+    snapshot.activeTabId=tabId
+    let key:KeyObject,id:string,proof:Proof|undefined
+    if(prior){
+      key=createPublicKey({key:Buffer.from(prior.publicKey,'base64'),format:'der',type:'spki'});id=prior.id
+      feed=Buffer.from(prior.feed,'base64');bundle=Buffer.from(prior.bundle,'base64')
+      packagePath='/updates/packages/'+createHash('sha256').update(bundle).digest('hex')+'.json'
+    }else{
+      const signing=generateKeyPairSync('ed25519')
+      key=signing.publicKey
+      const manifestKey=generateKeyPairSync('rsa',{modulusLength:2048}).publicKey.export({type:'spki',format:'der'}).toString('base64')
+      const one=pkg(origin,manifestKey,'1.0.0',null),two=pkg(origin,manifestKey,'1.1.0',one.release.descriptor.digest)
+      id=one.release.descriptor.id
+      feed=signed([one.release],1,signing.privateKey);bundle=one.data;packagePath='/updates/packages/'+one.release.descriptor.digest+'.json'
+      proof={nonce:nonce(),version:app.getVersion(),port,tabId,a:a.id,b:b.id,id,publicKey:key.export({type:'spki',format:'der'}).toString('base64'),
+        feed:signed([one.release,two.release],2,signing.privateKey).toString('base64'),bundle:two.data.toString('base64')}
+    }
+    const u=await BrowserExtensionUpdates.open(root,{source:{baseUrl:origin+'/updates/',key},engineMajor:Number(process.versions.electron.split('.')[0]),allowLoopback:true})
+    const registry=await BrowserExtensionRegistry.open(root,{allowLoopback:true,isReviewed:d=>u.isReviewed(d),isLatest:d=>u.latest(d.id)?.digest===d.digest,
+      getAccount:id=>{const account=snapshot.accounts[id],tab=snapshot.tabs.find(t=>t.id===account?.tabId);return account&&tab?{account,tab}:null}})
+    if(phase==='seed'){
+      assert(await u.check()==='fresh','seed signed feed')
+      const d=await u.stageLatest(id)
+      await registry.install(d);await registry.setGlobal(id,true);await registry.setAccount(id,a.id,true,d.policyDigest);await registry.setAccount(id,b.id,true,d.policyDigest)
+    }else assert(u.latest(id)?.version==='1.0.0'&&registry.desired(id,a.id,a.url)?.version==='1.0.0','cached signed feed and grants')
+    const manager=new BrowserExtensionLifecycle({allowLoopback:true,desired:(account,url)=>{const d=registry.desired(id,account,url);return d?[d]:[]},
+      authorizedPinned:(d,account,url)=>registry.desiredPinned(d,account,url)!==null,verify:d=>u.verifyForActivation(d)})
+    win=new BrowserWindow({show:false,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true}})
+    setChromeWindow(win);setBrowserExtensionLifecycle(manager);syncViews(snapshot)
+    const wa=await waitView(a,'1.0.0',prior?'A':''),wb=await waitView(b,'1.0.0',prior?'B':'')
+    assert(wa.session!==wb.session&&session.defaultSession.extensions.getAllExtensions().length===0,'distinct partitions')
+    await site(wa,'A',!!prior);await site(wb,'B',!!prior)
+    if(phase==='check'){
+      const before=registry.snapshot().entries[0].descriptor
+      assert(await u.check()==='fresh','new signed feed')
+      const next=await u.stageLatest(id,before)
+      assert(next.version==='1.1.0'&&next.policyDigest===before.policyDigest,'compatible update')
+      assert(wa.session.extensions.getAllExtensions()[0].version==='1.0.0'&&wb.session.extensions.getAllExtensions()[0].version==='1.0.0','staging changed native view')
+      a.status='closed';syncViews(snapshot);await until(()=>wa.isDestroyed()&&manager.canReleaseAccount(a.id),'A safe reopen')
+      await registry.promote(next);a.status='running';syncViews(snapshot)
+      const updatedA=await waitView(a,'1.1.0','A');await site(updatedA,'A',true)
+      assert(wb.session.extensions.getAllExtensions()[0].version==='1.0.0','B changed before natural reopen')
+      let reloaded=false;wb.once('did-finish-load',()=>{reloaded=true})
+      navigate(b.id,'reload');await until(()=>reloaded,'B reload pinned version');await waitView(b,'1.0.0','B')
+      b.status='closed';syncViews(snapshot);await until(()=>wb.isDestroyed()&&manager.canReleaseAccount(b.id),'B safe reopen')
+      b.status='running';syncViews(snapshot)
+      const updatedB=await waitView(b,'1.1.0','B');await site(updatedB,'B',true)
+      assert(u.rollbackCandidate(next)?.digest===before.digest,'reviewed rollback candidate')
+    }
+    assert(requests===2&&!badRequest,'anonymous exact feed and package requests')
+    await flushAll()
+    destroyAllViews();await until(()=>manager.idle(),'all native update views retired');setBrowserExtensionLifecycle(null)
+    if(proof)await writeFile(join(dirname(profile),'update-seed.json'),JSON.stringify(proof),{flag:'wx'})
+    const result={ok:true,phase,engine:process.versions.electron,accountIsolation:true,persistentSite:true,persistentExtension:true,anonymousRequests:requests,version:phase==='seed'?'1.0.0':'1.1.0',independentReopen:phase==='check'}
+    await writeFile(join(profile,'browser-extension-update-'+phase+'.json'),JSON.stringify(result),{flag:'wx'})
+    console.log('BE1 update native: '+JSON.stringify(result))
+  }finally{
+    destroyAllViews();setChromeWindow(null);if(win&&!win.isDestroyed())win.destroy();server.closeAllConnections();server.close()
+  }
+}

@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import {lstat,mkdir,open,realpath,unlink} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
-import {accountBelongsToScope,accountEligible,isBrowserAccountId,isBrowserDigest,isBrowserExtensionId,parseDescriptor,
+import {accountBelongsToScope,accountEligible,compareVersions,isBrowserAccountId,isBrowserDigest,isBrowserExtensionId,parseDescriptor,
   type BrowserAccountIdentity,type BrowserDescriptor,type BrowserTabIdentity} from '@shared/browserExtensions/contract'
 import {parseExtensionJson} from '@shared/extensions/manifest'
 import {atomicWrite,readBounded} from '@shared/workspaceStore'
@@ -18,6 +18,8 @@ type RegistryState=Readonly<{format:1;entries:readonly Entry[]}>
 type RegistrySnapshot=Readonly<{blocked:boolean;busy:boolean;revision:number;entries:readonly Entry[]}>
 type RegistryOptions=Readonly<{
   isReviewed:(descriptor:BrowserDescriptor)=>boolean
+  // Main-only reviewed update authority; absent means no promotion.
+  isLatest?:(descriptor:BrowserDescriptor)=>boolean
   getAccount:(id:string)=>{account:BrowserAccountIdentity;tab:BrowserTabIdentity}|null
   // The caller must set this only inside an explicitly isolated native fixture.
   allowLoopback?:boolean
@@ -72,6 +74,7 @@ export class BrowserExtensionRegistry {
   private state:RegistryState=empty()
   private unavailable=false
   private pending=0
+  private pendingAuthority=0
   private generation=0
   private diskDigest:string|null=null
   private tail:Promise<unknown>=Promise.resolve()
@@ -108,8 +111,9 @@ export class BrowserExtensionRegistry {
   private replace(entry:Entry):RegistryState{return {format:1,entries:this.state.entries.map(e=>e.descriptor.id===entry.descriptor.id?entry:e)}}
   /** Generation changes before any async effect; manager must re-check after
    * every native await and revoke loaded contexts on mutations. */
-  private mutate(change:()=>RegistryState|Promise<RegistryState>):Promise<void>{
+  private mutate(change:()=>RegistryState|Promise<RegistryState>,authority=true):Promise<void>{
     this.generation++;this.pending++
+    if(authority)this.pendingAuthority++
     const run=this.tail.then(async()=>{
       if(this.unavailable)return invalid()
       const next=parseState(await change(),this.allowLoopback),json=JSON.stringify(next)
@@ -126,7 +130,7 @@ export class BrowserExtensionRegistry {
         await unlink(this.marker)
         this.state=next
       }catch{this.block();return invalid()}
-    }).finally(()=>{this.pending--})
+    }).finally(()=>{this.pending--;if(authority)this.pendingAuthority--})
     this.tail=run.catch(()=>undefined)
     return run
   }
@@ -138,6 +142,18 @@ export class BrowserExtensionRegistry {
       if(!this.reviewed(descriptor))return invalid()
       return {format:1,entries:[...this.state.entries,{descriptor,globalEnabled:false,grants:[]}]}
     })
+  }
+  /** Called at a safe account reopen boundary, never merely on download. Keep
+   * previous acknowledgements, which only authorize an identical fingerprint. */
+  promote(raw:BrowserDescriptor):Promise<void>{
+    return this.mutate(async()=>{
+      const next=parseDescriptor(raw,this.allowLoopback),entry=this.entry(next.id),prior=entry.descriptor
+      const trusted=()=>this.reviewed(next)&&this.options.isLatest?.(next)===true
+      if(next.gameId!==prior.gameId||next.scope.origin!==prior.scope.origin||compareVersions(next.version,prior.version)<=0||!trusted())return invalid()
+      await verifyBrowserPackage(join(this.root,'packages'),next,this.allowLoopback)
+      if(!trusted())return invalid()
+      return this.replace({...entry,descriptor:next})
+    },false)
   }
   setGlobal(id:string,enabled:boolean):Promise<void>{
     return this.mutate(()=>{
@@ -177,8 +193,22 @@ export class BrowserExtensionRegistry {
   desired(id:string,accountId:string,liveUrl:string):BrowserDescriptor|null{
     if(this.unavailable||this.pending||!isBrowserExtensionId(id)||!isBrowserAccountId(accountId))return null
     const e=this.state.entries.find(entry=>entry.descriptor.id===id)
-    if(!e?.globalEnabled||!this.reviewed(e.descriptor))return null
-    const d=e.descriptor,g=e.grants.find(grant=>grant.accountId===accountId)
+    return e?this.authorized(e,e.descriptor,accountId,liveUrl):null
+  }
+  /** Only a main-owned live slot (or explicitly reviewed rollback selection) may
+   * supply a pinned descriptor. Never expose this as an IPC argument. */
+  desiredPinned(raw:BrowserDescriptor,accountId:string,liveUrl:string):BrowserDescriptor|null{
+    if(this.unavailable||this.pendingAuthority||!isBrowserAccountId(accountId))return null
+    try{
+      const d=parseDescriptor(raw,this.allowLoopback),e=this.state.entries.find(entry=>entry.descriptor.id===d.id)
+      if(!e||d.gameId!==e.descriptor.gameId||d.scope.origin!==e.descriptor.scope.origin||
+         compareVersions(d.version,e.descriptor.version)>0)return null
+      return this.authorized(e,d,accountId,liveUrl)
+    }catch{return null}
+  }
+  private authorized(e:Entry,d:BrowserDescriptor,accountId:string,liveUrl:string):BrowserDescriptor|null{
+    if(!e.globalEnabled||!this.reviewed(d))return null
+    const g=e.grants.find(grant=>grant.accountId===accountId)
     if(!g||g.policyDigest!==d.policyDigest||g.gameId!==d.gameId||g.origin!==d.scope.origin)return null
     try{
       const identity=this.options.getAccount(accountId)

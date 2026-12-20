@@ -17,6 +17,8 @@ export type BrowserViewBinding=Readonly<{
 type Options=Readonly<{
   desired(accountId:string,url:string):readonly BrowserDescriptor[]
   verify(descriptor:BrowserDescriptor):Promise<string>
+  /** Only for an already active native slot. New loads still use desired(). */
+  authorizedPinned?(descriptor:BrowserDescriptor,accountId:string,url:string):boolean
   timeoutMs?:number
   allowLoopback?:boolean
 }>
@@ -157,6 +159,9 @@ export class BrowserExtensionLifecycle {
       const registered=binding.runtime.list()
       if(registered.length!==slot.descriptors.length||slot.descriptors.some(entry=>!registered.some(e=>e.id===entry.id&&e.version===entry.version)))return false
     }catch{return false}
+    if(this.options.authorizedPinned){
+      try{return slot.descriptors.every(entry=>matchesScope(entry.scope,url)&&this.options.authorizedPinned!(entry,binding.accountId,url)===true)}catch{return false}
+    }
     const desired=this.desired(binding.accountId,url)
     return desired!==null&&sameDescriptors(slot.descriptors,desired)&&slot.descriptors.every(entry=>matchesScope(entry.scope,url))
   }
