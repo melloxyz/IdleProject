@@ -81,10 +81,14 @@ export function matchesScope(scope: BrowserScope, value: unknown): boolean {
   const u = parseWeb(value)
   return Boolean(u && u.origin === scope.origin && scope.paths.some(path => routeIncludes(path, u.pathname)))
 }
-export function accountEligible(scope: BrowserScope, account: {id: string; tabId: string; homeUrl: string}, tab: {id: string; baseUrl: string}, liveUrl: string): boolean {
+export type BrowserAccountIdentity = Readonly<{id: string; tabId: string; homeUrl: string}>
+export type BrowserTabIdentity = Readonly<{id: string; baseUrl: string}>
+export function accountBelongsToScope(scope: BrowserScope, account: BrowserAccountIdentity, tab: BrowserTabIdentity): boolean {
   return isBrowserAccountId(account.id) && isSafeId(account.tabId) && account.tabId === tab.id &&
-    parseWeb(account.homeUrl)?.origin === scope.origin && parseWeb(tab.baseUrl)?.origin === scope.origin &&
-    matchesScope(scope, liveUrl)
+    parseWeb(account.homeUrl)?.origin === scope.origin && parseWeb(tab.baseUrl)?.origin === scope.origin
+}
+export function accountEligible(scope: BrowserScope, account: BrowserAccountIdentity, tab: BrowserTabIdentity, liveUrl: string): boolean {
+  return accountBelongsToScope(scope, account, tab) && matchesScope(scope,liveUrl)
 }
 
 const allowedExtensions = /\.(?:js|mjs|css|json|html|txt|png|jpe?g|gif|webp|svg|ico|woff2?)$/i
