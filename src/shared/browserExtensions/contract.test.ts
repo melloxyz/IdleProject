@@ -91,6 +91,14 @@ describe('telemetry disclosure and owner preferences', () => {
     expect(parseDisclosure({status:'none-identified',transfers:[]})).toEqual({status:'none-identified',transfers:[]})
     for (const item of [{status:'identified',transfers:[]},{status:'none-identified',transfers:disclosure.transfers},{status:'none',transfers:[]}, {...disclosure,transfers:[{...disclosure.transfers[0],endpoint:'http://metrics.example/a'}]}, {...disclosure,transfers:[{...disclosure.transfers[0],endpoint:'https://user@metrics.example/a'}]}]) expect(() => parseDisclosure(item)).toThrow()
   })
+  it('allows identified loopback telemetry only in an explicitly isolated fixture', () => {
+    const local={status:'identified',transfers:[{endpoint:'http://127.0.0.1:50123/telemetry',categories:['synthetic']}]}
+    expect(()=>parseDisclosure(local)).toThrow()
+    expect(parseDisclosure(local,true)).toEqual(local)
+    expect(()=>parseDisclosure({...local,transfers:[{...local.transfers[0],endpoint:'http://localhost:50123/telemetry'}]},true)).toThrow()
+    expect(()=>parseDescriptor({...descriptor,disclosure:local})).toThrow()
+    expect(parseDescriptor({...descriptor,disclosure:local},true).disclosure).toEqual(local)
+  })
   it('compares normalized disclosure independent of category order', () => {
     const transfer = {...disclosure.transfers[0], categories:['a','b']}
     expect(disclosureChanged(parseDisclosure({status:'identified',transfers:[transfer]}), parseDisclosure({status:'identified',transfers:[{...transfer,categories:['b','a']}]}))).toBe(false)

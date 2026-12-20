@@ -12,16 +12,20 @@ export function configureSessionPolicy(ses: Session, game: boolean): void {
 }
 
 /** Apply to game views and recursively to their popups, never to the privileged shell. */
-export function configureGameContents(contents: WebContents, title: string, parent: () => BrowserWindow | null, popup = false): void {
+export type GameNavigationGate = Readonly<{
+  allowMainNavigation(url:string):boolean
+  allowPopup():boolean
+}>
+export function configureGameContents(contents: WebContents, title: string, parent: () => BrowserWindow | null, popup = false, gate?:GameNavigationGate): void {
   contents.on('will-frame-navigate', (event) => {
-    if (!isGameNavigation(event.url, popup, !event.isMainFrame)) event.preventDefault()
+    if (!isGameNavigation(event.url, popup, !event.isMainFrame) || (event.isMainFrame && gate && !gate.allowMainNavigation(event.url))) event.preventDefault()
   })
   contents.on('will-redirect', (event) => {
-    if (!isGameNavigation(event.url, popup, !event.isMainFrame)) event.preventDefault()
+    if (!isGameNavigation(event.url, popup, !event.isMainFrame) || (event.isMainFrame && gate && !gate.allowMainNavigation(event.url))) event.preventDefault()
   })
   contents.on('will-attach-webview', (event) => event.preventDefault())
   contents.setWindowOpenHandler((details) => {
-    if (!isGameNavigation(details.url, true)) return { action: 'deny' }
+    if ((gate && !gate.allowPopup()) || !isGameNavigation(details.url, true)) return { action: 'deny' }
     return {
       action: 'allow',
       overrideBrowserWindowOptions: {

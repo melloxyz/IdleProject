@@ -153,7 +153,7 @@ export class BrowserExtensionLifecycle {
     if(!slot)return this.ownsRuntime(binding)&&this.empty(binding.runtime)
     if(slot.binding.key!==binding.key||slot.status!=='active')return false
     try{
-      if(!binding.isAlive()||!binding.isCurrent())return false
+      if(!binding.isAlive()||!binding.isCurrent()||!binding.isOnlyView())return false
       const registered=binding.runtime.list()
       if(registered.length!==slot.descriptors.length||slot.descriptors.some(entry=>!registered.some(e=>e.id===entry.id&&e.version===entry.version)))return false
     }catch{return false}
@@ -175,6 +175,15 @@ export class BrowserExtensionLifecycle {
     const safe=this.cleanup(slot)
     this.prune(slot)
     return safe&&!slot.pending
+  }
+  canReleaseAccount(accountId:string):boolean{
+    const slot=this.slots.get(accountId)
+    if(slot)this.prune(slot)
+    return !this.slots.has(accountId)
+  }
+  idle():boolean{
+    for(const slot of [...this.slots.values()])this.prune(slot)
+    return this.slots.size===0
   }
   retireAll():boolean{
     let safe=true

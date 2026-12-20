@@ -8,6 +8,9 @@ import { recordDiagnostic } from './diagnostics'
 import { configureGameContents, configureSessionPolicy } from './securityPolicy'
 import type { Account, NavigationState, Rect, StageReport, WorkspaceSnapshot } from '@shared/types'
 import { attachAccountLoop } from './accountLoop'
+import {isBrowserAccountId} from '@shared/browserExtensions/contract'
+import type {BrowserExtensionLifecycle,BrowserViewBinding} from './browserExtensions/lifecycle'
+import {bindNativeBrowserView} from './browserExtensions/native'
 
 type LiveView = {
   accountId: string
@@ -19,9 +22,18 @@ type LiveView = {
   visible: boolean
   muted: boolean
   zoomFactor: number
+  browserExtension?: {manager:BrowserExtensionLifecycle;binding:BrowserViewBinding}
 }
 
 const live = new Map<string, LiveView>()
+let browserExtensionLifecycle:BrowserExtensionLifecycle|null=null
+const blockedBrowserAccounts=new Set<string>()
+/** Main-only binding; no production registry is configured until separately reviewed. */
+export function setBrowserExtensionLifecycle(manager:BrowserExtensionLifecycle|null):void {
+  if(live.size||browserExtensionLifecycle&&!browserExtensionLifecycle.idle())throw Error('Browser extension sessions still owned')
+  browserExtensionLifecycle=manager
+  blockedBrowserAccounts.clear()
+}
 const knownCacheSessions = new Map<string, Session>()
 const cacheActivity = new WeakMap<Session, { downloads: number; workerSeen: boolean }>()
 
@@ -52,9 +64,9 @@ export function forgetAllCacheSessions(): void { knownCacheSessions.clear() }
 export function ownedIdleCacheSession(id: string): Session | null {
   const ses = knownCacheSessions.get(id)
   const activity = ses && cacheActivity.get(ses)
-  if (!ses || !activity || live.has(id) || activity.downloads || activity.workerSeen) return null
+  if (!ses || !activity || live.has(id) || activity.downloads || activity.workerSeen || browserExtensionLifecycle&&!browserExtensionLifecycle.canReleaseAccount(id)) return null
   try {
-    if (!ses.isPersistent() || !ses.storagePath || Object.keys(ses.serviceWorkers.getAllRunning()).length) return null
+    if (!ses.isPersistent() || !ses.storagePath || Object.keys(ses.serviceWorkers.getAllRunning()).length || browserExtensionLifecycle&&ses.extensions.getAllExtensions().length) return null
     if (webContents.getAllWebContents().some(contents => !contents.isDestroyed() && contents.session === ses)) return null
     if (BrowserWindow.getAllWindows().some(win => !win.isDestroyed() && win.webContents.session === ses)) return null
     return ses
@@ -81,7 +93,31 @@ function loadFailed(accountId: string, code?: number): void {
   onLoadFailure?.(accountId)
 }
 
+function navigationAllowed(item:LiveView,url:string):boolean {
+  if(item.crashed)return false
+  const ext=item.browserExtension
+  return !ext||ext.manager.allowNavigation(ext.binding,url)
+}
+
+function retireBrowserExtension(item:LiveView):void {
+  const ext=item.browserExtension
+  if(ext)ext.manager.retire(ext.binding)
+}
+
+function blockBrowserExtension(item:LiveView):void {
+  if(live.get(item.accountId)!==item||item.crashed)return
+  item.crashed=true
+  blockedBrowserAccounts.add(item.accountId)
+  setVisible(item,false)
+  const contents=item.view.webContents
+  if(contents&&!contents.isDestroyed())contents.stop()
+  destroyView(item.accountId)
+  loadFailed(item.accountId)
+}
+
 function loadGame(accountId: string, contents: WebContents, url: string): void {
+  const item=live.get(accountId)
+  if(item&&!navigationAllowed(item,url))return
   void contents.loadURL(url).catch((error: unknown) => {
     if (!contents.isDestroyed() && typeof (error as { errno?: unknown })?.errno !== 'number') loadFailed(accountId)
   })
@@ -120,19 +156,33 @@ function touch(accountId: string): void {
 }
 
 function attachSessionHandlers(account: Account, contents: WebContents): void {
-  configureGameContents(contents, account.name, () => chromeWindow)
+  const item=live.get(account.id)
+  const ext=item?.browserExtension
+  configureGameContents(contents, account.name, () => chromeWindow,false,ext&&item?{
+    allowMainNavigation:url=>navigationAllowed(item,url),
+    allowPopup:()=>!item.crashed&&ext.manager.allowPopup(ext.binding)
+  }:undefined)
+  if(ext&&item){
+    const audit=()=>{
+      if(live.get(account.id)===item&&!contents.isDestroyed()&&!navigationAllowed(item,contents.getURL()))blockBrowserExtension(item)
+    }
+    contents.on('did-navigate',audit)
+    contents.on('did-navigate-in-page',(_event,_url,isMainFrame)=>{if(isMainFrame)audit()})
+    contents.on('destroyed',()=>ext.manager.retire(ext.binding))
+  }
 
   const current=()=>live.get(account.id)?.view.webContents===contents && !contents.isDestroyed()
   contents.on('did-start-navigation', details => { if(details.isMainFrame && current()) onSessionChanged?.(account.id) })
-  contents.on('did-navigate', () => emitNav(account.id, contents))
+  contents.on('did-navigate', () => {if(current()&&!live.get(account.id)?.crashed)emitNav(account.id, contents)})
   contents.on('did-navigate-in-page', (_event,_url,isMainFrame) => {
-    if(isMainFrame&&current())onSessionChanged?.(account.id,contents.getURL())
+    if(!current()||live.get(account.id)?.crashed)return
+    if(isMainFrame)onSessionChanged?.(account.id,contents.getURL())
     emitNav(account.id, contents)
   })
-  contents.on('page-title-updated', () => emitNav(account.id, contents))
+  contents.on('page-title-updated', () => {if(current()&&!live.get(account.id)?.crashed)emitNav(account.id, contents)})
   contents.on('did-finish-load', () => {
     const item = live.get(account.id)
-    if (!item || item.view.webContents !== contents) return
+    if (!item || item.view.webContents !== contents || item.crashed) return
     // Chromium can change its origin-scoped zoom on navigation.
     if (Math.abs(contents.getZoomFactor() - item.zoomFactor) > 0.001) contents.setZoomFactor(item.zoomFactor)
     emitNav(account.id, contents)
@@ -149,6 +199,7 @@ function attachSessionHandlers(account: Account, contents: WebContents): void {
     const item = live.get(account.id)
     if (!item || item.view.webContents !== contents || item.crashed) return
     item.crashed = true
+    retireBrowserExtension(item)
     onSessionChanged?.(account.id)
     setVisible(item, false)
     recordDiagnostic('game-crash', details.exitCode)
@@ -180,7 +231,6 @@ function createView(account: Account, initialUrl?: string): LiveView {
     view.webContents.setBackgroundThrottling(false)
     view.webContents.setAudioMuted(account.muted)
     view.webContents.setZoomFactor(account.zoomFactor)
-    attachSessionHandlers(account, view.webContents)
     const item: LiveView = {
       accountId: account.id,
       view,
@@ -194,9 +244,31 @@ function createView(account: Account, initialUrl?: string): LiveView {
     }
     live.set(account.id, item)
     const firstUrl=initialUrl ?? account.url
-    if (isWebUrl(firstUrl)) loadGame(account.id, view.webContents, firstUrl)
+    const manager=browserExtensionLifecycle
+    if(manager&&isBrowserAccountId(account.id)){
+      const binding=bindNativeBrowserView(account.id,view.webContents,
+        ()=>live.get(account.id)===item&&!view.webContents.isDestroyed(),
+        ()=>item.poppedOut?.webContents??null)
+      item.browserExtension={manager,binding}
+      attachSessionHandlers(account,view.webContents)
+      if(!isWebUrl(firstUrl))throw Error('Invalid browser extension target')
+      if(!manager.needsPreparation(account.id,firstUrl)){
+        if(!navigationAllowed(item,firstUrl))throw Error('Unexpected occupied browser extension session')
+        else loadGame(account.id,view.webContents,firstUrl)
+      }else void manager.prepare(binding,firstUrl).then(result=>{
+        if(live.get(account.id)!==item||view.webContents.isDestroyed())return
+        if(result==='blocked'||!navigationAllowed(item,firstUrl)){blockBrowserExtension(item);return}
+        loadGame(account.id,view.webContents,firstUrl)
+      }).catch(()=>blockBrowserExtension(item))
+    }else{
+      attachSessionHandlers(account,view.webContents)
+      if(manager&&ses.extensions.getAllExtensions().length)throw Error('Unexpected extension in legacy partition')
+      if (isWebUrl(firstUrl)) loadGame(account.id, view.webContents, firstUrl)
+    }
     return item
   } catch(error) {
+    const failed=live.get(account.id)
+    if(failed)retireBrowserExtension(failed)
     live.delete(account.id)
     if (!view.webContents.isDestroyed()) view.webContents.close({waitForBeforeUnload:false})
     throw error
@@ -208,6 +280,7 @@ function destroyView(accountId: string): void {
   if (!item) {
     return
   }
+  retireBrowserExtension(item)
   live.delete(accountId)
   onSessionChanged?.(accountId)
   if (item.poppedOut && !item.poppedOut.isDestroyed()) {
@@ -217,8 +290,9 @@ function destroyView(accountId: string): void {
   if (chromeWindow && !chromeWindow.isDestroyed()) {
     chromeWindow.contentView.removeChildView(item.view)
   }
-  if (!item.view.webContents.isDestroyed()) {
-    item.view.webContents.close({ waitForBeforeUnload: false })
+  const contents=item.view.webContents
+  if (contents&&!contents.isDestroyed()) {
+    contents.close({ waitForBeforeUnload: false })
   }
 }
 
@@ -295,6 +369,7 @@ export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap
       .map((account) => account.id)
   )
 
+  for(const id of blockedBrowserAccounts)if(!wanted.has(id))blockedBrowserAccounts.delete(id)
   for (const id of live.keys()) {
     if (!wanted.has(id)) {
       destroyView(id)
@@ -302,7 +377,7 @@ export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap
   }
 
   for (const account of Object.values(snapshot.accounts)) {
-    if (account.status !== 'running') {
+    if (account.status !== 'running'||blockedBrowserAccounts.has(account.id)) {
       continue
     }
     let item = live.get(account.id)
@@ -312,6 +387,7 @@ export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap
         chromeWindow.contentView.addChildView(item.view)
       } catch(error) {
         if(item) {
+          retireBrowserExtension(item)
           live.delete(account.id)
           try { chromeWindow.contentView.removeChildView(item.view) }
           finally { if(!item.view.webContents.isDestroyed()) item.view.webContents.close({waitForBeforeUnload:false}) }
@@ -347,6 +423,7 @@ export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap
 }
 
 export function restartView(account: Account): void {
+  blockedBrowserAccounts.delete(account.id)
   destroyView(account.id)
   if (!chromeWindow || chromeWindow.isDestroyed()) {
     return
@@ -364,15 +441,17 @@ export function navigate(accountId: string, command: 'back' | 'forward' | 'reloa
   }
   const contents = item.view.webContents
   if (command === 'back' && contents.navigationHistory.canGoBack()) {
-    contents.navigationHistory.goBack()
+    const target=contents.navigationHistory.getEntryAtIndex(contents.navigationHistory.getActiveIndex()-1)?.url
+    if(target&&navigationAllowed(item,target))contents.navigationHistory.goBack()
     return
   }
   if (command === 'forward' && contents.navigationHistory.canGoForward()) {
-    contents.navigationHistory.goForward()
+    const target=contents.navigationHistory.getEntryAtIndex(contents.navigationHistory.getActiveIndex()+1)?.url
+    if(target&&navigationAllowed(item,target))contents.navigationHistory.goForward()
     return
   }
   if (command === 'reload') {
-    contents.reload()
+    if(navigationAllowed(item,contents.getURL()))contents.reload()
     return
   }
   if (command === 'home' || command === 'load') {
@@ -384,7 +463,7 @@ export function navigate(accountId: string, command: 'back' | 'forward' | 'reloa
 
 export function popOut(account: Account): void {
   const item = live.get(account.id)
-  if (!item || item.poppedOut) {
+  if (!item || item.poppedOut || item.crashed || item.view.webContents.isDestroyed()) {
     return
   }
   if (chromeWindow && !chromeWindow.isDestroyed()) {
@@ -408,6 +487,13 @@ export function popOut(account: Account): void {
       backgroundThrottling: false
     }
   })
+  if(item.browserExtension){
+    // The pop-out host must remain blank. The game document is the existing child.
+    pop.webContents.on('will-frame-navigate',event=>event.preventDefault())
+    pop.webContents.on('will-redirect',event=>event.preventDefault())
+    pop.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+    pop.webContents.on('did-navigate',()=>{if(!pop.isDestroyed())blockBrowserExtension(item)})
+  }
   pop.contentView.addChildView(item.view)
   const bounds = pop.getContentBounds()
   setBounds(item, { x: 0, y: 0, width: bounds.width, height: bounds.height })
@@ -448,17 +534,20 @@ export function popIn(accountId: string): void {
 
 export async function clearAccountSession(accountId: string): Promise<void> {
   const item = live.get(accountId)
-  const ses = item?.view.webContents.session ?? session.fromPartition(partitionForAccount(accountId))
+  if(browserExtensionLifecycle&&!browserExtensionLifecycle.canReleaseAccount(accountId))throw Error('Browser extension view must be retired before session clear')
+  const ses = item&&!item.view.webContents.isDestroyed()?item.view.webContents.session:session.fromPartition(partitionForAccount(accountId))
+  if(browserExtensionLifecycle&&ses.extensions.getAllExtensions().length)throw Error('Browser extension session still occupied')
   await ses.clearCache()
   await ses.clearStorageData()
   if (item && !item.crashed && !item.view.webContents.isDestroyed()) {
-    item.view.webContents.reload()
+    if(navigationAllowed(item,item.view.webContents.getURL()))item.view.webContents.reload()
   }
 }
 
 export async function wipeRemovedAccountSession(accountId:string):Promise<void>{
-  if(live.has(accountId))throw new Error('Removed account still running')
+  if(live.has(accountId)||browserExtensionLifecycle&&!browserExtensionLifecycle.canReleaseAccount(accountId))throw new Error('Removed account still running')
   const ses=session.fromPartition(partitionForAccount(accountId))
+  if(browserExtensionLifecycle&&ses.extensions.getAllExtensions().length)throw Error('Browser extension session still occupied')
   // Close OAuth/game popups sharing only this account's partition before wiping.
   for(const win of BrowserWindow.getAllWindows()){
     if(!win.isDestroyed()&&win.webContents.session===ses)win.destroy()

@@ -38,6 +38,7 @@ import { normalizeUrl } from '@shared/urls'
 import { accountIdsToWipe, applyAction, emptySnapshot, exportGameList, exportMetadata, gameListImportActions, type WorkspaceAction } from '@shared/workspace'
 import { attachAccountLoop, bindAccountLoop } from './accountLoop'
 import { verifyIsolation } from './isolationVerify'
+import {guardBrowserExtensionVerify,verifyBrowserExtensions} from './browserExtensions/nativeVerify'
 import { verifyExtensionRegistry } from './extensions/registryVerify'
 import { verifyExtensionIsolation } from './extensions/isolationVerify'
 import { verifyCapabilityBroker } from './extensions/brokerVerify'
@@ -118,6 +119,8 @@ const cacheArgs=process.argv.filter(arg=>arg.startsWith('--verify-cache-maintena
 const cachePhase:CacheVerifyPhase|undefined=cacheArgs.length===1&&cacheArgs[0]==='--verify-cache-maintenance-seed'?'seed':cacheArgs.length===1&&cacheArgs[0]==='--verify-cache-maintenance-check'?'check':undefined
 if(cacheArgs.length&&(!verifying||!cachePhase||upgradePhase||restartPhase||process.env.IDLEPROJECT_VERIFY_RESULT!=='1'||process.env.IDLEPROJECT_VERIFY_PERFORMANCE==='1'))throw Error('Invalid cache verification invocation')
 let cacheNonce:string|undefined
+const browserExtensionVerify=process.argv.includes('--verify-browser-extensions')
+if(browserExtensionVerify)guardBrowserExtensionVerify(process.env.IDLEPROJECT_VERIFY_PROFILE,verifying&&!upgradePhase&&!restartPhase&&!cachePhase&&process.env.IDLEPROJECT_VERIFY_PERFORMANCE!=='1')
 if (verifying && (process.env.IDLEPROJECT_VERIFY_RESULT !== '1' ||
     (!process.env.PORTABLE_EXECUTABLE_DIR && !process.env.IDLEPROJECT_VERIFY_PROFILE))) {
   console.error('Verification requires an isolated test profile; use pnpm verify:isolation')
@@ -964,6 +967,10 @@ function startMetricsScheduler(): () => void {
 }
 
 async function startPrimary(): Promise<void> {
+  if(browserExtensionVerify){
+    try{await verifyBrowserExtensions();app.exit(0)}catch(error){console.error('Browser extension native fixture failed',error);app.exit(1)}
+    return
+  }
   recordDiagnostic('startup')
   marketplace=verifying?new MarketplaceCatalogService(join(app.getPath('userData'),'marketplace-verify'),null):createMarketplaceCatalogService(join(app.getPath('userData'),'marketplace'))
   const initialMarketplace=await marketplace.inspect()

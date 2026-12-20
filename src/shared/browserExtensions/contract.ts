@@ -167,7 +167,7 @@ export function parseManifest(text: string, scope: BrowserScope): BrowserManifes
 
 export type TelemetryTransfer = Readonly<{endpoint: string; categories: readonly string[]; purpose?: string}>
 export type BrowserDisclosure = Readonly<{status: 'identified' | 'none-identified' | 'unknown'; transfers: readonly TelemetryTransfer[]}>
-export function parseDisclosure(value: unknown): BrowserDisclosure {
+export function parseDisclosure(value: unknown, allowLoopback=false): BrowserDisclosure {
   const item = fields(value, ['status', 'transfers'], [], 'invalid-disclosure')
   const status = item.status
   if (status !== 'identified' && status !== 'none-identified' && status !== 'unknown') return fail('invalid-disclosure')
@@ -177,7 +177,7 @@ export function parseDisclosure(value: unknown): BrowserDisclosure {
   const transfers = item.transfers.map(value => {
     const entry = fields(value, ['endpoint', 'categories'], ['purpose'], 'invalid-disclosure')
     const u = parseWeb(entry.endpoint)
-    if (!u || u.protocol !== 'https:' || u.search || u.hash || u.href !== entry.endpoint || u.href.length > 512 ||
+    if (!u || (u.protocol !== 'https:' && !(allowLoopback&&u.protocol==='http:'&&u.hostname==='127.0.0.1'&&u.port)) || u.search || u.hash || u.href !== entry.endpoint || u.href.length > 512 ||
         endpoints.has(u.href)) return fail('invalid-disclosure')
     endpoints.add(u.href)
     if (!Array.isArray(entry.categories) || entry.categories.length < 1 || entry.categories.length > 24 ||
@@ -204,7 +204,7 @@ export function parseDescriptor(value: unknown, allowLoopback = false): BrowserD
     !isBrowserDigest(item.policyDigest)) return fail()
   versionParts(item.version)
   return Object.freeze({id: item.id, gameId: item.gameId, scope: parseScope(item.scope, allowLoopback), version: item.version,
-    digest: item.digest, bytes: item.bytes, engineMajor: item.engineMajor, policyDigest: item.policyDigest, disclosure: parseDisclosure(item.disclosure)})
+    digest: item.digest, bytes: item.bytes, engineMajor: item.engineMajor, policyDigest: item.policyDigest, disclosure: parseDisclosure(item.disclosure,allowLoopback)})
 }
 
 export type BrowserNativeState = 'inactive' | 'pending' | 'active' | 'reload-needed' | 'blocked' | 'error'

@@ -34,7 +34,7 @@ type PolicyInput = Pick<BrowserDescriptor,'id'|'gameId'|'scope'|'engineMajor'|'d
 // Version and raw package bytes are authenticated separately; grants bind to
 // capability/scope/disclosure rather than a version string.
 export function browserPolicyDigest(input:PolicyInput, manifest:BrowserManifest, allowLoopback=false):string {
-  const scope=parseScope(input.scope,allowLoopback),disclosure=parseDisclosure(input.disclosure)
+  const scope=parseScope(input.scope,allowLoopback),disclosure=parseDisclosure(input.disclosure,allowLoopback)
   return sha256('IdleProject-BrowserExtensionPolicy/v1\0'+JSON.stringify({
     id:input.id,gameId:input.gameId,scope,engineMajor:input.engineMajor,
     permissions:[...manifest.permissions].sort(),scripts:[...manifest.scriptPolicy].sort(),disclosure
