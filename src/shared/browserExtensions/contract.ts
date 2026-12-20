@@ -102,7 +102,7 @@ function base64Key(value: unknown): value is string {
   if (!boundedText(value, 8192) || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return false
   try { return btoa(atob(value)) === value } catch { return false }
 }
-export type BrowserManifest = Readonly<{ version: string; key: string; permissions: readonly ('storage')[]; files: readonly string[] }>
+export type BrowserManifest = Readonly<{ version: string; key: string; permissions: readonly ('storage')[]; files: readonly string[]; scriptPolicy: readonly string[] }>
 export function parseManifest(text: string, scope: BrowserScope): BrowserManifest {
   let raw: unknown
   try { raw = parseExtensionJson(text, browserExtensionLimits.manifestBytes, 12_000) } catch { return fail('invalid-manifest') }
@@ -120,6 +120,7 @@ export function parseManifest(text: string, scope: BrowserScope): BrowserManifes
   if (!Array.isArray(permissions) || permissions.length > 1 || !permissions.every(p => p === 'storage')) return fail('invalid-manifest')
   if (!Array.isArray(item.content_scripts) || item.content_scripts.length < 1 || item.content_scripts.length > browserExtensionLimits.contentScripts) return fail('invalid-manifest')
   const files = new Map<string, string>()
+  const scriptPolicy = new Set<string>()
   function add(path: string) {
     const prior = files.get(path.toLowerCase())
     if (prior && prior !== path) return fail('invalid-manifest')
@@ -143,6 +144,10 @@ export function parseManifest(text: string, scope: BrowserScope): BrowserManifes
     if (!own(script, 'js') && !own(script, 'css')) return fail('invalid-manifest')
     if (own(script, 'js')) pathList(script.js, /\.js$/i).forEach(add)
     if (own(script, 'css')) pathList(script.css, /\.css$/i).forEach(add)
+    for (const match of script.matches) {
+      if (own(script, 'js')) scriptPolicy.add(JSON.stringify([match, 'js', script.world ?? 'ISOLATED', script.run_at ?? 'document_idle']))
+      if (own(script, 'css')) scriptPolicy.add(JSON.stringify([match, 'css']))
+    }
   }
   if (own(item, 'icons')) {
     if (typeof item.icons !== 'object' || item.icons === null || Array.isArray(item.icons)) return fail('invalid-manifest')
@@ -153,7 +158,7 @@ export function parseManifest(text: string, scope: BrowserScope): BrowserManifes
       add(path)
     }
   }
-  return Object.freeze({version: item.version, key: item.key, permissions: Object.freeze([...permissions] as 'storage'[]), files: Object.freeze([...files.values()].sort())})
+  return Object.freeze({version: item.version, key: item.key, permissions: Object.freeze([...permissions] as 'storage'[]), files: Object.freeze([...files.values()].sort()), scriptPolicy: Object.freeze([...scriptPolicy].sort())})
 }
 
 export type TelemetryTransfer = Readonly<{endpoint: string; categories: readonly string[]; purpose?: string}>
