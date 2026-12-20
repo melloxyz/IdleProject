@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react'
 import { Button, Input, Label, TextField } from '@heroui/react'
 import { t } from '@shared/i18n'
+import type { WhatsNew } from '@shared/updateStatus'
 import { isWebUrl } from '@shared/security'
 import { hubText } from '@shared/catalog/hubView'
 import type { CatalogEntry } from '@shared/catalog/types'
@@ -12,6 +13,35 @@ import { dispatch, runDialogCommand, useAppStore } from '../store'
 import { SettingsModal } from './Settings'
 import { SupportModal } from './SupportModal'
 import { ShellModal } from './ShellModal'
+
+function WhatsNewModal({ notice, onClose }: { notice: WhatsNew; onClose: () => void }) {
+  const locale = useAppStore(state => state.snapshot.locale)
+  const [pending, setPending] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const busy = useRef(false)
+  const confirm = async () => {
+    if (busy.current) return
+    busy.current = true
+    setPending(true)
+    setFailed(false)
+    try {
+      if (!await window.idleproject.ackWhatsNew()) throw new Error('Unable to acknowledge release')
+      onClose()
+    } catch {
+      busy.current = false
+      setPending(false)
+      setFailed(true)
+    }
+  }
+  return <ShellModal title={t(locale, 'whatsNewTitle') + ' · v' + notice.version}
+    className="sm:max-w-[480px]"
+    onClose={() => { if (!busy.current) onClose() }}
+    keyboardDismissDisabled={pending}
+    footer={<Button variant="primary" isDisabled={pending} onPress={() => void confirm()}>{t(locale, 'whatsNewContinue')}</Button>}>
+    <pre data-testid="whats-new-notes" className="max-h-[45vh] overflow-auto whitespace-pre-wrap break-words font-sans text-sm">{notice.notes}</pre>
+    {failed ? <p role="alert" className="text-sm text-danger">{t(locale, 'whatsNewSaveError')}</p> : null}
+  </ShellModal>
+}
 
 export function Dialogs() {
   const dialog = useAppStore((state) => state.dialog)
@@ -48,6 +78,8 @@ export function Dialogs() {
       </ShellModal>
     )
   }
+
+  if (dialog.id === 'whats-new') return <WhatsNewModal notice={dialog.notice} onClose={close} />
 
   if (dialog.id === 'settings') {
     return <SettingsModal onClose={close} tab={dialog.tab} />

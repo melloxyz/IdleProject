@@ -5,7 +5,7 @@ import type { ExtensionCommand, CenterResult } from './extensions/center'
 import type { CompanionCommand, CompanionResult } from './extensions/companion'
 import type { CatalogLaunchRequest } from './catalog/launch'
 import type { MetricsPayload, NavigationState, StageReport, WorkspaceSnapshot } from './types'
-import type { UpdateCommand, UpdateStatus } from './updateStatus'
+import type { UpdateCommand, UpdateStatus, WhatsNew } from './updateStatus'
 import type { RuntimeIssue } from './resilience'
 import type { SupportMetadata } from './support'
 import type { SecurityPolicyResult } from './securityPolicy'
@@ -68,6 +68,8 @@ export type IdleProjectAPI = {
   onNavigation: (handler: (nav: NavigationState) => void) => () => void
   onUpdate: (handler: (status: UpdateStatus) => void) => () => void
   getUpdateStatus: () => Promise<UpdateStatus>
+  getWhatsNew: () => Promise<WhatsNew | null>
+  ackWhatsNew: () => Promise<boolean>
   updateCommand: (command: UpdateCommand) => Promise<void>
 }
 

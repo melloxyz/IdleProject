@@ -49,10 +49,10 @@ import { ExtensionCenter } from './extensions/center'
 import { validateExtensionCommand } from '../shared/extensions/center'
 import { REGISTRY_FILE } from './extensions/registry'
 import { CONSENT_FILE,REFRESH_FILE } from './extensions/pokeidle/consentStore'
-import { guardUpgradeProfile, verifyUpgrade, type UpgradePhase } from './upgradeVerify'
+import { guardUpgradeProfile, verifyUpgrade, isStableUpgradeFixture, type UpgradePhase } from './upgradeVerify'
 import { guardCatalogRestart, verifyCatalogRestart, type CatalogRestartPhase } from './catalogRestartVerify'
 import { verifyCoreSecurity } from './securityVerify'
-import { verifyUi } from './uiVerify'
+import { verifyUi, verifyUpgradeNotice } from './uiVerify'
 import { guardCacheVerify, verifyCacheMaintenance, verifyCacheRestart, type CacheVerifyPhase } from './cacheMaintenanceVerify'
 import { seedHubFixture } from './hubVerifyFixture'
 import { verifyPerformance } from './performanceVerify'
@@ -72,6 +72,7 @@ import {
 } from './appSession'
 import { stopSleepBlock, syncSleepBlock } from './sleepBlock'
 import { getUpdateStatus, handleUpdateCommand, startUpdater } from './updater'
+import { WhatsNewStore, installedWhatsNew } from './whatsNew'
 import {
   applyStage,
   clearAccountSession,
@@ -106,7 +107,7 @@ app.setName('IdleProject')
 
 const verifying = process.argv.includes('--verify-isolation')
 const upgradeArgs = process.argv.filter(arg => arg.startsWith('--verify-upgrade-'))
-const upgradePhase: UpgradePhase | undefined = upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-seed' ? 'seed' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-check' ? 'check' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-rollback' ? 'rollback' : undefined
+const upgradePhase: UpgradePhase | undefined = upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-seed' ? 'seed' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-check' ? 'check' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-reopen' ? 'reopen' : upgradeArgs.length === 1 && upgradeArgs[0] === '--verify-upgrade-rollback' ? 'rollback' : undefined
 if (upgradeArgs.length && (!verifying || !upgradePhase || process.env.IDLEPROJECT_VERIFY_RESULT !== '1')) throw new Error('Invalid isolated upgrade invocation')
 let upgradeFixture: ReturnType<typeof guardUpgradeProfile> | undefined
 const restartArgs=process.argv.filter(arg=>arg.startsWith('--verify-catalog-restart-'))
@@ -144,6 +145,7 @@ const preloadPath = fileURLToPath(new URL('../preload/index.cjs', import.meta.ur
 const gotTheLock = app.requestSingleInstanceLock()
 
 let mainWindow: BrowserWindow | null = null
+let whatsNewStore: WhatsNewStore | undefined
 const openSecurityPolicy=createSecurityPolicyOpener({
   allowed:()=>!!mainWindow&&!mainWindow.isDestroyed()&&!importing&&!quitPending&&!updatePreparing,
   open:url=>shell.openExternal(url)
@@ -926,6 +928,8 @@ function registerIpc(): void {
   trustedHandle('idleproject:invalidateSupportReport',()=>supportReview.invalidate())
   trustedHandle('idleproject:portable', () => portable)
   trustedHandle('idleproject:getUpdateStatus', getUpdateStatus)
+  trustedHandle('idleproject:getWhatsNew', () => whatsNewStore?.pending ?? null)
+  trustedHandle('idleproject:ackWhatsNew', () => whatsNewStore?.acknowledge() ?? false)
   trustedHandle('idleproject:updateCommand', (command) => {
     if (!validateCommand('update', command)) rejectPayload()
     return handleUpdateCommand(command as UpdateCommand)
@@ -964,12 +968,37 @@ async function startPrimary(): Promise<void> {
   marketplace=verifying?new MarketplaceCatalogService(join(app.getPath('userData'),'marketplace-verify'),null):createMarketplaceCatalogService(join(app.getPath('userData'),'marketplace'))
   const initialMarketplace=await marketplace.inspect()
   marketplaceTrustState=JSON.stringify([initialMarketplace.status,initialMarketplace.catalogDigest,initialMarketplace.revokedDigests])
-  extensionCenter = await ExtensionCenter.open(app.getPath('userData'), app.getVersion(), () => snapshot,(pkg,source,operation)=>marketplace?.packageAllowed(pkg,source,operation)===true)
+  const openExtensionCenter = () => ExtensionCenter.open(app.getPath('userData'), app.getVersion(), () => snapshot,(pkg,source,operation)=>marketplace?.packageAllowed(pkg,source,operation)===true)
+  // The isolated stable fixture owns the registry until seeding/validation completes.
+  if (!upgradePhase) extensionCenter = await openExtensionCenter()
   if (verifying) {
     try {
       if (upgradePhase && upgradeFixture) {
         snapshot = await verifyUpgrade(upgradePhase, upgradeFixture)
+        extensionCenter = await openExtensionCenter()
         workspaceReady = true
+        if (!portable) {
+          whatsNewStore = await installedWhatsNew(app.getPath('userData'), app.getAppPath(), app.getVersion(), upgradePhase !== 'seed')
+          if (upgradePhase === 'check') {
+            const expected = 'Added:\n- Isolated upgrade fixture ' + app.getVersion() + '.'
+            if (whatsNewStore.pending?.version !== app.getVersion() || whatsNewStore.pending.notes !== expected) throw Error('Bundled upgrade notice mismatch')
+            bindAppSession({ getSnapshot: () => snapshot, iconPath })
+            installViewCallbacks()
+            registerIpc()
+            const visual = process.env.IDLEPROJECT_UPGRADE_VISUAL === '1' && isStableUpgradeFixture(upgradeFixture) && process.env.GITHUB_ACTIONS !== 'true'
+            createWindow(visual)
+            if (!mainWindow) throw Error('Upgrade verification shell unavailable')
+            // Hidden partition probes remain alive until graceful quit; closing the visual shell must quit explicitly.
+            if (visual) mainWindow.once('closed', () => app.quit())
+            await verifyUpgradeNotice(mainWindow, expected, !visual)
+            if (visual) {
+              console.log('Isolated upgrade visual review ready; acknowledge and close the test window normally')
+              return
+            }
+            if (whatsNewStore.pending !== null) throw Error('Upgrade notice acknowledgement failed')
+          } else if (whatsNewStore.pending !== null) throw Error('Unexpected clean-install, restart or rollback notice')
+          console.log('Verified bundled notice ' + upgradePhase)
+        }
         beginQuit()
         return
       }
@@ -983,6 +1012,10 @@ async function startPrimary(): Promise<void> {
         bindAppSession({ getSnapshot: () => snapshot, iconPath })
         installViewCallbacks()
         if (process.env.IDLEPROJECT_VERIFY_PERFORMANCE !== '1') await seedHubFixture(app.getPath('userData'))
+        if (!restartPhase && !cachePhase && process.env.IDLEPROJECT_VERIFY_PERFORMANCE !== '1') {
+          whatsNewStore = new WhatsNewStore(app.getPath('userData'))
+          await whatsNewStore.initialize(app.getVersion(), true, 'Added:\n- Isolated release notice fixture.')
+        }
         registerIpc()
         createWindow(false)
         if (!mainWindow) throw new Error('Verification shell unavailable')
@@ -1036,6 +1069,9 @@ async function startPrimary(): Promise<void> {
   // Persist a validated legacy migration before running views; original files remain intact.
   if (loaded.source === 'legacy-encrypted' || loaded.source === 'legacy-plain' || loaded.source === 'legacy-empty' || loaded.source === 'backup') await saveSnapshot(snapshot)
   workspaceReady = true
+  if (app.isPackaged && process.platform === 'win32' && process.arch === 'x64' && !portable) {
+    whatsNewStore = await installedWhatsNew(app.getPath('userData'), app.getAppPath(), app.getVersion(), loaded.source !== 'new')
+  }
   if (portable && snapshot.launchAtStartup) snapshot = { ...snapshot, launchAtStartup: false }
   bindAppSession({
     getSnapshot: () => snapshot,

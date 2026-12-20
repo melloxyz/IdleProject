@@ -22,6 +22,22 @@ const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms
 function assert(value: unknown, label: string): asserts value {
   if (!value) throw new Error('E2E: ' + label)
 }
+/** Real renderer acknowledgment of the exact bundled upgrade fixture, no external services. */
+export async function verifyUpgradeNotice(win: BrowserWindow, expected: string, acknowledge = true): Promise<void> {
+  const wc = win.webContents
+  const run = (js: string) => wc.executeJavaScript(js, true)
+  const until = async (fn: () => Promise<unknown>, label: string) => {
+    for (let i = 0; i < 100; i++) { if (await fn().catch(() => false)) return; await wait(100) }
+    throw Error('Upgrade UI timeout: ' + label)
+  }
+  await until(() => run('document.querySelector("[data-testid=whats-new-notes]")?.textContent===' + JSON.stringify(expected)), 'bundled release notes')
+  if (!acknowledge) return
+  const locale = (await run('window.idleproject.getState()') as WorkspaceSnapshot).locale
+  const label = t(locale, 'whatsNewContinue')
+  await until(() => run('(()=>{const b=[...document.querySelectorAll("[role=dialog] button")].find(e=>e.textContent.trim()===' + JSON.stringify(label) + '&&!e.disabled);if(!b)return false;b.click();return true})()'), 'acknowledge')
+  await until(() => run('!document.querySelector("[data-testid=whats-new-notes]") && window.idleproject.getWhatsNew().then(v=>v===null)'), 'closed and acknowledged')
+}
+
 export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string,contents:WebContents)=>void, enableLiveCompanion:()=>void, startMetricsScheduler:()=>()=>void): Promise<void> {
   const wc = win.webContents
   const run = (js: string) => wc.executeJavaScript(js, true)
@@ -48,6 +64,11 @@ export async function verifyUi(win: BrowserWindow, registerCompanion: (id:string
     server.listen(0,'127.0.0.1');await once(server,'listening')
     const address=server.address();assert(address&&typeof address!=='string','fixture address')
     const url='http://127.0.0.1:'+address.port+'/'
+    await until(()=>run('Boolean(document.querySelector("[data-testid=whats-new-notes]"))'),'bundled release notice fixture')
+    assert(await run('document.querySelector("[data-testid=whats-new-notes]").textContent.includes("Isolated release notice fixture.")'),'release notice text')
+    await click('whatsNewContinue','[role=dialog]')
+    await until(()=>run('!document.querySelector("[data-testid=whats-new-notes]")'),'release notice acknowledged')
+    assert(await run('window.idleproject.getWhatsNew().then(v=>v===null)'),'release notice cleared in main')
     await until(()=>run('Boolean(document.querySelector("#games-hub") && !document.querySelector("[role=dialog]"))'),'initial Catalog')
     const openPerformance=async()=>{await until(()=>run('(()=>{const b=document.querySelector("[data-app-page=performance]");if(!b)return false;b.click();return true})()'),'open Performance');await until(()=>run('Boolean(document.querySelector("[data-testid=performance-page]"))'),'Performance mounted')}
     const escapePerformance=async()=>{await run('window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');await until(()=>run('!document.querySelector("[data-testid=performance-page]")'),'Performance Escape')}

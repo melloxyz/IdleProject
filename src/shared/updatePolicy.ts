@@ -102,7 +102,7 @@ export function updaterDisabledReason(options: { isPackaged: boolean; platform: 
 
 // Manual discovery is independent of native publisher-signature approval.
 export type ManualTarget = { platform: 'win-x64' | 'mac-x64' | 'mac-arm64' | 'linux-x64'; suffix: string }
-export type ManualUpdateCandidate = { version: string; notes: string; artifact: string; url: string }
+export type ManualUpdateCandidate = { version: string; notes: string; artifact: string; url: string; setupUrl?: string }
 export function manualArtifact(options: { platform: string; arch: string; portable: boolean }): ManualTarget | null {
   if (options.platform === 'win32' && options.arch === 'x64') return { platform: 'win-x64', suffix: options.portable ? '-portable-x64.exe' : '-setup-x64.exe' }
   if (options.portable) return null
@@ -124,6 +124,8 @@ export function readManualCandidate(release: SelectedRelease, metadata: unknown,
     if (!item || item.name !== artifact || item.role !== 'manual-package' || item.size !== remote.size ||
         item.sha256 !== remote.sha256 || typeof item.sha512 !== 'string' || !/^[A-Za-z0-9+/]{86}==$/.test(item.sha512)) throw new Error('Invalid manual package digest')
   }
-  if (releaseAsset(release, artifact).size < 1_000_000) throw new Error('Invalid package size')
-  return { version: release.version, notes: safeNotes(notes), artifact, url: 'https://github.com/' + RELEASE_REPOSITORY + '/releases/tag/' + release.tag }
+  const asset = releaseAsset(release, artifact)
+  if (asset.size < 1_000_000) throw new Error('Invalid package size')
+  return { version: release.version, notes: safeNotes(notes), artifact, url: 'https://github.com/' + RELEASE_REPOSITORY + '/releases/tag/' + release.tag,
+    ...(target.platform === 'win-x64' && target.suffix === '-setup-x64.exe' ? { setupUrl: asset.url } : {}) }
 }

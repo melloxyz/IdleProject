@@ -18,7 +18,10 @@ export default defineConfig(env=>{
     if(details?.level==='error')console.error('DI2 isolated renderer error:',String(details.message).slice(0,500))
   })
 `
-      return {code:code.replace(shellAnchor,diagnostic+shellAnchor).replace(anchor,'        await verifyAppInspector(mainWindow)\n        beginQuit()\n        return;')+"\nimport {verifyAppInspector,observeFixtureNavigation} from '../../devtools/ui-inspector/fixtures/verify-app-main.mjs'\n",map:null}
+      // The shared smoke setup seeds an upgrade notice. Acknowledge that actual modal
+      // before testing Inspector interaction with unrelated dialogs; keep all its assertions.
+      const fixture='        await verifyUpgradeNotice(mainWindow,"Added:\\n- Isolated release notice fixture.")\n        await verifyAppInspector(mainWindow)\n        beginQuit()\n        return;'
+      return {code:code.replace(shellAnchor,diagnostic+shellAnchor).replace(anchor,fixture)+"\nimport {verifyAppInspector,observeFixtureNavigation} from '../../devtools/ui-inspector/fixtures/verify-app-main.mjs'\n",map:null}
     }
   }]}}
 })
