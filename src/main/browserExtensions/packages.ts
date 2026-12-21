@@ -1,5 +1,5 @@
 import { createHash, createPublicKey } from 'node:crypto'
-import { lstat, mkdir, mkdtemp, open, realpath, readdir, rename } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, open, realpath, readdir, rename, rmdir, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { browserExtensionLimits, parseDescriptor, parseDisclosure, parseManifest, parseScope, safePackagePath, type BrowserDescriptor, type BrowserManifest } from '@shared/browserExtensions/contract'
 import { parseExtensionJson } from '@shared/extensions/manifest'
@@ -133,6 +133,49 @@ export async function verifyBrowserPackage(root:string,rawDescriptor:BrowserDesc
   await exactDirectory(path)
   const bytes=await exactFile(join(path,'bundle.json'),browserExtensionLimits.bundleBytes)
   return verifyTree(path,decodeBrowserPackage(bytes,descriptor,allowLoopback))
+}
+/** Garbage collect only an exact signed-owned immutable tree. Unknown,
+ * damaged, and externally modified trees are never recursively deleted. */
+export async function removeVerifiedBrowserPackage(root:string,raw:BrowserDescriptor,allowed:()=>boolean,allowLoopback=false):Promise<boolean>{
+  const d=parseDescriptor(raw,allowLoopback),base=resolve(root),path=packageLocation(base,d)
+  await exactDirectory(base)
+  if(!await exists(path)||!allowed())return false
+  await exactDirectory(path)
+  const bundle=await exactFile(join(path,'bundle.json'),browserExtensionLimits.bundleBytes)
+  const verified=decodeBrowserPackage(bundle,d,allowLoopback)
+  await verifyTree(path,verified)
+  if(!allowed())return false
+  const garbage=await mkdtemp(join(base,'gc-')),target=join(garbage,'payload')
+  let moved=false
+  try{
+    await exactDirectory(garbage)
+    for(const file of verified.files)bound(join(target,'files',file.path))
+    await exactDirectory(base);await exactDirectory(path)
+    if(!allowed())return false
+    await rename(path,target);moved=true
+    // Reverify in the unique owned quarantine before deleting individual paths.
+    if(!(await exactFile(join(target,'bundle.json'),browserExtensionLimits.bundleBytes)).equals(bundle))return reject()
+    await verifyTree(target,verified)
+    const tree=join(target,'files'),dirs=new Set<string>([tree])
+    for(const file of verified.files){
+      let parent=tree
+      await exactDirectory(target);await exactDirectory(tree)
+      for(const part of file.path.split('/').slice(0,-1)){
+        parent=join(parent,part);await exactDirectory(parent);dirs.add(parent)
+      }
+      const full=join(tree,file.path)
+      if(!(await exactFile(full,browserExtensionLimits.fileBytes)).equals(file.bytes))return reject()
+      await unlink(full)
+    }
+    for(const dir of [...dirs].sort((a,b)=>b.length-a.length)){await exactDirectory(dir);await rmdir(dir)}
+    await exactDirectory(target)
+    if(!(await exactFile(join(target,'bundle.json'),browserExtensionLimits.bundleBytes)).equals(bundle))return reject()
+    await unlink(join(target,'bundle.json'));await rmdir(target)
+    moved=false;return true
+  }finally{
+    // On any partial failure the unique quarantine is preserved, not retried.
+    if(!moved){await exactDirectory(garbage);await rmdir(garbage)}
+  }
 }
 async function writeNew(path:string,bytes:Buffer):Promise<void>{
   bound(path)

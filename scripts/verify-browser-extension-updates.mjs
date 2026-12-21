@@ -23,7 +23,7 @@ try{
       if(timedOut||code!==0)throw Error('Browser extension update '+phase+' exit: '+code+' timeout='+timedOut)
       const result=JSON.parse(await readFile(join(profile,'browser-extension-update-'+phase+'.json'),'utf8'))
       for(const key of ['ok','accountIsolation','persistentSite','persistentExtension'])if(result[key]!==true)throw Error('Missing '+phase+' evidence: '+key)
-      if(result.phase!==phase||result.version!==(phase==='seed'?'1.0.0':'1.1.0')||result.anonymousRequests!==2||result.independentReopen!==(phase==='check'))throw Error('Incorrect update evidence')
+      if(result.phase!==phase||result.version!==(phase==='seed'?'1.0.0':'1.1.0')||result.anonymousRequests!==(phase==='check'?3:2)||result.independentReopen!==(phase==='check')||result.signedRollback!==(phase==='check')||result.ownedCleanup!==(phase==='check')||result.preferenceReopen!==(phase==='check'))throw Error('Incorrect update evidence')
       console.log(JSON.stringify(result))
     }finally{clearTimeout(timer)}
   }

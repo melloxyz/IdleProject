@@ -91,6 +91,7 @@ import {
   navigate,
   restartView,
   retireBrowserExtensionDocument,
+  prepareBrowserPreferenceReopen,
   setBrowserExtensionLifecycle,
   setChromeWindow,
   setViewCallbacks,
@@ -1111,6 +1112,8 @@ async function startPrimary(): Promise<void> {
   browserCoordinator=await BrowserExtensionCoordinator.open(browserExtensionConfiguration,{
     getAccount:id=>{const account=snapshot.accounts[id],tab=snapshot.tabs.find(t=>t.id===account?.tabId);return account&&tab?{account,tab}:null},
     closeDocument:retireBrowserExtensionDocument,
+    prepareReopen:binding=>prepareBrowserPreferenceReopen(binding,()=>workspaceReady&&!importing&&!quitPending&&!updatePreparing&&
+      !pendingRemovals.size&&!pendingSessionClears.size&&!cacheMaintenance.busy),
     // If native teardown cannot be requested, never leave foreign scripts in a
     // stale live page. This is a fatal, fail-closed runtime condition.
     onFatal:durableBlock=>{

@@ -4,7 +4,7 @@ import {join,resolve} from 'node:path'
 import {createHash,type KeyObject} from 'node:crypto'
 import {compareVersions,isBrowserDigest,isBrowserExtensionId,parseDescriptor,type BrowserDescriptor} from '@shared/browserExtensions/contract'
 import {atomicWrite,readBounded} from '@shared/workspaceStore'
-import {stageBrowserPackage,verifyBrowserPackage} from './packages'
+import {stageBrowserPackage,verifyBrowserPackage,removeVerifiedBrowserPackage} from './packages'
 import {acceptBrowserIndex,authenticateBrowserIndex,browserIndexFresh,browserUpdateLimits,latestBrowserRelease,reviewedBrowserRelease,type BrowserUpdateIndex} from './updateTrust'
 
 const fail=():never=>{throw Error('Browser extension update rejected')}
@@ -67,6 +67,9 @@ export class BrowserExtensionUpdates{
   private unavailable=false
   private checking:Promise<UpdateCheck>|null=null
   private staging:Promise<BrowserDescriptor>|null=null
+  private pruning=false
+  private pruningDigest:string|null=null
+  private pruneCursor=0
   private lastAttempt:number|null=null
   private lastSuccess:number|null=null
   private stopScheduler:(()=>void)|null=null
@@ -147,6 +150,7 @@ export class BrowserExtensionUpdates{
     if(!this.source)return Promise.resolve('unconfigured')
     if(this.unavailable)return Promise.resolve('blocked')
     if(this.checking)return this.checking
+    if(this.pruning)return Promise.resolve('rate-limited')
     const now=this.now()
     // Startup may check anew; while running, regular checks at most once/day,
     // errors retry after 60s, manual checks share that minimum cooldown.
@@ -240,7 +244,7 @@ export class BrowserExtensionUpdates{
   /** Stage, but never register/activate, the highest currently reviewed version.
    * Immutable digest directories are shared across accounts. */
   stageLatest(id:string,installed?:BrowserDescriptor):Promise<BrowserDescriptor>{
-    if(this.staging)return Promise.reject(Error('Browser extension download busy'))
+    if(this.staging||this.pruning)return Promise.reject(Error('Browser extension download or cleanup busy'))
     const latest=this.latest(id),source=this.source
     if(!latest||!source||installed&&(installed.id!==id||installed.gameId!==latest.gameId||installed.scope.origin!==latest.scope.origin||
       compareVersions(latest.version,installed.version)<=0))return Promise.reject(Error('No trusted newer browser extension'))
@@ -263,11 +267,39 @@ export class BrowserExtensionUpdates{
     })().finally(()=>{this.staging=null})
     return this.staging
   }
+  /** Max two existing eligible trees attempted per successful feed check.
+   * Do not enumerate unknown files; the authenticated index is the allowlist.
+   * The coordinator supplies current/staged/last-good/live/pending protection. */
+  async pruneUnused(protectedDigests:()=>ReadonlySet<string>|null):Promise<number>{
+    const index=this.index
+    if(!index||!this.source||this.unavailable||this.checking||this.staging||this.pruning||!browserIndexFresh(index,this.now()))return 0
+    this.pruning=true
+    let removed=0,attempts=0
+    try{
+      const latest=new Set(index.releases.flatMap(r=>{const d=this.latest(r.descriptor.id);return d?[d.digest]:[]}))
+      for(let i=0;i<index.releases.length&&attempts<2;i++){
+        const candidate=index.releases[(this.pruneCursor+i)%index.releases.length].descriptor
+        const allowed=()=>{
+          const keep=protectedDigests()
+          return !this.unavailable&&this.index===index&&browserIndexFresh(index,this.now())&&keep!==null&&
+            !keep.has(candidate.digest)&&!latest.has(candidate.digest)
+        }
+        if(!allowed()||!await exists(join(this.packages,candidate.digest)))continue
+        attempts++;this.pruningDigest=candidate.digest
+        try{if(await removeVerifiedBrowserPackage(this.packages,candidate,allowed,this.allowLoopback))removed++}
+        catch{/* tampered, inaccessible or partially retired tree: preserve evidence */}
+        finally{this.pruningDigest=null}
+      }
+      this.pruneCursor=(this.pruneCursor+Math.max(1,attempts))%Math.max(1,index.releases.length)
+      return removed
+    }finally{this.pruning=false}
+  }
+  stableForReopen():boolean{return this.snapshot().fresh&&!this.checking&&!this.pendingIndex}
   async verifyForActivation(raw:BrowserDescriptor):Promise<string>{
     const d=parseDescriptor(raw,this.allowLoopback)
-    if(!this.isReviewed(d))return fail()
+    if(!this.isReviewed(d)||this.pruningDigest===d.digest)return fail()
     const path=await verifyBrowserPackage(this.packages,d,this.allowLoopback)
-    if(!this.isReviewed(d))return fail()
+    if(!this.isReviewed(d)||this.pruningDigest===d.digest)return fail()
     return path
   }
 }

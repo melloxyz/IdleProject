@@ -156,6 +156,14 @@ export class BrowserExtensionLifecycle {
     })
     try{return await Promise.race([run(),deadline])}finally{if(timer)clearTimeout(timer)}
   }
+  retainedDigests():readonly string[]{
+    return [...this.slots.values()].flatMap(slot=>slot.descriptors.map(d=>d.digest))
+  }
+  activeBindings(id:string,accountId?:string):readonly BrowserViewBinding[]{
+    return [...this.slots.values()].filter(slot=>slot.status==='active'&&
+      (accountId===undefined||slot.binding.accountId===accountId)&&slot.descriptors.some(d=>d.id===id)&&
+      this.allowNavigation(slot.binding,slot.target)).map(slot=>slot.binding)
+  }
   activeDescriptors(binding:BrowserViewBinding,url:string):readonly BrowserDescriptor[]{
     const slot=this.slots.get(binding.accountId)
     return slot?.binding===binding&&slot.status==='active'&&this.allowNavigation(binding,url)?slot.descriptors:[]

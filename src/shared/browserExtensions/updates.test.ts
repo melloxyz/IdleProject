@@ -409,4 +409,66 @@ describe('BE1 main-owned browser extension coordinator',()=>{
     await c.command({kind:'setAccount',id,accountId:a,enabled:true,acknowledgedPolicyDigest:d1.policyDigest})
     expect((await c.prepareView(binding(a,key).view,game,retry.ticket)).status).toBe('blocked')
   })
+
+  it('prunes only signed historical packages, rechecks protected references and preserves unknown or tampered trees',async()=>{
+    const f=await fixture(),u=f.service
+    await u.check();await u.stageLatest(id)
+    f.setFeed(index2);f.advance(61);await u.check(true);await u.stageLatest(id,d1)
+    const old=join(f.root,'packages',d1.digest),latest=join(f.root,'packages',d2.digest),unknown=join(f.root,'packages','f'.repeat(64))
+    await mkdir(unknown);await writeFile(join(unknown,'unowned.txt'),'keep')
+    expect(await u.pruneUnused(()=>new Set([d1.digest]))).toBe(0)
+    expect(await readFile(join(old,'files','fixture.js'),'utf8')).toBe('// version 1.0')
+    await writeFile(join(old,'files','fixture.js'),'tampered')
+    expect(await u.pruneUnused(()=>new Set())).toBe(0)
+    expect(await readFile(join(old,'files','fixture.js'),'utf8')).toBe('tampered')
+    await writeFile(join(old,'files','fixture.js'),'// version 1.0')
+    let passes=0
+    expect(await u.pruneUnused(()=>new Set(++passes>1?[d1.digest]:[]))).toBe(0)
+    expect(await readFile(join(old,'files','fixture.js'),'utf8')).toBe('// version 1.0')
+    expect(await u.pruneUnused(()=>new Set())).toBe(1)
+    await expect(readFile(join(old,'files','fixture.js'))).rejects.toMatchObject({code:'ENOENT'})
+    expect(await readFile(join(latest,'files','fixture.js'),'utf8')).toBe('// version 1.1')
+    expect(await readFile(join(unknown,'unowned.txt'),'utf8')).toBe('keep')
+  })
+  it('protects last-good and live pinned packages until all accounts have safely upgraded',async()=>{
+    const f=await fixture(),av=binding(a),bv=binding(b)
+    const c=(await BrowserExtensionCoordinator.open({root:f.root,updates:f.options},{getAccount:identity,closeDocument:vi.fn(),onFatal:vi.fn()}))!
+    await c.command({kind:'checkUpdates'});await c.command({kind:'install',id});await c.command({kind:'setGlobal',id,enabled:true})
+    for(const accountId of [a,b])await c.command({kind:'setAccount',id,accountId,enabled:true,acknowledgedPolicyDigest:d1.policyDigest})
+    expect((await c.prepareView(av.view,game)).status).toBe('active');expect((await c.prepareView(bv.view,game)).status).toBe('active')
+    f.setFeed(index2);f.advance(61);await c.command({kind:'checkUpdates'})
+    av.close();c.lifecycle.retire(av.view)
+    const nextA=binding(a);await c.prepareBoundary(nextA.view,game);expect((await c.prepareView(nextA.view,game)).status).toBe('active')
+    const old=join(f.root,'packages',d1.digest,'files','fixture.js')
+    f.advance(61);await c.command({kind:'checkUpdates'})
+    expect(await readFile(old,'utf8')).toBe('// version 1.0')
+    bv.close();c.lifecycle.retire(bv.view)
+    f.advance(61);await c.command({kind:'checkUpdates'})
+    expect(await readFile(old,'utf8')).toBe('// version 1.0')
+    const nextB=binding(b);expect((await c.prepareView(nextB.view,game)).status).toBe('active')
+    f.advance(61);await c.command({kind:'checkUpdates'})
+    await expect(readFile(old)).rejects.toMatchObject({code:'ENOENT'})
+    expect(nextA.contents.get(id)?.version).toBe('1.1');expect(nextB.contents.get(id)?.version).toBe('1.1')
+    nextA.close();c.lifecycle.retire(nextA.view);nextB.close();c.lifecycle.retire(nextB.view)
+  })
+  it('only requests targeted preference reopen after durable settlement, and cancels on destructive revoke',async()=>{
+    const f=await fixture(),av=binding(a),bv=binding(b),events:string[]=[]
+    const c=(await BrowserExtensionCoordinator.open({root:f.root,updates:f.options},{
+      getAccount:identity,closeDocument:view=>{events.push('close '+view.accountId);if(view===av.view)av.close();else bv.close()},
+      prepareReopen:view=>({cancel:()=>events.push('cancel '+view.accountId),finish:async allowed=>{
+        expect(allowed()).toBe(true);expect(view.isAlive()).toBe(false)
+        const durable=await f.registry();expect(durable.snapshot().entries[0].grants.some(g=>g.accountId===view.accountId)).toBe(false)
+        events.push('reopen '+view.accountId)
+      }}),onFatal:vi.fn()
+    }))!
+    await c.command({kind:'checkUpdates'});await c.command({kind:'install',id});await c.command({kind:'setGlobal',id,enabled:true})
+    for(const accountId of [a,b])await c.command({kind:'setAccount',id,accountId,enabled:true,acknowledgedPolicyDigest:d1.policyDigest})
+    expect((await c.prepareView(av.view,game)).status).toBe('active');expect((await c.prepareView(bv.view,game)).status).toBe('active')
+    const disable=c.command({kind:'setAccount',id,accountId:a,enabled:false})
+    expect(events).toEqual(['close '+a]);expect(bv.contents.size).toBe(1)
+    expect((await disable).status).toBe('ok');expect(events).toEqual(['close '+a,'reopen '+a])
+    const other=c.command({kind:'setAccount',id,accountId:b,enabled:false}),destructive=c.revokeAccount(b)
+    await Promise.all([other,destructive])
+    expect(events).toEqual(['close '+a,'reopen '+a,'close '+b,'cancel '+b])
+  })
 })

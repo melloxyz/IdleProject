@@ -6,9 +6,11 @@ import {BrowserExtensionLifecycle,type BrowserViewBinding,type Preparation} from
 
 type UpdateOptions=Parameters<typeof BrowserExtensionUpdates.open>[1]
 export type BrowserCoordinatorConfig=Readonly<{root:string;updates:Omit<UpdateOptions,'source'|'onAuthorityChanged'>&{source:NonNullable<UpdateOptions['source']>}}>
+export type PreferenceReopen=Readonly<{cancel():void;finish(allowed:()=>boolean):Promise<void>}>
 type Hooks=Readonly<{
   getAccount(id:string):{account:BrowserAccountIdentity;tab:BrowserTabIdentity}|null
   closeDocument(binding:BrowserViewBinding):void
+  prepareReopen?(binding:BrowserViewBinding):PreferenceReopen|null
   onFatal(durableBlock:boolean):void
 }>
 
@@ -28,6 +30,7 @@ export class BrowserExtensionCoordinator{
   private paused=false
   private halted=false
   private installing=false
+  private reopenEpoch=0
   private constructor(private readonly updates:BrowserExtensionUpdates,private readonly registry:BrowserExtensionRegistry,
     private readonly hooks:Hooks,allowLoopback:boolean){
     this.lifecycle=new BrowserExtensionLifecycle({allowLoopback,
@@ -52,18 +55,42 @@ export class BrowserExtensionCoordinator{
     try{this.lifecycle.retireUnauthorized(this.hooks.closeDocument)}catch{/* fatal handler owns process shutdown */}
     this.hooks.onFatal(durableBlock)
   }
-  revalidate():void{
-    try{this.lifecycle.retireUnauthorized(this.hooks.closeDocument)}catch{
+  revalidate(onRetiring?:(binding:BrowserViewBinding)=>void):void{
+    try{this.lifecycle.retireUnauthorized(binding=>{
+      try{onRetiring?.(binding)}catch{/* recreation is optional, destruction is not */}
+      this.hooks.closeDocument(binding)
+    })}catch{
       this.fatal();throw Error('Browser extension context teardown failed')
     }
   }
-  private async mutate(operation:()=>Promise<void>):Promise<void>{
+  private async mutate(operation:()=>Promise<void>,preference?:Readonly<{id:string;accountId?:string}>):Promise<void>{
     if(this.halted)throw Error('Browser extension authority halted')
+    const targets=preference&&this.hooks.prepareReopen?new Set(this.lifecycle.activeBindings(preference.id,preference.accountId)):null
+    const reopen:PreferenceReopen[]=[]
+    const epoch=this.reopenEpoch,indexRevision=this.updates.snapshot().revision
     // Registry marks the affected authority pending synchronously. Invalidate
     // native documents before the first await; still settle a queued write.
-    const pending=operation()
-    try{this.revalidate()}finally{
-      try{await pending}finally{this.revalidate()}
+    const pending=operation(),revision=this.registry.revision
+    const allowed=()=>!this.paused&&!this.halted&&epoch===this.reopenEpoch&&revision===this.registry.revision&&
+      !this.registry.snapshot().blocked&&this.updates.snapshot().revision===indexRevision&&this.updates.stableForReopen()
+    try{
+      try{this.revalidate(binding=>{
+        if(targets?.delete(binding)){
+          const action=this.hooks.prepareReopen?.(binding)
+          if(action)reopen.push(action)
+        }
+      })}finally{
+        try{await pending}finally{this.revalidate()}
+      }
+      // Only explicit ordinary preference commands opt in. Destructive
+      // workspace actions/authority changes never request replacement.
+      await Promise.all(reopen.map(async action=>{
+        if(!allowed()){action.cancel();return}
+        try{await action.finish(allowed)}catch{action.cancel()}
+      }))
+    }catch(error){
+      for(const action of reopen)action.cancel()
+      throw error
     }
   }
   private currentStage(d:BrowserDescriptor):BrowserDescriptor|null{
@@ -95,8 +122,25 @@ export class BrowserExtensionCoordinator{
     })().finally(()=>{this.stageWork=null})
     this.stageWork=run;return run
   }
+  private protectedPackages():ReadonlySet<string>|null{
+    const state=this.registry.snapshot()
+    if(this.paused||this.halted||this.installing||this.stageWork||state.blocked||state.busy)return null
+    const keep=new Set(this.lifecycle.retainedDigests())
+    for(const {descriptor,grants} of state.entries){
+      keep.add(descriptor.digest)
+      for(const grant of grants)if(grant.lastGoodDigest)keep.add(grant.lastGoodDigest)
+    }
+    for(const descriptor of this.staged.values())keep.add(descriptor.digest)
+    return keep
+  }
   private async afterCheck(result:UpdateCheck):Promise<boolean>{
-    if(result==='fresh'||result==='unchanged')return this.stageReviewed()
+    if(result==='fresh'||result==='unchanged'){
+      const staged=await this.stageReviewed()
+      // Best effort cache maintenance must not turn a successful update check
+      // into a failed one or prevent normal account navigation.
+      await this.updates.pruneUnused(()=>this.protectedPackages()).catch(()=>0)
+      return staged
+    }
     return result==='rate-limited'
   }
   start():void{
@@ -104,7 +148,7 @@ export class BrowserExtensionCoordinator{
     this.stopScheduler=this.updates.startScheduler(result=>{void this.afterCheck(result).catch(()=>undefined)})
   }
   pause():void{
-    this.paused=true;this.stopScheduler?.();this.stopScheduler=null;this.revalidate()
+    this.reopenEpoch++;this.paused=true;this.stopScheduler?.();this.stopScheduler=null;this.revalidate()
   }
   resume():void{
     if(this.halted)return
@@ -207,12 +251,14 @@ export class BrowserExtensionCoordinator{
   }
   async revokeAccount(accountId:string):Promise<void>{
     if(!isBrowserAccountId(accountId))return
+    this.reopenEpoch++
     const state=this.registry.snapshot()
     if(state.blocked)throw Error('Browser extension registry blocked')
     if(state.busy||state.entries.some(e=>e.grants.some(g=>g.accountId===accountId)))await this.mutate(()=>this.registry.revokeAccount(accountId))
     else this.revalidate()
   }
   async revokeAll():Promise<void>{
+    this.reopenEpoch++
     const state=this.registry.snapshot()
     if(state.blocked)throw Error('Browser extension registry blocked')
     if(state.busy||state.entries.some(e=>e.grants.length))await this.mutate(()=>this.registry.revokeAll())
@@ -236,10 +282,10 @@ export class BrowserExtensionCoordinator{
       }else{
         if(!entry)return this.result('error')
         if(command.kind==='uninstall'){
-          await this.mutate(()=>this.registry.uninstall(command.id));this.staged.delete(command.id)
+          await this.mutate(()=>this.registry.uninstall(command.id),{id:command.id});this.staged.delete(command.id)
         }else if(command.kind==='setGlobal'){
           if(command.enabled&&!this.updates.isReviewed(entry.descriptor))return this.result('error')
-          if(state.busy||command.enabled!==entry.globalEnabled)await this.mutate(()=>this.registry.setGlobal(command.id,command.enabled))
+          if(state.busy||command.enabled!==entry.globalEnabled)await this.mutate(()=>this.registry.setGlobal(command.id,command.enabled),command.enabled?undefined:{id:command.id})
         }else if(command.kind==='setAccount'){
           const grant=entry.grants.find(g=>g.accountId===command.accountId)
           if(command.enabled){
@@ -247,7 +293,7 @@ export class BrowserExtensionCoordinator{
             if(!identity||identity.account.id!==command.accountId||!accountBelongsToScope(d.scope,identity.account,identity.tab)||
               !this.updates.isReviewed(d)||command.acknowledgedPolicyDigest!==d.policyDigest)return this.result('error')
             if(state.busy||grant?.policyDigest!==d.policyDigest)await this.mutate(()=>this.registry.setAccount(command.id,command.accountId,true,d.policyDigest))
-          }else if(state.busy||grant)await this.mutate(()=>this.registry.setAccount(command.id,command.accountId,false))
+          }else if(state.busy||grant)await this.mutate(()=>this.registry.setAccount(command.id,command.accountId,false),{id:command.id,accountId:command.accountId})
         }
       }
       return this.result('ok')

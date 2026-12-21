@@ -1,6 +1,6 @@
 import {app,BrowserWindow,session,type WebContents} from 'electron'
 import {createHash,createPublicKey,generateKeyPairSync,randomUUID,sign,type KeyObject} from 'node:crypto'
-import {lstatSync,readFileSync} from 'node:fs'
+import {existsSync,lstatSync,readFileSync} from 'node:fs'
 import {writeFile} from 'node:fs/promises'
 import {createServer,type Server} from 'node:http'
 import {dirname,join} from 'node:path'
@@ -9,7 +9,7 @@ import {isBrowserAccountId,parseManifest,parseScope,type BrowserDescriptor,type 
 import type {Account} from '@shared/types'
 import {browserExtensionIdFromKey,browserPolicyDigest} from './packages'
 import {BrowserExtensionCoordinator} from './coordinator'
-import {destroyAllViews,flushAll,liveViews,navigate,retireBrowserExtensionDocument,setBrowserExtensionLifecycle,setChromeWindow,syncViews} from '../views'
+import {destroyAllViews,flushAll,liveViews,navigate,retireBrowserExtensionDocument,prepareBrowserPreferenceReopen,setBrowserExtensionLifecycle,setChromeWindow,syncViews} from '../views'
 import type {ReviewedRelease} from './updateTrust'
 
 export type NativeUpdatePhase='seed'|'check'
@@ -86,6 +86,7 @@ export async function verifyBrowserExtensionUpdate(phase:NativeUpdatePhase):Prom
     res.end('<!doctype html><title>Synthetic '+label+'</title><script>window.__persisted=localStorage.getItem("be1")==="'+label+'"&&document.cookie.includes("be1='+label+'");if(!localStorage.getItem("be1"))localStorage.setItem("be1","'+label+'");if(!document.cookie.includes("be1="))document.cookie="be1='+label+'; Max-Age=3600; Path=/; SameSite=Lax";</script><body>Fixture</body>')
   })
   let win:BrowserWindow|undefined,coordinator:BrowserExtensionCoordinator|null=null
+  let clock=Math.floor(Date.now()/1000)
   try{
     const port=await listen(server,prior?.port??0),origin='http://127.0.0.1:'+port
     const tabId=prior?.tabId??randomUUID(),a=account(prior?.a??randomUUID(),tabId,origin,'A'),b=account(prior?.b??randomUUID(),tabId,origin,'B')
@@ -107,9 +108,9 @@ export async function verifyBrowserExtensionUpdate(phase:NativeUpdatePhase):Prom
       proof={nonce:nonce(),version:app.getVersion(),port,tabId,a:a.id,b:b.id,id,publicKey:key.export({type:'spki',format:'der'}).toString('base64'),
         feed:signed([one.release,two.release],2,signing.privateKey).toString('base64'),bundle:two.data.toString('base64')}
     }
-    coordinator=await BrowserExtensionCoordinator.open({root,updates:{source:{baseUrl:origin+'/updates/',key},engineMajor:Number(process.versions.electron.split('.')[0]),allowLoopback:true}},{
+    coordinator=await BrowserExtensionCoordinator.open({root,updates:{source:{baseUrl:origin+'/updates/',key},engineMajor:Number(process.versions.electron.split('.')[0]),allowLoopback:true,now:()=>clock}},{
       getAccount:id=>{const account=snapshot.accounts[id],tab=snapshot.tabs.find(t=>t.id===account?.tabId);return account&&tab?{account,tab}:null},
-      closeDocument:retireBrowserExtensionDocument,onFatal:()=>{throw Error('Unexpected native coordinator fatal')}})
+      closeDocument:retireBrowserExtensionDocument,prepareReopen:binding=>prepareBrowserPreferenceReopen(binding,()=>true),onFatal:()=>{throw Error('Unexpected native coordinator fatal')}})
     assert(coordinator,'synthetic coordinator unavailable')
     const c=coordinator,manager=c.lifecycle
     if(phase==='seed'){
@@ -171,26 +172,39 @@ export async function verifyBrowserExtensionUpdate(phase:NativeUpdatePhase):Prom
       const updatedB=await waitView(b,'1.1.0','B');await site(updatedB,'B',true)
       const promoted=(await c.command({kind:'list'})).entries[0]
       assert(promoted.descriptor.version==='1.1.0'&&promoted.descriptor.policyDigest===before.descriptor.policyDigest&&promoted.stagedVersion===null,'automatic natural boundary promotion')
+      const oldCache=join(root,'packages',before.descriptor.digest)
+      assert(existsSync(oldCache),'previous package prematurely removed')
+      clock+=61
+      assert((await c.command({kind:'checkUpdates'})).status==='ok','maintenance check')
+      assert(!existsSync(oldCache)&&existsSync(join(root,'packages',promoted.descriptor.digest)),'only stale cached package removed')
+      assert(liveViews().get(a.id)?.view.webContents===updatedA&&liveViews().get(b.id)?.view.webContents===updatedB,'cleanup changed active documents')
+      console.log('BE1 owned stale package removed with both latest native documents active')
+      a.poppedOut=true;syncViews(snapshot)
+      assert(liveViews().get(a.id)?.poppedOut,'active A pop-out')
       const pending=c.command({kind:'setAccount',id,accountId:a.id,enabled:false})
       // The real coordinator must retire A before awaiting preference persistence.
       assert(!liveViews().has(a.id)&&liveViews().get(b.id)?.view.webContents===updatedB,'targeted synchronous retirement')
       assert((await pending).status==='ok','durable account disable');await until(()=>updatedA.isDestroyed()&&manager.canReleaseAccount(a.id),'A revoked native document')
-      syncViews(snapshot);assert(!liveViews().has(a.id),'revoked account unexpectedly recreated')
-      a.status='closed';syncViews(snapshot)
       assert(updatedB.session.extensions.getAllExtensions()[0].version==='1.1.0','unrelated native B lost extension')
-      a.status='running';syncViews(snapshot)
-      await until(()=>{const wc=liveViews().get(a.id)?.view.webContents;return !!wc&&!wc.isDestroyed()&&wc.getURL()===a.url&&!wc.isLoadingMainFrame()},'A plain reopen')
+      await until(()=>{const wc=liveViews().get(a.id)?.view.webContents;return !!wc&&!wc.isDestroyed()&&wc.getURL()===a.url&&!wc.isLoadingMainFrame()},'A automatic plain reopen')
+      assert(liveViews().get(a.id)?.poppedOut,'A pop-out intent preserved')
+      a.poppedOut=false;syncViews(snapshot);assert(!liveViews().get(a.id)?.poppedOut,'A pop-in after automatic reopen')
       const plainA=liveViews().get(a.id)!.view.webContents
       assert(plainA.session.extensions.getAllExtensions().length===0,'revoked A retained extension')
       await site(plainA,'A',true)
       await waitView(b,'1.1.0','B')
+      assert(liveViews().get(b.id)?.view.webContents===updatedB,'B unchanged by ordinary preference reopen')
       console.log('BE1 coordinator scheduled signed staging, natural reopen, targeted native revocation before durable await; neighboring B remains active')
+      console.log('BE1 voluntary disable automatically reopens exact A after durable settlement; pop-out/pop-in and storage preserved')
+      await c.revokeAccount(b.id);await until(()=>updatedB.isDestroyed()&&manager.canReleaseAccount(b.id),'B destructive revocation')
+      syncViews(snapshot);assert(!liveViews().has(b.id)&&liveViews().get(a.id)?.view.webContents===plainA,'destructive revoke must not recreate')
+      console.log('BE1 destructive revocation does not auto-reopen')
     }
-    assert(requests===2&&!badRequest,'anonymous exact feed and package requests')
+    assert(requests===(phase==='check'?3:2)&&!badRequest,'anonymous exact feed and package requests')
     await flushAll()
     c.pause();destroyAllViews();await until(()=>manager.idle(),'all native update views retired');setBrowserExtensionLifecycle(null)
     if(proof)await writeFile(join(dirname(profile),'update-seed.json'),JSON.stringify(proof),{flag:'wx'})
-    const result={ok:true,phase,engine:process.versions.electron,accountIsolation:true,persistentSite:true,persistentExtension:true,anonymousRequests:requests,version:phase==='seed'?'1.0.0':'1.1.0',independentReopen:phase==='check',signedRollback:phase==='check'&&injectedFailure}
+    const result={ok:true,phase,engine:process.versions.electron,accountIsolation:true,persistentSite:true,persistentExtension:true,anonymousRequests:requests,version:phase==='seed'?'1.0.0':'1.1.0',independentReopen:phase==='check',signedRollback:phase==='check'&&injectedFailure,ownedCleanup:phase==='check',preferenceReopen:phase==='check'}
     await writeFile(join(profile,'browser-extension-update-'+phase+'.json'),JSON.stringify(result),{flag:'wx'})
     console.log('BE1 update native: '+JSON.stringify(result))
   }finally{

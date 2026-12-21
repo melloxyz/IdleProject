@@ -10,7 +10,7 @@ import type { Account, NavigationState, Rect, StageReport, WorkspaceSnapshot } f
 import { attachAccountLoop } from './accountLoop'
 import {isBrowserAccountId} from '@shared/browserExtensions/contract'
 import type {BrowserExtensionLifecycle,BrowserViewBinding} from './browserExtensions/lifecycle'
-import type {BrowserPreparation,BrowserRecoveryTicket} from './browserExtensions/coordinator'
+import type {BrowserPreparation,BrowserRecoveryTicket,PreferenceReopen} from './browserExtensions/coordinator'
 import {bindNativeBrowserView} from './browserExtensions/native'
 
 type LiveView = {
@@ -364,8 +364,47 @@ function destroyView(accountId: string): void {
   }
 }
 
-/** Synchronously request teardown of the exact native document. Suppress
- * automatic recreation until a deliberate account close/reopen or restart. */
+/** Capture a one-shot ordinary preference reopen before synchronous teardown.
+ * Only the coordinator can finish it after durable settlement. All destructive
+ * paths use retireBrowserExtensionDocument directly, without this capability. */
+export function prepareBrowserPreferenceReopen(binding:BrowserViewBinding,workspaceAllowed:()=>boolean):PreferenceReopen|null{
+  const id=binding.accountId,item=live.get(id),account=wantedBrowserAccounts[id],owner=chromeWindow,manager=browserExtensionLifecycle
+  if(!item||item.crashed||item.browserExtension?.binding!==binding||!manager||!owner||owner.isDestroyed()||
+    account?.status!=='running'||!isWebUrl(account.url)||!workspaceAllowed())return null
+  const token={},identity={tabId:account.tabId,homeUrl:account.homeUrl,url:account.url}
+  browserRecoveryPending.set(id,token)
+  const cancel=()=>{if(browserRecoveryPending.get(id)===token)browserRecoveryPending.delete(id)}
+  const current=()=>{
+    const next=wantedBrowserAccounts[id]
+    return browserRecoveryPending.get(id)===token&&browserExtensionLifecycle===manager&&chromeWindow===owner&&!owner.isDestroyed()&&
+      workspaceAllowed()&&!live.has(id)&&blockedBrowserAccounts.has(id)&&next?.status==='running'&&next.tabId===identity.tabId&&
+      next.homeUrl===identity.homeUrl&&next.url===identity.url?next:null
+  }
+  const released=()=>!binding.isAlive()&&manager.canReleaseAccount(id)&&binding.runtime.list().length===0&&
+    webContents.getAllWebContents().every(contents=>contents.isDestroyed()||contents.session!==binding.runtime.key)
+  return {cancel,finish:async allowed=>{
+    try{
+      const deadline=performance.now()+8000
+      while(current()&&allowed()&&!released()&&performance.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25))
+      const next=current()
+      if(!next||!allowed())return
+      if(!released()){loadFailed(id);return}
+      cancel();blockedBrowserAccounts.delete(id)
+      let replacement:LiveView|undefined
+      try{
+        replacement=createView(next);owner.contentView.addChildView(replacement.view)
+        if(next.poppedOut)popOut(next)
+        if(latestStage)applyStage(latestStage)
+      }catch{
+        if(replacement)destroyView(id)
+        blockedBrowserAccounts.add(id);loadFailed(id)
+      }
+    }finally{cancel()}
+  }}
+}
+
+/** Synchronously request teardown of the exact native document. Only an explicit
+ * separate capability may permit automatic recreation after durable settlement. */
 export function retireBrowserExtensionDocument(binding:BrowserViewBinding):void {
   const item=live.get(binding.accountId)
   if(item?.browserExtension?.binding!==binding){
