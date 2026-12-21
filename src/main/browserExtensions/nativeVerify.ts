@@ -21,7 +21,7 @@ async function until(fn:()=>boolean|Promise<boolean>,label:string):Promise<void>
   while(Date.now()<deadline){if(await fn())return;await sleep(100)}
   throw Error('Browser extensions timed out: '+label)
 }
-export function guardBrowserExtensionVerify(profile:string|undefined,validMode:boolean,phase?:NativeUpdatePhase,primary=false):void{
+export function guardBrowserExtensionVerify(profile:string|undefined,validMode:boolean,phase?:NativeUpdatePhase|'fault',primary=false):void{
   const nonce=process.env.IDLEPROJECT_BROWSER_EXTENSION_NONCE??''
   if(!validMode||app.isPackaged||process.env.IDLEPROJECT_VERIFY_RESULT!=='1'||process.env.PORTABLE_EXECUTABLE_DIR||
     !profile||!/^[0-9a-f]{32}$/.test(nonce))throw Error('Invalid development-only browser extension fixture')
@@ -33,7 +33,7 @@ export function guardBrowserExtensionVerify(profile:string|undefined,validMode:b
   const marker=join(parent,'fixture.json'),markerStat=lstatSync(marker)
   if(!markerStat.isFile()||markerStat.isSymbolicLink()||markerStat.size>1024)throw Error('Unsafe browser extension fixture marker')
   const data=JSON.parse(readFileSync(marker,'utf8'))
-  if(data.nonce!==nonce||data.version!==app.getVersion()||(primary?data.mode!=='primary':phase?data.mode!=='update':data.mode!==undefined))throw Error('Browser extension fixture mismatch')
+  if(data.nonce!==nonce||data.version!==app.getVersion()||(primary?data.mode!=='primary':phase==='fault'?data.mode!=='fault':phase?data.mode!=='update':data.mode!==undefined))throw Error('Browser extension fixture mismatch')
   if(phase==='check')readUpdateProof(canonical)
 }
 async function listen(server:Server):Promise<string>{

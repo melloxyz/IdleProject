@@ -23,7 +23,7 @@ try{
     const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',resolve)})
     if(timedOut||code!==0)throw Error('Browser extension fixture exit: '+code+' timeout='+timedOut)
     const result=JSON.parse(await readFile(join(profile,'browser-extension-primary-result.json'),'utf8'))
-    for(const key of ['ok','simultaneousMods','clearSession','accountDelete','tabDelete','importHome','updaterResume','expiryResume','quit','quitWaitsForClear'])if(result[key]!==true)throw Error('Missing native evidence: '+key)
+    for(const key of ['ok','simultaneousMods','clearSession','accountDelete','reverseClearGuard','tabDelete','importHome','updaterResume','expiryResume','quit','quitWaitsForClear'])if(result[key]!==true)throw Error('Missing native evidence: '+key)
     const shutdown=JSON.parse(await readFile(join(profile,'isolation-result.json'),'utf8'));if(!shutdown.ok||!shutdown.shutdown||shutdown.portable)throw Error('Missing real primary shutdown evidence')
     console.log(JSON.stringify(result))
     ok=true

@@ -27,7 +27,7 @@ type PreparationOptions=Readonly<{select?:()=>readonly BrowserDescriptor[];onNat
 type Slot={
   binding:BrowserViewBinding;target:string;descriptors:readonly BrowserDescriptor[]
   status:'preparing'|'active'|'retired'|'blocked';pending:boolean
-  controller:AbortController;owned:Set<string>;select?:()=>readonly BrowserDescriptor[]
+  controller:AbortController;owned:Set<string>;verifiedPaths:Map<string,string>;select?:()=>readonly BrowserDescriptor[]
 }
 const samePath=(a:string,b:string)=>process.platform==='win32'?resolve(a).toLowerCase()===resolve(b).toLowerCase():resolve(a)===resolve(b)
 const sameDescriptors=(a:readonly BrowserDescriptor[],b:readonly BrowserDescriptor[])=>a.length===b.length&&a.every((x,index)=>{
@@ -102,7 +102,7 @@ export class BrowserExtensionLifecycle {
     if(!this.empty(binding.runtime))return 'blocked'
     if(!desired.length)return 'plain'
     if(!this.validBlank(binding))return 'blocked'
-    const slot:Slot={binding,target:url,descriptors:desired,status:'preparing',pending:true,controller:new AbortController(),owned:new Set(),select:options.select}
+    const slot:Slot={binding,target:url,descriptors:desired,status:'preparing',pending:true,controller:new AbortController(),owned:new Set(),verifiedPaths:new Map(),select:options.select}
     this.slots.set(binding.accountId,slot)
     const run=async():Promise<Preparation>=>{
       let nativeFailure:BrowserDescriptor|null=null
@@ -125,6 +125,7 @@ export class BrowserExtensionLifecycle {
           const registered=binding.runtime.list()
           if(registered.length!==slot.owned.size||registered.some(e=>!slot.owned.has(e.id))||
              !registered.some(e=>e.id===entry.id&&e.version===entry.version&&samePath(e.path,path)))throw Error('Native registry mismatch')
+          slot.verifiedPaths.set(entry.id,path)
         }
         if(!this.valid(slot))throw Error('Stale activation')
         slot.status='active'
@@ -176,7 +177,10 @@ export class BrowserExtensionLifecycle {
     try{
       if(!binding.isAlive()||!binding.isCurrent()||!binding.isOnlyView())return false
       const registered=binding.runtime.list()
-      if(registered.length!==slot.descriptors.length||slot.descriptors.some(entry=>!registered.some(e=>e.id===entry.id&&e.version===entry.version)))return false
+      if(registered.length!==slot.descriptors.length||slot.descriptors.some(entry=>{
+        const path=slot.verifiedPaths.get(entry.id)
+        return !path||!registered.some(e=>e.id===entry.id&&e.version===entry.version&&samePath(e.path,path))
+      }))return false
     }catch{return false}
     if(this.options.authorizedPinned){
       try{return slot.descriptors.every(entry=>matchesScope(entry.scope,url)&&this.options.authorizedPinned!(entry,binding.accountId,url)===true)}catch{return false}

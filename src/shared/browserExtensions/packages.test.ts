@@ -1,11 +1,15 @@
 import { createHash, generateKeyPairSync } from 'node:crypto'
-import { mkdtemp, readFile, writeFile, rm, mkdir, link, readdir } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile, rm, mkdir, link, readdir, rename, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseManifest, parseScope, type BrowserDescriptor } from './contract'
-import { browserExtensionIdFromKey, browserPolicyDigest, decodeBrowserPackage, stageBrowserPackage, verifyBrowserPackage } from '../../main/browserExtensions/packages'
+import { browserExtensionIdFromKey, browserPolicyDigest, decodeBrowserPackage, stageBrowserPackage, verifyBrowserPackage, removeVerifiedBrowserPackage } from '../../main/browserExtensions/packages'
 
+vi.mock('node:fs/promises', async importOriginal=>{
+  const actual=await importOriginal<typeof import('node:fs/promises')>()
+  return {...actual,rename:vi.fn(actual.rename),unlink:vi.fn(actual.unlink)}
+})
 const key = generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({type:'spki',format:'der'}).toString('base64')
 const scope = parseScope({origin:'https://fixture.example',paths:['/*']})
 const manifest = {manifest_version:3,name:'Fixture',version:'1.0.0',key,content_scripts:[{matches:['https://fixture.example/*'],js:['fixture.js'],run_at:'document_start',world:'MAIN'}]}
@@ -68,6 +72,43 @@ describe('browser extension exact package verification',()=>{
     await rm(join(path,'extra.js'))
     await link(join(path,'fixture.js'),join(dir,'linked.js'))
     await expect(verifyBrowserPackage(dir,d)).rejects.toThrow()
+  })
+  it('preserves the entire unique quarantine if new content appears after the real rename',async()=>{
+    const dir=await root(),bytes=bundle(),d=descriptor(bytes)
+    await stageBrowserPackage(dir,bytes,d)
+    const actual=await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+    vi.mocked(rename).mockImplementationOnce(async(from,to)=>{
+      await actual.rename(from,to)
+      if(typeof to!=='string')throw Error('fixture destination')
+      await writeFile(join(to,'files','unreviewed.js'),'synthetic sentinel')
+    })
+    await expect(removeVerifiedBrowserPackage(dir,d,()=>true)).rejects.toThrow()
+    const entries=await readdir(dir)
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatch(/^gc-/)
+    const quarantined=join(dir,entries[0],'payload')
+    expect(await readFile(join(quarantined,'bundle.json'))).toEqual(bytes)
+    expect(await readFile(join(quarantined,'files','fixture.js'),'utf8')).toBe('// harmless fixture')
+    expect(await readFile(join(quarantined,'files','unreviewed.js'),'utf8')).toBe('synthetic sentinel')
+    expect(await removeVerifiedBrowserPackage(dir,d,()=>true)).toBe(false)
+    expect(await readdir(dir)).toEqual(entries)
+  })
+  it('retains partial quarantine and never recursively cleans after an actual unlink followed by a fault',async()=>{
+    const dir=await root(),bytes=bundle(),d=descriptor(bytes)
+    await stageBrowserPackage(dir,bytes,d)
+    await mkdir(join(dir,'unrelated'))
+    await writeFile(join(dir,'unrelated','sentinel.txt'),'untouched')
+    const actual=await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+    vi.mocked(unlink).mockImplementationOnce(actual.unlink).mockRejectedValueOnce(new Error('Synthetic unlink fault'))
+    await expect(removeVerifiedBrowserPackage(dir,d,()=>true)).rejects.toThrow('Synthetic unlink fault')
+    const entries=await readdir(dir),garbage=entries.find(name=>name.startsWith('gc-'))
+    expect(garbage).toBeDefined()
+    const quarantined=join(dir,garbage!,'payload')
+    await expect(readFile(join(quarantined,'files','manifest.json'))).rejects.toMatchObject({code:'ENOENT'})
+    expect(await readFile(join(quarantined,'files','fixture.js'),'utf8')).toBe('// harmless fixture')
+    expect(await readFile(join(quarantined,'bundle.json'))).toEqual(bytes)
+    expect(await readFile(join(dir,'unrelated','sentinel.txt'),'utf8')).toBe('untouched')
+    expect(await removeVerifiedBrowserPackage(dir,d,()=>true)).toBe(false)
   })
   it('does not stage malformed packages or overwrite a conflicting digest path',async()=>{
     const dir=await root(),bytes=bundle(),d=descriptor(bytes)

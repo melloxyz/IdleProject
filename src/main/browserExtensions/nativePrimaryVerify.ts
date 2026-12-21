@@ -141,7 +141,17 @@ export async function verifyBrowserExtensionPrimary(boot:(config:BrowserCoordina
     await retired(a.id,wa,a.ses);await empty(a.ses);await cookie(b.ses,'B')
     assert(!(await bList()).grants.some(g=>g.accountId===a.id)&&(await mList()).accounts.find(x=>x.id===a.id)?.enabled===false&&live(b.id)===wb,'session-clear consent or neighbor')
     wa=await reopen(a.id,false,false);await grant(a.id);wa=await reopen(a.id,true,true)
-    await dispatch({type:'account/delete',id:a.id})
+    // Reverse race: removal has committed and its actual native wipe is held.
+    // An unrelated account clear must be rejected without disturbing B.
+    let removalEntered=false,releaseRemoval!:()=>void
+    const heldRemoval=new Promise<void>(resolve=>{releaseRemoval=resolve})
+    a.ses.clearStorageData=async(...args)=>{removalEntered=true;await heldRemoval;return originalClear.apply(a.ses,args)}
+    const removing=dispatch({type:'account/delete',id:a.id})
+    try{
+      await until(()=>removalEntered,'held removal wipe')
+      assert(await invoke('clearSession',b.id).then(()=>false,()=>true),'pending removal allowed concurrent clear')
+      assert(live(b.id)===wb,'pending removal disturbed B')
+    }finally{releaseRemoval();try{await removing}finally{a.ses.clearStorageData=originalClear}}
     await retired(a.id,wa,a.ses);await empty(a.ses)
     assert(!(await bList()).grants.some(g=>g.accountId===a.id)&&!(await state()).accounts[a.id]&&live(b.id)===wb,'account delete cleanup/neighbor')
     console.log('BE1 primary: clear session and delete account revoke actual native document before isolated wipe')
@@ -208,7 +218,7 @@ export async function verifyBrowserExtensionPrimary(boot:(config:BrowserCoordina
     app.once('will-quit',()=>{
       server.closeAllConnections();server.close()
       const result={ok:quitClearDone&&final.isDestroyed()&&b.ses.extensions.getAllExtensions().length===0&&!live(b.id),engine:process.versions.electron,
-        simultaneousMods:true,clearSession:true,accountDelete:true,tabDelete:true,importHome:true,updaterResume:true,expiryResume:true,quit:true,quitWaitsForClear:quitClearDone}
+        simultaneousMods:true,clearSession:true,accountDelete:true,reverseClearGuard:true,tabDelete:true,importHome:true,updaterResume:true,expiryResume:true,quit:true,quitWaitsForClear:quitClearDone}
       writeFileSync(join(profile(),'browser-extension-primary-result.json'),JSON.stringify(result))
       console.log('BE1 primary: '+JSON.stringify(result))
     })
