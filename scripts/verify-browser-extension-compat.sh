@@ -62,7 +62,10 @@ run_gate typecheck-node pnpm typecheck:node
 run_gate typecheck-web pnpm typecheck:web
 run_gate build pnpm build
 
-electron="$(node -p 'require("electron")')"
+run_gate electron-path-regression node --test scripts/resolve-browser-extension-electron.test.mjs
+run_gate electron-init node -e 'if(process.env.ELECTRON_OVERRIDE_DIST_PATH)throw Error("ELECTRON_OVERRIDE_DIST_PATH is not allowed");require("electron")'
+run_gate electron-path node scripts/resolve-browser-extension-electron.mjs "$evidence/electron-path.txt"
+IFS= read -r electron < "$evidence/electron-path.txt"
 if [[ "$TARGET" == linux ]]; then
   run_gate electron-architecture bash -euo pipefail -c 'file "$1" | tee /dev/stderr | grep -F "x86-64"' _ "$electron"
   run_gate dev-sandbox bash -euo pipefail -c '
