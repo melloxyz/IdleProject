@@ -250,10 +250,10 @@ describe('BE1 verified update staging and preferences',()=>{
 
 describe('BE1 main-owned browser extension coordinator',()=>{
   const identity=(accountId:string)=>[a,b].includes(accountId)?{account:{id:accountId,tabId:'fixture',homeUrl:game},tab:{id:'fixture',baseUrl:game}}:null
-  function binding(accountId:string){
+  function binding(accountId:string,runtimeKey:object={},failLatest=false){
     const contents=new Map<string,NativeExtensionInfo>();let alive=true
     const view:BrowserViewBinding={key:{},accountId,isAlive:()=>alive,isBlank:()=>true,isCurrent:()=>alive,isOnlyView:()=>true,runtime:{
-      key:{},list:()=>[...contents.values()],load:async(path,entry)=>{const result={id:entry.id,version:entry.version,path};contents.set(entry.id,result);return result},remove:entry=>{contents.delete(entry)}
+      key:runtimeKey,list:()=>[...contents.values()],load:async(path,entry)=>{if(failLatest&&entry.version==='1.1')throw Error('synthetic native rejection');const result={id:entry.id,version:entry.version,path};contents.set(entry.id,result);return result},remove:entry=>{contents.delete(entry)}
     }}
     return {view,contents,close:()=>{alive=false}}
   }
@@ -347,5 +347,66 @@ describe('BE1 main-owned browser extension coordinator',()=>{
     expect((await revoke).status).toBe('ok')
     expect(await c.lifecycle.prepare(binding(b).view,game)).toBe('plain')
     next.close();c.lifecycle.retire(next.view)
+  })
+
+  it('records per-account native readiness durably and permits one signed last-good recovery on a new blank document',async()=>{
+    const f=await fixture(),av=binding(a),bv=binding(b)
+    const hooks={getAccount:identity,closeDocument:vi.fn(),onFatal:vi.fn()}
+    const reopen=()=>BrowserExtensionCoordinator.open({root:f.root,updates:f.options},hooks)
+    const c=(await reopen())!
+    await c.command({kind:'checkUpdates'});await c.command({kind:'install',id});await c.command({kind:'setGlobal',id,enabled:true})
+    for(const accountId of [a,b])await c.command({kind:'setAccount',id,accountId,enabled:true,acknowledgedPolicyDigest:d1.policyDigest})
+    expect((await c.prepareView(av.view,game)).status).toBe('active')
+    expect((await f.registry()).snapshot().entries[0].grants.find(g=>g.accountId===a)?.lastGoodDigest).toBe(d1.digest)
+    expect((await f.registry()).snapshot().entries[0].grants.find(g=>g.accountId===b)?.lastGoodDigest).toBeNull()
+    av.close();c.lifecycle.retire(av.view)
+    const restarted=(await reopen())!
+    expect((await restarted.prepareView(bv.view,game)).status).toBe('active')
+    f.setFeed(index2);f.advance(61)
+    expect((await restarted.command({kind:'checkUpdates'})).entries[0].stagedVersion).toBe('1.1')
+    const runtimeKey={}
+    const fail=binding(a,runtimeKey,true)
+    await restarted.prepareBoundary(fail.view,game)
+    const failed=await restarted.prepareView(fail.view,game)
+    expect(failed.status).toBe('retry')
+    if(failed.status!=='retry')throw Error('missing recovery ticket')
+    expect(fail.contents.size).toBe(0)
+    const fallback=binding(a,runtimeKey)
+    // The original document must be destroyed, not merely unloaded.
+    expect((await restarted.prepareView(fallback.view,game,failed.ticket)).status).toBe('blocked')
+    fail.close()
+    // A ticket is consumed even by an invalid attempted use. A new explicit
+    // open may generate a new bounded recovery opportunity.
+    expect((await restarted.prepareView(fallback.view,game,failed.ticket)).status).toBe('blocked')
+    fallback.close()
+    const fresh=binding(a,runtimeKey,true)
+    const retry=await restarted.prepareView(fresh.view,game)
+    if(retry.status!=='retry')throw Error('missing retry')
+    fresh.close()
+    const next=binding(a,runtimeKey)
+    expect((await restarted.prepareView(next.view,game,retry.ticket)).status).toBe('active')
+    expect(next.contents.get(id)?.version).toBe('1.0')
+    expect(bv.contents.get(id)?.version).toBe('1.0')
+    expect(restarted.lifecycle.allowNavigation(bv.view,game)).toBe(true)
+    expect((await restarted.command({kind:'list'})).entries[0].descriptor.version).toBe('1.1')
+    expect((await restarted.prepareView(binding(a,runtimeKey).view,game,retry.ticket)).status).toBe('blocked')
+    next.close();restarted.lifecycle.retire(next.view);bv.close();restarted.lifecycle.retire(bv.view)
+  })
+  it('never selects a downgrade for an account without last-good, or after revocation',async()=>{
+    const f=await fixture(),av=binding(a),c=(await BrowserExtensionCoordinator.open({root:f.root,updates:f.options},{getAccount:identity,closeDocument:()=>av.close(),onFatal:vi.fn()}))!
+    await c.command({kind:'checkUpdates'});await c.command({kind:'install',id});await c.command({kind:'setGlobal',id,enabled:true})
+    for(const accountId of [a,b])await c.command({kind:'setAccount',id,accountId,enabled:true,acknowledgedPolicyDigest:d1.policyDigest})
+    expect((await c.prepareView(av.view,game)).status).toBe('active')
+    av.close();c.lifecycle.retire(av.view)
+    f.setFeed(index2);f.advance(61);await c.command({kind:'checkUpdates'})
+    const failedB=binding(b,{},true);await c.prepareBoundary(failedB.view,game)
+    expect((await c.prepareView(failedB.view,game)).status).toBe('plain')
+    failedB.close()
+    const key={},failedA=binding(a,key,true),retry=await c.prepareView(failedA.view,game)
+    if(retry.status!=='retry')throw Error('missing retry')
+    failedA.close()
+    await c.command({kind:'setAccount',id,accountId:a,enabled:false})
+    await c.command({kind:'setAccount',id,accountId:a,enabled:true,acknowledgedPolicyDigest:d1.policyDigest})
+    expect((await c.prepareView(binding(a,key).view,game,retry.ticket)).status).toBe('blocked')
   })
 })

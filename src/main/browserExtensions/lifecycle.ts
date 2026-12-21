@@ -22,11 +22,12 @@ type Options=Readonly<{
   timeoutMs?:number
   allowLoopback?:boolean
 }>
-type Preparation='plain'|'active'|'blocked'
+export type Preparation='plain'|'active'|'blocked'
+type PreparationOptions=Readonly<{select?:()=>readonly BrowserDescriptor[];onNativeFailure?:(entry:BrowserDescriptor)=>void}>
 type Slot={
   binding:BrowserViewBinding;target:string;descriptors:readonly BrowserDescriptor[]
   status:'preparing'|'active'|'retired'|'blocked';pending:boolean
-  controller:AbortController;owned:Set<string>
+  controller:AbortController;owned:Set<string>;select?:()=>readonly BrowserDescriptor[]
 }
 const samePath=(a:string,b:string)=>process.platform==='win32'?resolve(a).toLowerCase()===resolve(b).toLowerCase():resolve(a)===resolve(b)
 const sameDescriptors=(a:readonly BrowserDescriptor[],b:readonly BrowserDescriptor[])=>a.length===b.length&&a.every((x,index)=>{
@@ -44,10 +45,10 @@ export class BrowserExtensionLifecycle {
     this.timeoutMs=options.timeoutMs??8000
     if(!Number.isSafeInteger(this.timeoutMs)||this.timeoutMs<1||this.timeoutMs>30000)throw Error('Invalid extension readiness deadline')
   }
-  private desired(accountId:string,url:string):readonly BrowserDescriptor[]|null{
+  private desired(accountId:string,url:string,select?:()=>readonly BrowserDescriptor[]):readonly BrowserDescriptor[]|null{
     try{
       if(!isBrowserAccountId(accountId))return null
-      const candidates=this.options.desired(accountId,url)
+      const candidates=select?select():this.options.desired(accountId,url)
       if(!Array.isArray(candidates)||candidates.length>16)return null
       const entries=candidates.map(item=>parseDescriptor(item,this.options.allowLoopback===true)).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)
       if(new Set(entries.map(e=>e.id)).size!==entries.length||entries.some(e=>!matchesScope(e.scope,url)))return null
@@ -68,7 +69,7 @@ export class BrowserExtensionLifecycle {
   }
   private valid(slot:Slot):boolean{
     if(slot.status!=='preparing'||slot.controller.signal.aborted||this.slots.get(slot.binding.accountId)!==slot||!this.validBlank(slot.binding))return false
-    const desired=this.desired(slot.binding.accountId,slot.target)
+    const desired=this.desired(slot.binding.accountId,slot.target,slot.select)
     return desired!==null&&sameDescriptors(slot.descriptors,desired)
   }
   private prune(slot:Slot):void{
@@ -93,17 +94,18 @@ export class BrowserExtensionLifecycle {
   }
   /** Call only for a freshly created, still blank account document. A blocked
    * result is never permission to navigate or retry on the same live view. */
-  async prepare(binding:BrowserViewBinding,url:string):Promise<Preparation>{
+  async prepare(binding:BrowserViewBinding,url:string,options:PreparationOptions={}):Promise<Preparation>{
     const previous=this.slots.get(binding.accountId)
     if(previous)this.prune(previous)
-    const desired=this.desired(binding.accountId,url)
+    const desired=this.desired(binding.accountId,url,options.select)
     if(this.slots.has(binding.accountId)||!this.ownsRuntime(binding)||desired===null)return 'blocked'
     if(!this.empty(binding.runtime))return 'blocked'
     if(!desired.length)return 'plain'
     if(!this.validBlank(binding))return 'blocked'
-    const slot:Slot={binding,target:url,descriptors:desired,status:'preparing',pending:true,controller:new AbortController(),owned:new Set()}
+    const slot:Slot={binding,target:url,descriptors:desired,status:'preparing',pending:true,controller:new AbortController(),owned:new Set(),select:options.select}
     this.slots.set(binding.accountId,slot)
     const run=async():Promise<Preparation>=>{
+      let nativeFailure:BrowserDescriptor|null=null
       try{
         for(const entry of desired){
           if(!this.valid(slot))throw Error('Stale preparation')
@@ -113,7 +115,11 @@ export class BrowserExtensionLifecycle {
           const existing=binding.runtime.list()
           if(existing.some(e=>!slot.owned.has(e.id))||existing.some(e=>e.id===entry.id))throw Error('Unexpected native registry')
           slot.owned.add(entry.id)
-          const actual=await binding.runtime.load(path,entry,slot.controller.signal)
+          let actual:NativeExtensionInfo
+          try{actual=await binding.runtime.load(path,entry,slot.controller.signal)}catch(error){
+            if(this.valid(slot))nativeFailure=entry
+            throw error
+          }
           slot.owned.add(actual.id)
           if(!this.valid(slot)||actual.id!==entry.id||actual.version!==entry.version||!samePath(actual.path,path))throw Error('Native identity mismatch')
           const registered=binding.runtime.list()
@@ -129,6 +135,7 @@ export class BrowserExtensionLifecycle {
         // browser may proceed without extensions. Never clear partition data.
         if(safe&&slot.status==='preparing'&&!slot.controller.signal.aborted&&this.validBlank(binding)){
           if(this.slots.get(binding.accountId)===slot)this.slots.delete(binding.accountId)
+          if(nativeFailure)options.onNativeFailure?.(nativeFailure)
           return 'plain'
         }
         if(slot.status!=='retired')slot.status='blocked'
@@ -148,6 +155,10 @@ export class BrowserExtensionLifecycle {
       },this.timeoutMs)
     })
     try{return await Promise.race([run(),deadline])}finally{if(timer)clearTimeout(timer)}
+  }
+  activeDescriptors(binding:BrowserViewBinding,url:string):readonly BrowserDescriptor[]{
+    const slot=this.slots.get(binding.accountId)
+    return slot?.binding===binding&&slot.status==='active'&&this.allowNavigation(binding,url)?slot.descriptors:[]
   }
   /** Synchronous gate for app-driven and renderer-driven main navigation. */
   allowNavigation(binding:BrowserViewBinding,url:string):boolean{

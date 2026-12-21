@@ -2,7 +2,7 @@ import {accountBelongsToScope,accountEligible,compareVersions,isBrowserAccountId
   type BrowserTabIdentity,type BrowserDescriptor,type BrowserCommand,type BrowserCommandResult,type BrowserEntryStatus} from '@shared/browserExtensions/contract'
 import {BrowserExtensionRegistry} from './registry'
 import {BrowserExtensionUpdates,type UpdateCheck} from './updates'
-import {BrowserExtensionLifecycle,type BrowserViewBinding} from './lifecycle'
+import {BrowserExtensionLifecycle,type BrowserViewBinding,type Preparation} from './lifecycle'
 
 type UpdateOptions=Parameters<typeof BrowserExtensionUpdates.open>[1]
 export type BrowserCoordinatorConfig=Readonly<{root:string;updates:Omit<UpdateOptions,'source'|'onAuthorityChanged'>&{source:NonNullable<UpdateOptions['source']>}}>
@@ -12,11 +12,16 @@ type Hooks=Readonly<{
   onFatal(durableBlock:boolean):void
 }>
 
+/** Main-owned, one-use recovery capability. Never serialized or accepted via IPC. */
+export type BrowserRecoveryTicket=Readonly<{original:BrowserViewBinding;url:string;failed:BrowserDescriptor;prior:BrowserDescriptor;revision:number}>
+export type BrowserPreparation=Readonly<{status:Preparation}>|Readonly<{status:'retry';ticket:BrowserRecoveryTicket}>
+
 /** Main-only owner of reviewed trust, preferences, staged versions and live
  * slots. No configuration is accepted from renderer, workspace or Mods. */
 export class BrowserExtensionCoordinator{
   readonly lifecycle:BrowserExtensionLifecycle
   private readonly staged=new Map<string,BrowserDescriptor>()
+  private readonly recoveryTickets=new WeakSet<BrowserRecoveryTicket>()
   private stageWork:Promise<boolean>|null=null
   private boundaryTail:Promise<unknown>=Promise.resolve()
   private stopScheduler:(()=>void)|null=null
@@ -26,9 +31,7 @@ export class BrowserExtensionCoordinator{
   private constructor(private readonly updates:BrowserExtensionUpdates,private readonly registry:BrowserExtensionRegistry,
     private readonly hooks:Hooks,allowLoopback:boolean){
     this.lifecycle=new BrowserExtensionLifecycle({allowLoopback,
-      desired:(accountId,url)=>this.paused||this.halted?[]:this.registry.snapshot().entries.flatMap(e=>{
-        const desired=this.registry.desired(e.descriptor.id,accountId,url);return desired?[desired]:[]
-      }),
+      desired:(accountId,url)=>this.desired(accountId,url),
       authorizedPinned:(d,accountId,url)=>!this.paused&&!this.halted&&this.registry.desiredPinned(d,accountId,url)!==null,
       verify:d=>this.updates.verifyForActivation(d)})
   }
@@ -111,6 +114,60 @@ export class BrowserExtensionCoordinator{
     if(this.halted||this.paused)return
     this.revalidate()
     void this.updates.check().then(result=>this.afterCheck(result)).catch(()=>undefined)
+  }
+  private desired(accountId:string,url:string):readonly BrowserDescriptor[]{
+    if(this.paused||this.halted)return []
+    return this.registry.snapshot().entries.flatMap(e=>{
+      const desired=this.registry.desired(e.descriptor.id,accountId,url);return desired?[desired]:[]
+    })
+  }
+  private rollbackFor(failed:BrowserDescriptor,accountId:string,url:string):BrowserDescriptor|null{
+    if(this.paused||this.halted||this.registry.desired(failed.id,accountId,url)?.digest!==failed.digest)return null
+    const prior=this.updates.rollbackCandidate(failed)
+    if(!prior||this.registry.desiredPinned(prior,accountId,url)===null)return null
+    const grant=this.registry.snapshot().entries.find(e=>e.descriptor.id===failed.id)?.grants.find(g=>g.accountId===accountId)
+    return grant?.lastGoodDigest===prior.digest?prior:null
+  }
+  canRecover(ticket:BrowserRecoveryTicket):boolean{
+    return this.recoveryTickets.has(ticket)&&!ticket.original.isAlive()&&ticket.revision===this.registry.revision&&
+      this.lifecycle.canReleaseAccount(ticket.original.accountId)&&
+      this.rollbackFor(ticket.failed,ticket.original.accountId,ticket.url)?.digest===ticket.prior.digest
+  }
+  /** Native readiness is recorded before leaving the blank document. Only a
+   * genuine native load rejection, after verified cleanup, may mint a retry.
+   * A retry requires a different blank document of the identical partition. */
+  async prepareView(binding:BrowserViewBinding,url:string,ticket?:BrowserRecoveryTicket):Promise<BrowserPreparation>{
+    const blank=()=>binding.isAlive()&&binding.isBlank()&&binding.isCurrent()&&binding.isOnlyView()&&binding.runtime.list().length===0
+    const minted=ticket?this.recoveryTickets.delete(ticket):false
+    if(this.paused||this.halted||!blank())return {status:'blocked'}
+    let select:(()=>readonly BrowserDescriptor[])|undefined
+    if(ticket){
+      const eligible=()=>ticket.revision===this.registry.revision&&
+        this.rollbackFor(ticket.failed,binding.accountId,url)?.digest===ticket.prior.digest
+      if(!minted||ticket.original.isAlive()||ticket.original.key===binding.key||ticket.original.runtime.key!==binding.runtime.key||
+        ticket.original.accountId!==binding.accountId||ticket.url!==url||!this.lifecycle.canReleaseAccount(binding.accountId)||!eligible())return {status:'blocked'}
+      select=()=>{
+        if(!eligible())throw Error('Browser extension recovery authority changed')
+        return this.desired(binding.accountId,url).map(d=>d.id===ticket.failed.id?ticket.prior:d)
+      }
+    }
+    const failures:BrowserDescriptor[]=[]
+    const status=await this.lifecycle.prepare(binding,url,{select,onNativeFailure:d=>failures.push(d)})
+    if(status==='active'){
+      const ready=this.lifecycle.activeDescriptors(binding,url)
+      if(!ready.length)return {status:'blocked'}
+      try{await this.registry.recordLastGood(binding.accountId,url,ready)}catch{return {status:'blocked'}}
+      finally{this.revalidate()}
+      return {status:this.lifecycle.allowNavigation(binding,url)?'active':'blocked'}
+    }
+    if(status==='plain'&&!ticket&&failures.length===1&&blank()){
+      const failed=failures[0],prior=this.rollbackFor(failed,binding.accountId,url)
+      if(prior){
+        const recovery=Object.freeze({original:binding,url,failed,prior,revision:this.registry.revision})
+        this.recoveryTickets.add(recovery);return {status:'retry',ticket:recovery}
+      }
+    }
+    return {status}
   }
   private candidates(accountId:string,url:string):readonly BrowserDescriptor[]{
     if(this.paused||this.halted)return []

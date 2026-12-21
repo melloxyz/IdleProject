@@ -12,7 +12,7 @@ const invalid=():never=>{throw new Error('Browser extension registry operation r
 const missing=(error:unknown):boolean=>(error as NodeJS.ErrnoException)?.code==='ENOENT'
 const hash=(data:Buffer|string)=>createHash('sha256').update(data).digest('hex')
 const samePath=(a:string,b:string)=>process.platform==='win32'?resolve(a).toLowerCase()===resolve(b).toLowerCase():resolve(a)===resolve(b)
-type Grant=Readonly<{accountId:string;gameId:string;origin:string;policyDigest:string}>
+type Grant=Readonly<{accountId:string;gameId:string;origin:string;policyDigest:string;lastGoodDigest:string|null}>
 type Entry=Readonly<{descriptor:BrowserDescriptor;globalEnabled:boolean;grants:readonly Grant[]}>
 type RegistryState=Readonly<{format:1;entries:readonly Entry[]}>
 type RegistrySnapshot=Readonly<{blocked:boolean;busy:boolean;revision:number;entries:readonly Entry[]}>
@@ -43,11 +43,15 @@ function parseState(value:unknown,allowLoopback:boolean):RegistryState{
     ids.add(descriptor.id)
     const accounts=new Set<string>()
     const grants=e.grants.map(rawGrant=>{
-      const g=fields(rawGrant,['accountId','gameId','origin','policyDigest'])
+      // Existing format-1 grants predate native readiness; migrate without granting trust.
+      const hasLastGood=!!rawGrant&&typeof rawGrant==='object'&&Object.hasOwn(rawGrant,'lastGoodDigest')
+      const g=fields(rawGrant,hasLastGood?['accountId','gameId','origin','policyDigest','lastGoodDigest']:['accountId','gameId','origin','policyDigest'])
+      const lastGoodDigest=hasLastGood?g.lastGoodDigest:null
+      if(lastGoodDigest!==null&&!isBrowserDigest(lastGoodDigest))return invalid()
       if(!isBrowserAccountId(g.accountId)||accounts.has(g.accountId)||g.gameId!==descriptor.gameId||g.origin!==descriptor.scope.origin||
         !isBrowserDigest(g.policyDigest)||++count>MAX_GRANTS)return invalid()
       accounts.add(g.accountId)
-      return Object.freeze({accountId:g.accountId,gameId:descriptor.gameId,origin:descriptor.scope.origin,policyDigest:g.policyDigest})
+      return Object.freeze({accountId:g.accountId,gameId:descriptor.gameId,origin:descriptor.scope.origin,policyDigest:g.policyDigest,lastGoodDigest})
     })
     return Object.freeze({descriptor,globalEnabled:e.globalEnabled,grants:Object.freeze(grants)})
   })
@@ -174,10 +178,23 @@ export class BrowserExtensionRegistry {
         const identity=this.options.getAccount(accountId)
         if(!identity||identity.account.id!==accountId||!accountBelongsToScope(d.scope,identity.account,identity.tab)||
           acknowledgedPolicyDigest!==d.policyDigest||!this.reviewed(d))return invalid()
-        grants=[...grants,{accountId,gameId:d.gameId,origin:d.scope.origin,policyDigest:d.policyDigest}]
+        grants=[...grants,{accountId,gameId:d.gameId,origin:d.scope.origin,policyDigest:d.policyDigest,lastGoodDigest:null}]
       }else if(acknowledgedPolicyDigest!==undefined)return invalid()
       return this.replace({...e,grants})
     },{id,accountId})
+  }
+  /** Only a main-owned, successfully ready native slot can record this hint.
+   * It is not trust: signed review and the live grant are always revalidated. */
+  recordLastGood(accountId:string,url:string,descriptors:readonly BrowserDescriptor[]):Promise<void>{
+    if(!isBrowserAccountId(accountId)||!descriptors.length)return Promise.resolve()
+    if(descriptors.every(d=>this.state.entries.find(e=>e.descriptor.id===d.id)?.grants.find(g=>g.accountId===accountId)?.lastGoodDigest===d.digest))return Promise.resolve()
+    return this.mutate(()=>{
+      if(descriptors.some(d=>this.desiredPinned(d,accountId,url)===null))return invalid()
+      return {format:1,entries:this.state.entries.map(e=>{
+        const ready=descriptors.find(d=>d.id===e.descriptor.id)
+        return ready?{...e,grants:e.grants.map(g=>g.accountId===accountId?{...g,lastGoodDigest:ready.digest}:g)}:e
+      })}
+    },{accountId},false)
   }
   revokeAccount(accountId:string):Promise<void>{
     return this.mutate(()=>{

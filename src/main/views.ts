@@ -10,6 +10,7 @@ import type { Account, NavigationState, Rect, StageReport, WorkspaceSnapshot } f
 import { attachAccountLoop } from './accountLoop'
 import {isBrowserAccountId} from '@shared/browserExtensions/contract'
 import type {BrowserExtensionLifecycle,BrowserViewBinding} from './browserExtensions/lifecycle'
+import type {BrowserPreparation,BrowserRecoveryTicket} from './browserExtensions/coordinator'
 import {bindNativeBrowserView} from './browserExtensions/native'
 
 type LiveView = {
@@ -27,7 +28,14 @@ type LiveView = {
 }
 
 const live = new Map<string, LiveView>()
-type BrowserOpenBoundary=Readonly<{needsBoundary(accountId:string,url:string):boolean;prepareBoundary(binding:BrowserViewBinding,url:string):Promise<void>}>
+type BrowserOpenBoundary=Readonly<{
+  needsBoundary(accountId:string,url:string):boolean
+  prepareBoundary(binding:BrowserViewBinding,url:string):Promise<void>
+  prepareView(binding:BrowserViewBinding,url:string,ticket?:BrowserRecoveryTicket):Promise<BrowserPreparation>
+  canRecover(ticket:BrowserRecoveryTicket):boolean
+}>
+let wantedBrowserAccounts:Readonly<Record<string,Account>>={}
+const browserRecoveryPending=new Map<string,object>()
 let browserExtensionLifecycle:BrowserExtensionLifecycle|null=null
 let browserOpenBoundary:BrowserOpenBoundary|null=null
 const blockedBrowserAccounts=new Set<string>()
@@ -39,7 +47,7 @@ export function setBrowserExtensionLifecycle(manager:BrowserExtensionLifecycle|n
   if(live.size||browserExtensionLifecycle&&!browserExtensionLifecycle.idle())throw Error('Browser extension sessions still owned')
   if(boundary&&!manager)throw Error('Browser extension boundary requires lifecycle')
   browserExtensionLifecycle=manager;browserOpenBoundary=boundary
-  blockedBrowserAccounts.clear()
+  blockedBrowserAccounts.clear();browserRecoveryPending.clear();wantedBrowserAccounts={}
 }
 const knownCacheSessions = new Map<string, Session>()
 const cacheActivity = new WeakMap<Session, { downloads: number; workerSeen: boolean }>()
@@ -214,7 +222,39 @@ function attachSessionHandlers(account: Account, contents: WebContents): void {
   })
 }
 
-function createView(account: Account, initialUrl?: string): LiveView {
+/** One bounded recovery; never recreate a different account or stale intent.
+ * The retired native document must actually be gone before a fresh view. */
+function recoverBrowserView(item:LiveView,account:Account,url:string,ticket:BrowserRecoveryTicket,boundary:BrowserOpenBoundary):void{
+  if(live.get(account.id)!==item||!item.browserExtension||!chromeWindow||chromeWindow.isDestroyed())return
+  const owner=chromeWindow,token={},identity={tabId:account.tabId,homeUrl:account.homeUrl,url:account.url}
+  const id=account.id
+  browserRecoveryPending.set(id,token)
+  try{retireBrowserExtensionDocument(item.browserExtension.binding)}catch{browserRecoveryPending.delete(id);loadFailed(id);return}
+  const current=()=>{
+    const next=wantedBrowserAccounts[id]
+    return browserRecoveryPending.get(id)===token&&browserOpenBoundary===boundary&&chromeWindow===owner&&!owner.isDestroyed()&&
+      !live.has(id)&&blockedBrowserAccounts.has(id)&&next?.status==='running'&&next.tabId===identity.tabId&&next.homeUrl===identity.homeUrl&&next.url===identity.url?next:null
+  }
+  void (async()=>{
+    const deadline=performance.now()+8000
+    while(current()&&ticket.original.isAlive()&&performance.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25))
+    const next=current()
+    if(!next)return
+    if(!boundary.canRecover(ticket)){loadFailed(id);return}
+    browserRecoveryPending.delete(id);blockedBrowserAccounts.delete(id)
+    let replacement:LiveView|undefined
+    try{
+      replacement=createView(next,url,ticket);owner.contentView.addChildView(replacement.view)
+      if(next.poppedOut)popOut(next)
+      if(latestStage)applyStage(latestStage)
+    }catch{
+      if(replacement)destroyView(id)
+      blockedBrowserAccounts.add(id);loadFailed(id)
+    }
+  })().catch(()=>{if(current())loadFailed(id)}).finally(()=>{if(browserRecoveryPending.get(id)===token)browserRecoveryPending.delete(id)})
+}
+
+function createView(account: Account, initialUrl?: string,recovery?:BrowserRecoveryTicket): LiveView {
   const ses = session.fromPartition(partitionForAccount(account.id), { cache: true })
   rememberCacheSession(account.id, ses)
   configureSessionPolicy(ses, true)
@@ -259,21 +299,32 @@ function createView(account: Account, initialUrl?: string): LiveView {
       item.browserExtension={manager,binding}
       attachSessionHandlers(account,view.webContents)
       if(!isWebUrl(firstUrl))throw Error('Invalid browser extension target')
+      const boundary=browserOpenBoundary
       const prepare=()=>{
         if(live.get(account.id)!==item||view.webContents.isDestroyed())return
-        item.browserExtensionOpening=false
-        if(!manager.needsPreparation(account.id,firstUrl)){
+        if(!recovery&&!manager.needsPreparation(account.id,firstUrl)){
+          item.browserExtensionOpening=false
           if(!navigationAllowed(item,firstUrl))throw Error('Unexpected occupied browser extension session')
           loadGame(account.id,view.webContents,firstUrl)
-        }else void manager.prepare(binding,firstUrl).then(result=>{
-          if(live.get(account.id)!==item||view.webContents.isDestroyed())return
-          if(result==='blocked'||!navigationAllowed(item,firstUrl)){blockBrowserExtension(item);return}
-          loadGame(account.id,view.webContents,firstUrl)
-        }).catch(()=>blockBrowserExtension(item))
+        }else{
+          item.browserExtensionOpening=true
+          const pending:Promise<BrowserPreparation>=boundary?boundary.prepareView(binding,firstUrl,recovery):manager.prepare(binding,firstUrl).then(status=>({status}))
+          void pending.then(result=>{
+            if(live.get(account.id)!==item||view.webContents.isDestroyed())return
+            if(result.status==='retry'){
+              if(boundary&&!recovery)recoverBrowserView(item,account,firstUrl,result.ticket,boundary)
+              else blockBrowserExtension(item)
+              return
+            }
+            item.browserExtensionOpening=false
+            if(result.status==='blocked'||!navigationAllowed(item,firstUrl)){blockBrowserExtension(item);return}
+            loadGame(account.id,view.webContents,firstUrl)
+          }).catch(()=>blockBrowserExtension(item))
+        }
       }
-      if(browserOpenBoundary?.needsBoundary(account.id,firstUrl)){
+      if(!recovery&&boundary?.needsBoundary(account.id,firstUrl)){
         item.browserExtensionOpening=true
-        void browserOpenBoundary.prepareBoundary(binding,firstUrl).then(prepare).catch(()=>blockBrowserExtension(item))
+        void boundary.prepareBoundary(binding,firstUrl).then(prepare).catch(()=>blockBrowserExtension(item))
       }else prepare()
     }else{
       attachSessionHandlers(account,view.webContents)
@@ -407,7 +458,8 @@ export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap
       .map((account) => account.id)
   )
 
-  for(const id of blockedBrowserAccounts)if(!wanted.has(id))blockedBrowserAccounts.delete(id)
+  if(browserExtensionLifecycle)wantedBrowserAccounts=snapshot.accounts
+  for(const id of blockedBrowserAccounts)if(!wanted.has(id)){blockedBrowserAccounts.delete(id);browserRecoveryPending.delete(id)}
   for (const id of live.keys()) {
     if (!wanted.has(id)) {
       destroyView(id)
@@ -461,6 +513,8 @@ export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap
 }
 
 export function restartView(account: Account): void {
+  browserRecoveryPending.delete(account.id)
+  if(browserExtensionLifecycle)wantedBrowserAccounts={...wantedBrowserAccounts,[account.id]:account}
   blockedBrowserAccounts.delete(account.id)
   destroyView(account.id)
   if (!chromeWindow || chromeWindow.isDestroyed()) {
@@ -614,6 +668,7 @@ export async function flushAll(includeClosed=false): Promise<void> {
 }
 
 export function destroyAllViews(): void {
+  browserRecoveryPending.clear();wantedBrowserAccounts={}
   for (const id of [...live.keys()]) {
     destroyView(id)
   }

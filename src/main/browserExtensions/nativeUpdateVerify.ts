@@ -124,7 +124,28 @@ export async function verifyBrowserExtensionUpdate(phase:NativeUpdatePhase):Prom
       assert(entry?.descriptor.version==='1.0.0'&&entry.reviewed&&entry.grants.length===2,'cached signed feed and grants')
     }
     win=new BrowserWindow({show:false,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true}})
-    setChromeWindow(win);setBrowserExtensionLifecycle(manager,c);syncViews(snapshot)
+    let injectedFailure=false,rejectedDocument:WebContents|undefined
+    setChromeWindow(win);setBrowserExtensionLifecycle(manager,{
+      needsBoundary:(accountId,url)=>c.needsBoundary(accountId,url),
+      prepareBoundary:(binding,url)=>c.prepareBoundary(binding,url),
+      canRecover:ticket=>c.canRecover(ticket),
+      prepareView:(binding,url,ticket)=>{
+        // Synthetic native fault after actual Electron registration/readiness,
+        // never a production hook. Assert unloading and recreation of A only.
+        if(phase==='check'&&binding.accountId===a.id&&!ticket&&!injectedFailure){
+          const load=binding.runtime.load
+          binding.runtime.load=async(path,descriptor,signal)=>{
+            const loaded=await load(path,descriptor,signal)
+            if(descriptor.version==='1.1.0'&&!injectedFailure){
+              injectedFailure=true;rejectedDocument=binding.key as WebContents
+              throw Error('Synthetic native post-registration rejection')
+            }
+            return loaded
+          }
+        }
+        return c.prepareView(binding,url,ticket)
+      }
+    });syncViews(snapshot)
     const wa=await waitView(a,'1.0.0',prior?'A':''),wb=await waitView(b,'1.0.0',prior?'B':'')
     assert(wa.session!==wb.session&&session.defaultSession.extensions.getAllExtensions().length===0,'distinct partitions')
     await site(wa,'A',!!prior);await site(wb,'B',!!prior)
@@ -134,6 +155,12 @@ export async function verifyBrowserExtensionUpdate(phase:NativeUpdatePhase):Prom
       await until(async()=>{const entry=(await c.command({kind:'list'})).entries[0];return entry?.stagedVersion==='1.1.0'&&entry.descriptor.digest===before.descriptor.digest},'scheduled staged update without promotion')
       assert(wa.session.extensions.getAllExtensions()[0].version==='1.0.0'&&wb.session.extensions.getAllExtensions()[0].version==='1.0.0','staging changed native view')
       a.status='closed';syncViews(snapshot);await until(()=>wa.isDestroyed()&&manager.canReleaseAccount(a.id),'A safe reopen')
+      a.status='running';syncViews(snapshot)
+      const recoveredA=await waitView(a,'1.0.0','A');await site(recoveredA,'A',true)
+      assert(injectedFailure&&rejectedDocument&&rejectedDocument.isDestroyed()&&recoveredA!==rejectedDocument,'failed native document destroyed before rollback')
+      assert(liveViews().get(b.id)?.view.webContents===wb&&wb.session.extensions.getAllExtensions()[0].version==='1.0.0','rollback changed neighboring B')
+      console.log('BE1 signed last-good rollback after synthetic native post-registration failure; A new document, persistent site and extension storage, B unchanged')
+      a.status='closed';syncViews(snapshot);await until(()=>recoveredA.isDestroyed()&&manager.canReleaseAccount(a.id),'A explicit latest retry')
       a.status='running';syncViews(snapshot)
       const updatedA=await waitView(a,'1.1.0','A');await site(updatedA,'A',true)
       assert(wb.session.extensions.getAllExtensions()[0].version==='1.0.0','B changed before natural reopen')
@@ -163,7 +190,7 @@ export async function verifyBrowserExtensionUpdate(phase:NativeUpdatePhase):Prom
     await flushAll()
     c.pause();destroyAllViews();await until(()=>manager.idle(),'all native update views retired');setBrowserExtensionLifecycle(null)
     if(proof)await writeFile(join(dirname(profile),'update-seed.json'),JSON.stringify(proof),{flag:'wx'})
-    const result={ok:true,phase,engine:process.versions.electron,accountIsolation:true,persistentSite:true,persistentExtension:true,anonymousRequests:requests,version:phase==='seed'?'1.0.0':'1.1.0',independentReopen:phase==='check'}
+    const result={ok:true,phase,engine:process.versions.electron,accountIsolation:true,persistentSite:true,persistentExtension:true,anonymousRequests:requests,version:phase==='seed'?'1.0.0':'1.1.0',independentReopen:phase==='check',signedRollback:phase==='check'&&injectedFailure}
     await writeFile(join(profile,'browser-extension-update-'+phase+'.json'),JSON.stringify(result),{flag:'wx'})
     console.log('BE1 update native: '+JSON.stringify(result))
   }finally{
