@@ -41,6 +41,7 @@ import { verifyIsolation } from './isolationVerify'
 import {guardBrowserExtensionVerify,verifyBrowserExtensions} from './browserExtensions/nativeVerify'
 import {verifyBrowserExtensionUpdate,type NativeUpdatePhase} from './browserExtensions/nativeUpdateVerify'
 import {verifyBrowserExtensionFaults} from './browserExtensions/nativeFaultVerify'
+import {verifyBrowserExtensionPerformance} from './browserExtensions/nativePerformanceVerify'
 import {verifyBrowserExtensionPrimary} from './browserExtensions/nativePrimaryVerify'
 import {parseCommand as parseBrowserCommand,type BrowserCommandResult} from '@shared/browserExtensions/contract'
 import {BrowserExtensionCoordinator,type BrowserCoordinatorConfig} from './browserExtensions/coordinator'
@@ -130,7 +131,7 @@ let cacheNonce:string|undefined
 const browserExtensionVerify=process.argv.includes('--verify-browser-extensions')
 const browserPrimaryVerify=process.argv.includes('--verify-browser-extensions-primary')
 const browserUpdateArgs=process.argv.filter(arg=>arg.startsWith('--verify-browser-extensions-update-'))
-const browserUpdatePhase:NativeUpdatePhase|'fault'|undefined=browserUpdateArgs.length===1&&browserUpdateArgs[0]==='--verify-browser-extensions-update-seed'?'seed':browserUpdateArgs.length===1&&browserUpdateArgs[0]==='--verify-browser-extensions-update-check'?'check':browserUpdateArgs.length===1&&browserUpdateArgs[0]==='--verify-browser-extensions-update-fault'?'fault':undefined
+const browserUpdatePhase:NativeUpdatePhase|'fault'|'performance'|undefined=browserUpdateArgs.length===1&&browserUpdateArgs[0]==='--verify-browser-extensions-update-seed'?'seed':browserUpdateArgs.length===1&&browserUpdateArgs[0]==='--verify-browser-extensions-update-check'?'check':browserUpdateArgs.length===1&&browserUpdateArgs[0]==='--verify-browser-extensions-update-fault'?'fault':browserUpdateArgs.length===1&&browserUpdateArgs[0]==='--verify-browser-extensions-update-performance'?'performance':undefined
 if(browserPrimaryVerify&&(!browserExtensionVerify||browserUpdateArgs.length))throw Error('Invalid browser extension primary fixture invocation')
 if(browserUpdateArgs.length&&(!browserExtensionVerify||!browserUpdatePhase))throw Error('Invalid browser extension update fixture invocation')
 if(browserExtensionVerify)guardBrowserExtensionVerify(process.env.IDLEPROJECT_VERIFY_PROFILE,verifying&&!upgradePhase&&!restartPhase&&!cachePhase&&process.env.IDLEPROJECT_VERIFY_PERFORMANCE!=='1',browserUpdatePhase,browserPrimaryVerify)
@@ -1067,7 +1068,7 @@ function resumeUpdateShutdown():void{
 
 async function startPrimary(): Promise<void> {
   if(browserExtensionVerify&&!browserPrimaryVerify){
-    try{if(browserUpdatePhase==='fault')await verifyBrowserExtensionFaults();else if(browserUpdatePhase)await verifyBrowserExtensionUpdate(browserUpdatePhase);else await verifyBrowserExtensions();app.exit(0)}catch(error){console.error('Browser extension native fixture failed',error);app.exit(1)}
+    try{if(browserUpdatePhase==='fault')await verifyBrowserExtensionFaults();else if(browserUpdatePhase==='performance')await verifyBrowserExtensionPerformance();else if(browserUpdatePhase)await verifyBrowserExtensionUpdate(browserUpdatePhase);else await verifyBrowserExtensions();app.exit(0)}catch(error){console.error('Browser extension native fixture failed',error);app.exit(1)}
     return
   }
   recordDiagnostic('startup')
