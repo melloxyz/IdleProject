@@ -40,6 +40,7 @@ import { attachAccountLoop, bindAccountLoop } from './accountLoop'
 import { verifyIsolation } from './isolationVerify'
 import {guardBrowserExtensionVerify,verifyBrowserExtensions} from './browserExtensions/nativeVerify'
 import {verifyBrowserExtensionUpdate,type NativeUpdatePhase} from './browserExtensions/nativeUpdateVerify'
+import {verifyBrowserExtensionPrimary} from './browserExtensions/nativePrimaryVerify'
 import {parseCommand as parseBrowserCommand,type BrowserCommandResult} from '@shared/browserExtensions/contract'
 import {BrowserExtensionCoordinator,type BrowserCoordinatorConfig} from './browserExtensions/coordinator'
 import { verifyExtensionRegistry } from './extensions/registryVerify'
@@ -126,10 +127,12 @@ const cachePhase:CacheVerifyPhase|undefined=cacheArgs.length===1&&cacheArgs[0]==
 if(cacheArgs.length&&(!verifying||!cachePhase||upgradePhase||restartPhase||process.env.IDLEPROJECT_VERIFY_RESULT!=='1'||process.env.IDLEPROJECT_VERIFY_PERFORMANCE==='1'))throw Error('Invalid cache verification invocation')
 let cacheNonce:string|undefined
 const browserExtensionVerify=process.argv.includes('--verify-browser-extensions')
+const browserPrimaryVerify=process.argv.includes('--verify-browser-extensions-primary')
 const browserUpdateArgs=process.argv.filter(arg=>arg.startsWith('--verify-browser-extensions-update-'))
 const browserUpdatePhase:NativeUpdatePhase|undefined=browserUpdateArgs.length===1&&browserUpdateArgs[0]==='--verify-browser-extensions-update-seed'?'seed':browserUpdateArgs.length===1&&browserUpdateArgs[0]==='--verify-browser-extensions-update-check'?'check':undefined
+if(browserPrimaryVerify&&(!browserExtensionVerify||browserUpdateArgs.length))throw Error('Invalid browser extension primary fixture invocation')
 if(browserUpdateArgs.length&&(!browserExtensionVerify||!browserUpdatePhase))throw Error('Invalid browser extension update fixture invocation')
-if(browserExtensionVerify)guardBrowserExtensionVerify(process.env.IDLEPROJECT_VERIFY_PROFILE,verifying&&!upgradePhase&&!restartPhase&&!cachePhase&&process.env.IDLEPROJECT_VERIFY_PERFORMANCE!=='1',browserUpdatePhase)
+if(browserExtensionVerify)guardBrowserExtensionVerify(process.env.IDLEPROJECT_VERIFY_PROFILE,verifying&&!upgradePhase&&!restartPhase&&!cachePhase&&process.env.IDLEPROJECT_VERIFY_PERFORMANCE!=='1',browserUpdatePhase,browserPrimaryVerify)
 if (verifying && (process.env.IDLEPROJECT_VERIFY_RESULT !== '1' ||
     (!process.env.PORTABLE_EXECUTABLE_DIR && !process.env.IDLEPROJECT_VERIFY_PROFILE))) {
   console.error('Verification requires an isolated test profile; use pnpm verify:isolation')
@@ -233,7 +236,7 @@ const gameTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const trackedRecovery = new Set<string>()
 const awaitingRecovery = new Set<string>()
 class CacheBusyError extends Error {}
-const pendingSessionClears = new Set<string>()
+const pendingSessionClears = new Map<string,Promise<void>>()
 const describeCacheAccount = (id: string) => {
   const account = snapshot.accounts[id]
   const game = snapshot.tabs.find(tab => tab.id === account?.tabId)
@@ -755,7 +758,7 @@ function registerIpc(): void {
   trustedHandle('idleproject:dispatch', async (action) => {
     if (!validateAction(action, snapshot)) rejectPayload()
     if(action.type!=='tab/delete'&&action.type!=='account/delete')return commit(action)
-    if(importing||quitPending||updatePreparing)throw new Error('Workspace is busy')
+    if(importing||quitPending||updatePreparing||pendingSessionClears.size)throw new Error('Workspace is busy')
     const ids=accountIdsToWipe(snapshot,action)
     commit(action)
     // Commit destroys the removed views before clearing their isolated partitions.
@@ -814,11 +817,16 @@ function registerIpc(): void {
   trustedHandle('idleproject:cacheCancel', () => cacheMaintenance.cancel())
   trustedHandle('idleproject:clearSession', async (accountId) => {
     if (!validateAccountId(accountId, snapshot)) rejectPayload()
-    if (cacheMaintenance.reserved(accountId) || pendingSessionClears.has(accountId)) throw new Error('Account session is busy')
+    if (cacheMaintenance.reserved(accountId) || pendingSessionClears.has(accountId) || pendingRemovals.size) throw new Error('Account session is busy')
     cacheMaintenance.invalidateAccount(accountId)
-    pendingSessionClears.add(accountId)
-    try { await browserCoordinator?.revokeAccount(accountId); await browserCoordinator?.waitForRelease(accountId); await extensionCenter?.revokeAccount(accountId); await clearAccountSession(accountId) } catch { recordDiagnostic('session-clear-failed'); sendIssue('session-clear-failed'); throw new Error('Session clear failed') }
-    finally { pendingSessionClears.delete(accountId) }
+    // Register before performing any async revocation or native storage work.
+    // Shutdown can then await the exact transaction without racing its cleanup.
+    const clearing=Promise.resolve().then(async()=>{
+      try { await browserCoordinator?.revokeAccount(accountId); await browserCoordinator?.waitForRelease(accountId); await extensionCenter?.revokeAccount(accountId); await clearAccountSession(accountId) }
+      catch { recordDiagnostic('session-clear-failed'); sendIssue('session-clear-failed'); throw new Error('Session clear failed') }
+    })
+    pendingSessionClears.set(accountId,clearing)
+    try{await clearing}finally{pendingSessionClears.delete(accountId)}
   }, 1)
   ipcMain.on('idleproject:reportStage', (event, ...args: unknown[]) => {
     if (trustedSender(event) && args.length === 1 && validateStage(args[0])) applyStage(args[0])
@@ -875,7 +883,7 @@ function registerIpc(): void {
         detail: 'A backup of the current workspace will be saved. Imported accounts start closed. Existing browser session data is not deleted.',
         buttons: ['Cancel', 'Import'], defaultId: 0, cancelId: 0
       })
-      if (response.response !== 1 || importing || quitPending || pendingRemovals.size || cacheMaintenance.busy) return false
+      if (response.response !== 1 || importing || quitPending || pendingRemovals.size || pendingSessionClears.size || cacheMaintenance.busy) return false
       cacheMaintenance.cancel()
       supportReview.invalidate()
       importing = true
@@ -1007,8 +1015,57 @@ function startMetricsScheduler(): () => void {
   return stop
 }
 
+async function openBrowserCoordinator(config:BrowserCoordinatorConfig|null):Promise<void>{
+  browserCoordinator=await BrowserExtensionCoordinator.open(config,{
+    getAccount:id=>{const account=snapshot.accounts[id],tab=snapshot.tabs.find(t=>t.id===account?.tabId);return account&&tab?{account,tab}:null},
+    closeDocument:retireBrowserExtensionDocument,
+    prepareReopen:binding=>prepareBrowserPreferenceReopen(binding,()=>workspaceReady&&!importing&&!quitPending&&!updatePreparing&&
+      !pendingRemovals.size&&!pendingSessionClears.size&&!cacheMaintenance.busy),
+    // If native teardown cannot be requested, never leave foreign scripts in a
+    // stale live page. This is a fatal, fail-closed runtime condition.
+    onFatal:durableBlock=>{
+      recordDiagnostic('extension-failed')
+      if(!durableBlock)console.error('Browser extension emergency marker unavailable')
+      app.exit(1)
+    }
+  })
+  if(browserCoordinator)setBrowserExtensionLifecycle(browserCoordinator.lifecycle,browserCoordinator)
+}
+function startBrowserCoordinator():void{
+  if(browserCoordinator){
+    browserCoordinator.start()
+    const wake=()=>browserCoordinator?.wake()
+    powerMonitor.on('resume',wake)
+    app.once('will-quit',()=>powerMonitor.removeListener('resume',wake))
+  }
+}
+async function prepareUpdateShutdown():Promise<void>{
+  if (quitPending || importing || !workspaceReady || pendingRemovals.size || pendingSessionClears.size || cacheMaintenance.busy) throw new Error('Workspace busy')
+  cacheMaintenance.cancel()
+  updatePreparing = true
+  supportReview.invalidate()
+  quitPending = true
+  extensionCenter?.invalidateAll()
+  browserCoordinator?.pause()
+  cancelRecovery()
+  cancelSaveTimer()
+  await browserCoordinator?.waitForRelease()
+  await persistCurrent()
+  await flushAll(!!browserCoordinator)
+  await Promise.race([flushDiagnostics(), new Promise(resolve => setTimeout(resolve, 1500))])
+  quitFlushed = true
+}
+function resumeUpdateShutdown():void{
+  if (!updatePreparing) return
+  updatePreparing = false
+  quitPending = false
+  quitFlushed = false
+  browserCoordinator?.resume()
+  scheduleSave()
+}
+
 async function startPrimary(): Promise<void> {
-  if(browserExtensionVerify){
+  if(browserExtensionVerify&&!browserPrimaryVerify){
     try{if(browserUpdatePhase)await verifyBrowserExtensionUpdate(browserUpdatePhase);else await verifyBrowserExtensions();app.exit(0)}catch(error){console.error('Browser extension native fixture failed',error);app.exit(1)}
     return
   }
@@ -1049,6 +1106,20 @@ async function startPrimary(): Promise<void> {
         }
         beginQuit()
         return
+      }
+      if(browserPrimaryVerify){
+        await verifyBrowserExtensionPrimary(async config=>{
+          const loaded=await loadSnapshot();snapshot=loaded.snapshot
+          if(loaded.source!=='new'||snapshot.tabs.length||Object.keys(snapshot.accounts).length)throw Error('Primary fixture requires empty workspace')
+          await openBrowserCoordinator(config)
+          workspaceReady=true
+          bindAppSession({getSnapshot:()=>snapshot,iconPath})
+          installViewCallbacks();registerIpc();createWindow(false)
+          if(!mainWindow)throw Error('Missing primary fixture window')
+          startBrowserCoordinator()
+          return mainWindow
+        },prepareUpdateShutdown,resumeUpdateShutdown)
+        beginQuit();return
       }
       if(!restartPhase&&!cachePhase) await verifyPersistence()
       const loaded = await loadSnapshot()
@@ -1109,20 +1180,7 @@ async function startPrimary(): Promise<void> {
 
   const loaded = await loadSnapshot()
   snapshot = loaded.snapshot
-  browserCoordinator=await BrowserExtensionCoordinator.open(browserExtensionConfiguration,{
-    getAccount:id=>{const account=snapshot.accounts[id],tab=snapshot.tabs.find(t=>t.id===account?.tabId);return account&&tab?{account,tab}:null},
-    closeDocument:retireBrowserExtensionDocument,
-    prepareReopen:binding=>prepareBrowserPreferenceReopen(binding,()=>workspaceReady&&!importing&&!quitPending&&!updatePreparing&&
-      !pendingRemovals.size&&!pendingSessionClears.size&&!cacheMaintenance.busy),
-    // If native teardown cannot be requested, never leave foreign scripts in a
-    // stale live page. This is a fatal, fail-closed runtime condition.
-    onFatal:durableBlock=>{
-      recordDiagnostic('extension-failed')
-      if(!durableBlock)console.error('Browser extension emergency marker unavailable')
-      app.exit(1)
-    }
-  })
-  if(browserCoordinator)setBrowserExtensionLifecycle(browserCoordinator.lifecycle,browserCoordinator)
+  await openBrowserCoordinator(browserExtensionConfiguration)
   await settleInheritedProfile()
   if (loaded.source === 'backup') {
     recordDiagnostic('workspace-backup-recovered')
@@ -1161,12 +1219,7 @@ async function startPrimary(): Promise<void> {
   registerIpc()
   createWindow()
   syncViews(snapshot)
-  if(browserCoordinator){
-    browserCoordinator.start()
-    const wake=()=>browserCoordinator?.wake()
-    powerMonitor.on('resume',wake)
-    app.once('will-quit',()=>powerMonitor.removeListener('resume',wake))
-  }
+  startBrowserCoordinator()
   mainWindow?.webContents.once('did-finish-load', () => {
     startUpdater({
       isPackaged: app.isPackaged,
@@ -1180,30 +1233,8 @@ async function startPrimary(): Promise<void> {
           try { contents.send('idleproject:update', status) } catch { /* shell may be closing */ }
         }
       },
-      persist: async () => {
-        if (quitPending || importing || !workspaceReady || pendingRemovals.size || cacheMaintenance.busy) throw new Error('Workspace busy')
-        cacheMaintenance.cancel()
-        updatePreparing = true
-        supportReview.invalidate()
-        quitPending = true
-        extensionCenter?.invalidateAll()
-        browserCoordinator?.pause()
-        cancelRecovery()
-        cancelSaveTimer()
-        await browserCoordinator?.waitForRelease()
-        await persistCurrent()
-        await flushAll(!!browserCoordinator)
-        await Promise.race([flushDiagnostics(), new Promise(resolve => setTimeout(resolve, 1500))])
-        quitFlushed = true
-      },
-      resume: () => {
-        if (!updatePreparing) return
-        updatePreparing = false
-        quitPending = false
-        quitFlushed = false
-        browserCoordinator?.resume()
-        scheduleSave()
-      },
+      persist: prepareUpdateShutdown,
+      resume: resumeUpdateShutdown,
       onQuitForUpdate: () => {
         recordDiagnostic('shutdown')
         stopSleepBlock()
@@ -1260,7 +1291,7 @@ if (!gotTheLock) {
       for (;;) {
         try {
           await cacheMaintenance.waitForIdle()
-          await Promise.allSettled([...pendingRemovals])
+          await Promise.allSettled([...pendingRemovals,...pendingSessionClears.values()])
           await browserCoordinator?.waitForRelease()
           await persistCurrent()
           await flushAll(!!browserCoordinator)

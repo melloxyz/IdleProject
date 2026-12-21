@@ -38,14 +38,14 @@ async function listen(server:Server,port:number):Promise<number>{
   assert(address&&typeof address!=='string','loopback address')
   return address.port
 }
-function signed(releases:ReviewedRelease[],revision:number,key:KeyObject):Buffer{
-  const now=Math.floor(Date.now()/1000),payload=Buffer.from(JSON.stringify({schemaVersion:1,revision,issuedAt:now,expiresAt:now+86400,releases,revokedDigests:[]}))
+export function signed(releases:ReviewedRelease[],revision:number,key:KeyObject,now=Math.floor(Date.now()/1000)):Buffer{
+  const payload=Buffer.from(JSON.stringify({schemaVersion:1,revision,issuedAt:now,expiresAt:now+86400,releases,revokedDigests:[]}))
   return Buffer.from(JSON.stringify({schemaVersion:1,index:payload.toString('base64'),signature:sign(null,Buffer.concat([Buffer.from(domain),payload]),key).toString('base64')}))
 }
-function pkg(origin:string,key:string,version:string,rollbackDigest:string|null){
+export function pkg(origin:string,key:string,version:string,rollbackDigest:string|null){
   const scope=parseScope({origin,paths:['/game/*']},true),id=browserExtensionIdFromKey(key)
   const manifest={manifest_version:3,name:'Original BE1 version fixture',key,version,permissions:['storage'],content_scripts:[
-    {matches:['http://127.0.0.1/game/*'],js:['fixture.js'],run_at:'document_idle'}
+    {matches:[new URL(origin).protocol+'//'+new URL(origin).hostname+'/game/*'],js:['fixture.js'],run_at:'document_idle'}
   ]}
   const script='(async()=>{const label=location.pathname.endsWith("/a")?"A":"B";const data=await chrome.storage.local.get("be1");document.body.dataset.previous=data.be1??"";if(!data.be1)await chrome.storage.local.set({be1:label});document.body.dataset.extensionVersion='+JSON.stringify(version)+';})().catch(()=>document.body.dataset.error="storage");'
   const manifestText=JSON.stringify(manifest),data=Buffer.from(JSON.stringify({schemaVersion:1,files:Object.entries({'manifest.json':manifestText,'fixture.js':script}).map(([path,text])=>({path,data:Buffer.from(text).toString('base64')}))}))
