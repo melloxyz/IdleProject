@@ -24,6 +24,8 @@ try{
     if(timedOut||code!==0)throw Error('Browser extension fixture exit: '+code+' timeout='+timedOut)
     const result=JSON.parse(await readFile(join(profile,'browser-extension-primary-result.json'),'utf8'))
     for(const key of ['ok','simultaneousMods','clearSession','accountDelete','reverseClearGuard','tabDelete','importHome','updaterResume','expiryResume','quit','quitWaitsForClear'])if(result[key]!==true)throw Error('Missing native evidence: '+key)
+    if(result.platform!==process.platform||result.macWindowReopen!==(process.platform==='darwin'?true:null)||
+      result.linuxLastWindowClose!==(process.platform==='linux'?true:null))throw Error('Missing or mislabeled native platform lifecycle evidence')
     const shutdown=JSON.parse(await readFile(join(profile,'isolation-result.json'),'utf8'));if(!shutdown.ok||!shutdown.shutdown||shutdown.portable)throw Error('Missing real primary shutdown evidence')
     console.log(JSON.stringify(result))
     ok=true

@@ -1,4 +1,4 @@
-import {app,dialog,powerMonitor,session,type BrowserWindow,type WebContents,type Session} from 'electron'
+import {app,BrowserWindow,dialog,powerMonitor,session,type WebContents,type Session} from 'electron'
 import {createHash,generateKeyPairSync} from 'node:crypto'
 import {writeFileSync} from 'node:fs'
 import {writeFile} from 'node:fs/promises'
@@ -47,8 +47,8 @@ export async function verifyBrowserExtensionPrimary(boot:(config:BrowserCoordina
   try{
     await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)})
     const address=server.address();assert(address&&typeof address!=='string','loopback server')
-    const win=await boot({root:join(profile(),'be1-primary'),updates:{source:{baseUrl:'http://127.0.0.1:'+address.port+'/updates/',key:signing.publicKey},engineMajor:d.engineMajor,allowLoopback:true,now:()=>clock}})
-    const shell=win.webContents
+    let win=await boot({root:join(profile(),'be1-primary'),updates:{source:{baseUrl:'http://127.0.0.1:'+address.port+'/updates/',key:signing.publicKey},engineMajor:d.engineMajor,allowLoopback:true,now:()=>clock}})
+    let shell=win.webContents
     const invoke=<T>(method:string,...args:unknown[])=>shell.executeJavaScript('window.idleproject['+JSON.stringify(method)+'](...'+JSON.stringify(args)+')') as Promise<T>
     await until(()=>shell.executeJavaScript('typeof window.idleproject==="object"').catch(()=>false),'trusted preload')
     const state=()=>invoke<WorkspaceSnapshot>('getState')
@@ -198,6 +198,35 @@ export async function verifyBrowserExtensionPrimary(boot:(config:BrowserCoordina
     await cookie(b.ses,'B')
     assert(!badRequest,'feed request contained credentials')
     console.log('BE1 primary: simulated power resume with expired authority closed document; newly signed trust requires explicit reopen')
+    let macWindowReopen:boolean|null=null
+    if(process.platform==='darwin'){
+      const plain=await reopen(c.id,false,true),oldB=wb,oldWindow=win,oldShell=shell
+      const beforeClose=await state()
+      assert(beforeClose.accounts[b.id].status==='running'&&beforeClose.accounts[c.id].status==='running','mac running account intent')
+      let closed=false
+      oldWindow.once('closed',()=>{closed=true})
+      oldWindow.close()
+      await until(()=>closed&&oldWindow.isDestroyed()&&oldShell.isDestroyed()&&BrowserWindow.getAllWindows().length===0,'mac last window closed')
+      await retired(b.id,oldB,b.ses);await retired(c.id,plain,c.ses)
+      await cookie(b.ses,'B');await cookie(c.ses,'C')
+      // Real native window closure; the activation event is intentionally synthetic.
+      app.emit('activate')
+      await until(()=>BrowserWindow.getAllWindows().length===1,'mac activation recreated shell')
+      win=BrowserWindow.getAllWindows()[0];shell=win.webContents
+      assert(win!==oldWindow&&shell!==oldShell,'mac reused destroyed shell')
+      await until(()=>shell.executeJavaScript('typeof window.idleproject==="object"').catch(()=>false),'mac trusted preload')
+      const afterClose=await state(),grants=(await bList()).grants
+      assert(afterClose.accounts[b.id]?.status==='running'&&afterClose.accounts[c.id]?.status==='running'&&
+        grants.length===1&&grants[0].accountId===b.id,'mac account or grant continuity')
+      wb=await waitView(b.id,true,true)
+      const reopenedPlain=await waitView(c.id,false,true)
+      assert(wb!==oldB&&reopenedPlain!==plain&&liveViews().size===2&&BrowserWindow.getAllWindows().length===1,'mac duplicate or stale native views')
+      await cookie(b.ses,'B');await cookie(c.ses,'C')
+      await dispatch({type:'account/setStatus',id:c.id,status:'closed'})
+      await retired(c.id,reopenedPlain,c.ses)
+      macWindowReopen=true
+      console.log('BE1 primary: real macOS last-window close, simulated activate, independent restored accounts and native registrations')
+    }
     const final=wb
     // Keep a different account's real native clear pending as the primary
     // starts quitting. Release only after before-quit and check completion.
@@ -212,17 +241,30 @@ export async function verifyBrowserExtensionPrimary(boot:(config:BrowserCoordina
     void invoke('clearSession',c.id).catch(()=>undefined)
     try{await until(()=>quitClearEntered,'held clear before real quit')}
     catch(error){releaseQuitClear();throw error}
-    app.once('before-quit',()=>{setTimeout(releaseQuitClear,1000)})
+    let linuxWindowClosed=false
+    let linuxLastWindowClose:boolean|null=process.platform==='linux'?false:null
+    if(process.platform==='linux')win.once('closed',()=>{linuxWindowClosed=true})
+    app.once('before-quit',()=>{
+      if(process.platform==='linux')linuxLastWindowClose=linuxWindowClosed&&win.isDestroyed()&&BrowserWindow.getAllWindows().length===0
+      setTimeout(releaseQuitClear,1000)
+    })
     // Real before-quit handler must retire the final live document and flush
     // before will-quit. The launcher also requires isolation-result.json.
     app.once('will-quit',()=>{
       server.closeAllConnections();server.close()
       const result={ok:quitClearDone&&final.isDestroyed()&&b.ses.extensions.getAllExtensions().length===0&&!live(b.id),engine:process.versions.electron,
-        simultaneousMods:true,clearSession:true,accountDelete:true,reverseClearGuard:true,tabDelete:true,importHome:true,updaterResume:true,expiryResume:true,quit:true,quitWaitsForClear:quitClearDone}
+        simultaneousMods:true,clearSession:true,accountDelete:true,reverseClearGuard:true,tabDelete:true,importHome:true,updaterResume:true,expiryResume:true,quit:true,quitWaitsForClear:quitClearDone,
+        platform:process.platform,macWindowReopen,linuxLastWindowClose}
       writeFileSync(join(profile(),'browser-extension-primary-result.json'),JSON.stringify(result))
       console.log('BE1 primary: '+JSON.stringify(result))
     })
     completed=true
+    if(process.platform==='linux'){
+      // The real last-window-close handler must initiate quit itself. Do not
+      // return to startPrimary's beginQuit() and accidentally mask a failure.
+      win.close()
+      await new Promise<void>((_,reject)=>setTimeout(()=>reject(Error('BE1 primary: Linux last-window close did not complete quit')),15000))
+    }
   }finally{
     dialog.showOpenDialog=savedOpen;dialog.showMessageBox=savedMessage
     if(!completed){server.closeAllConnections();server.close()}

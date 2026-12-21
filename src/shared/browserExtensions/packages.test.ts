@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync } from 'node:crypto'
-import { mkdtemp, readFile, writeFile, rm, mkdir, link, readdir, rename, unlink } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile, rm, mkdir, link, readdir, rename, unlink, realpath, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -72,6 +72,30 @@ describe('browser extension exact package verification',()=>{
     await rm(join(path,'extra.js'))
     await link(join(path,'fixture.js'),join(dir,'linked.js'))
     await expect(verifyBrowserPackage(dir,d)).rejects.toThrow()
+  })
+  it('requires a canonical package root and rejects a real directory alias',async()=>{
+    const dir=await realpath(await root()),bytes=bundle(),d=descriptor(bytes)
+    const target=join(dir,'real'),alias=join(dir,'alias')
+    await mkdir(target)
+    await symlink(target,alias,process.platform==='win32'?'junction':'dir')
+    await expect(stageBrowserPackage(alias,bytes,d)).rejects.toThrow()
+    expect(await readdir(target)).toEqual([])
+    const path=await stageBrowserPackage(target,bytes,d)
+    expect(await verifyBrowserPackage(target,d)).toBe(path)
+    await expect(verifyBrowserPackage(alias,d)).rejects.toThrow()
+  })
+  it('rejects real on-disk case mismatches and roots over the existing absolute path budget',async()=>{
+    const dir=await realpath(await root()),bytes=bundle(),d=descriptor(bytes)
+    const path=await stageBrowserPackage(dir,bytes,d)
+    await rename(join(path,'fixture.js'),join(path,'temporary.js'))
+    await rename(join(path,'temporary.js'),join(path,'Fixture.js'))
+    expect(await readdir(path)).toContain('Fixture.js')
+    await expect(verifyBrowserPackage(dir,d)).rejects.toThrow()
+    const long=join(dir,'x'.repeat(241-dir.length-1))
+    expect(long.length).toBe(241)
+    await mkdir(long)
+    await expect(stageBrowserPackage(long,bytes,d)).rejects.toThrow()
+    expect(await readdir(long)).toEqual([])
   })
   it('preserves the entire unique quarantine if new content appears after the real rename',async()=>{
     const dir=await root(),bytes=bundle(),d=descriptor(bytes)
