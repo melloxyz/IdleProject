@@ -8,6 +8,8 @@ import {browserExtensionIdFromKey,browserPolicyDigest} from '../../main/browserE
 import {acceptBrowserIndex,authenticateBrowserIndex,latestBrowserRelease,reviewedBrowserRelease,type ReviewedRelease} from '../../main/browserExtensions/updateTrust'
 import {BrowserExtensionUpdates} from '../../main/browserExtensions/updates'
 import {BrowserExtensionRegistry} from '../../main/browserExtensions/registry'
+import {BrowserExtensionCoordinator} from '../../main/browserExtensions/coordinator'
+import type {BrowserViewBinding,NativeExtensionInfo} from '../../main/browserExtensions/lifecycle'
 
 const domain='IdleProject-BrowserExtensions/index/v1\0',base='https://fixture.example/extensions/',now=1_800_000_000
 const signing=generateKeyPairSync('ed25519'),other=generateKeyPairSync('ed25519')
@@ -242,5 +244,108 @@ describe('BE1 verified update staging and preferences',()=>{
     await writeFile(join(f.root,'index.pending'),'unfinished')
     const reopened=await f.open();expect(reopened.snapshot().blocked).toBe(true);expect(reopened.isReviewed(d1)).toBe(false)
     expect(await reopened.check()).toBe('blocked')
+  })
+})
+
+
+describe('BE1 main-owned browser extension coordinator',()=>{
+  const identity=(accountId:string)=>[a,b].includes(accountId)?{account:{id:accountId,tabId:'fixture',homeUrl:game},tab:{id:'fixture',baseUrl:game}}:null
+  function binding(accountId:string){
+    const contents=new Map<string,NativeExtensionInfo>();let alive=true
+    const view:BrowserViewBinding={key:{},accountId,isAlive:()=>alive,isBlank:()=>true,isCurrent:()=>alive,isOnlyView:()=>true,runtime:{
+      key:{},list:()=>[...contents.values()],load:async(path,entry)=>{const result={id:entry.id,version:entry.version,path};contents.set(entry.id,result);return result},remove:entry=>{contents.delete(entry)}
+    }}
+    return {view,contents,close:()=>{alive=false}}
+  }
+  it('does not create a coordinator, directory, scheduler or transport without an approved source',async()=>{
+    const f=await fixture()
+    const closeDocument=vi.fn(),onFatal=vi.fn()
+    expect(await BrowserExtensionCoordinator.open(null,{getAccount:identity,closeDocument,onFatal})).toBeNull()
+    expect(f.fetcher).not.toHaveBeenCalled();expect(closeDocument).not.toHaveBeenCalled()
+  })
+  it('persists a separate startup block before a fatal native teardown handler runs',async()=>{
+    const f=await fixture(),av=binding(a),fatal=vi.fn((durable:boolean)=>{
+      expect(durable).toBe(true)
+    })
+    const c=await BrowserExtensionCoordinator.open({root:f.root,updates:f.options},{getAccount:identity,closeDocument:()=>{throw Error('synthetic teardown fault')},onFatal:fatal})
+    if(!c)throw Error('missing coordinator')
+    await c.command({kind:'checkUpdates'});await c.command({kind:'install',id});await c.command({kind:'setGlobal',id,enabled:true})
+    await c.command({kind:'setAccount',id,accountId:a,enabled:true,acknowledgedPolicyDigest:d1.policyDigest})
+    expect(await c.lifecycle.prepare(av.view,game)).toBe('active')
+    const result=await c.command({kind:'setAccount',id,accountId:a,enabled:false})
+    expect(result.status).toBe('blocked');expect(fatal).toHaveBeenCalledExactlyOnceWith(true)
+    expect(await readFile(join(f.root,'authority.fatal'),'utf8')).toContain('reviewed recovery required')
+    const reopened=await f.open()
+    expect(reopened.snapshot().blocked).toBe(true);expect(reopened.isReviewed(d1)).toBe(false)
+    expect(await reopened.check()).toBe('blocked')
+    av.close();c.lifecycle.retire(av.view)
+  })
+  it('does not lose a disable, home revoke or import revoke behind an in-flight grant',async()=>{
+    const f=await fixture()
+    const c=await BrowserExtensionCoordinator.open({root:f.root,updates:f.options},{getAccount:identity,closeDocument:vi.fn(),onFatal:vi.fn()})
+    if(!c)throw Error('missing coordinator')
+    await c.command({kind:'checkUpdates'});await c.command({kind:'install',id});await c.command({kind:'setGlobal',id,enabled:true})
+    const enable=()=>c.command({kind:'setAccount',id,accountId:a,enabled:true,acknowledgedPolicyDigest:d1.policyDigest})
+    const grants=async()=>(await c.command({kind:'list'})).entries[0].grants
+    const one=enable(),two=c.command({kind:'setAccount',id,accountId:a,enabled:false})
+    expect((await one).status).toBe('ok');expect((await two).status).toBe('ok')
+    expect(await grants()).toEqual([])
+    const three=enable(),four=c.revokeAccount(a)
+    await three;await four;expect(await grants()).toEqual([])
+    const five=enable(),six=c.revokeAll()
+    await five;await six;expect(await grants()).toEqual([])
+    const globalOff=c.command({kind:'setGlobal',id,enabled:false}),globalOn=c.command({kind:'setGlobal',id,enabled:true})
+    await globalOff;await globalOn
+    expect((await c.command({kind:'list'})).entries[0].globalEnabled).toBe(true)
+  })
+  it('requires disclosure acknowledgement after a new policy is promoted for a blank account',async()=>{
+    const f=await fixture(),av=binding(a),closed:string[]=[]
+    const c=await BrowserExtensionCoordinator.open({root:f.root,updates:f.options},{getAccount:identity,closeDocument:view=>{closed.push(view.accountId);av.close()},onFatal:vi.fn()})
+    if(!c)throw Error('missing coordinator')
+    await c.command({kind:'checkUpdates'});await c.command({kind:'install',id});await c.command({kind:'setGlobal',id,enabled:true})
+    await c.command({kind:'setAccount',id,accountId:a,enabled:true,acknowledgedPolicyDigest:d1.policyDigest})
+    expect(await c.lifecycle.prepare(av.view,game)).toBe('active')
+    expect((await c.command({kind:'setAccount',id,accountId:a,enabled:true,acknowledgedPolicyDigest:'f'.repeat(64)})).status).toBe('error')
+    expect(closed).toEqual([])
+    f.setFeed(index3);f.advance(61)
+    expect((await c.command({kind:'checkUpdates'})).entries[0].stagedVersion).toBe('1.2')
+    av.close();c.lifecycle.retire(av.view)
+    const next=binding(a);await c.prepareBoundary(next.view,game)
+    expect(await c.lifecycle.prepare(next.view,game)).toBe('plain')
+    const entry=(await c.command({kind:'list'})).entries[0]
+    expect(entry.descriptor.disclosure.status).toBe('identified')
+    expect(entry.grants[0].policyDigest).toBe(d1.policyDigest)
+    expect((await c.command({kind:'setAccount',id,accountId:a,enabled:true,acknowledgedPolicyDigest:d1.policyDigest})).status).toBe('error')
+    expect((await c.command({kind:'setAccount',id,accountId:a,enabled:true,acknowledgedPolicyDigest:d3.policyDigest})).status).toBe('ok')
+    next.close();expect(await c.lifecycle.prepare(binding(a).view,game)).toBe('active')
+  })
+  it('dispatches scoped preferences and promotes a staged release only at a verified blank reopen',async()=>{
+    const f=await fixture(),av=binding(a),bv=binding(b),closed:string[]=[]
+    const c=await BrowserExtensionCoordinator.open({root:f.root,updates:f.options},{getAccount:identity,closeDocument:view=>{closed.push(view.accountId);if(view===av.view)av.close();else if(view===bv.view)bv.close()},onFatal:()=>{throw Error('unexpected fatal')}})
+    expect(c).not.toBeNull()
+    if(!c)throw Error('missing configured coordinator')
+    expect((await c.command({kind:'checkUpdates'})).status).toBe('ok')
+    expect((await c.command({kind:'install',id})).entries[0]?.globalEnabled).toBe(false)
+    expect((await c.command({kind:'setGlobal',id,enabled:true})).status).toBe('ok')
+    expect((await c.command({kind:'setAccount',id,accountId:a,enabled:true,acknowledgedPolicyDigest:d1.policyDigest})).status).toBe('ok')
+    expect((await c.command({kind:'setAccount',id,accountId:b,enabled:true,acknowledgedPolicyDigest:d1.policyDigest})).status).toBe('ok')
+    expect(await c.lifecycle.prepare(av.view,game)).toBe('active')
+    expect(await c.lifecycle.prepare(bv.view,game)).toBe('active')
+    f.setFeed(index2);f.advance(61)
+    const check=await c.command({kind:'checkUpdates'})
+    expect(check.entries[0]).toMatchObject({descriptor:{version:'1.0'},stagedVersion:'1.1'})
+    expect(av.contents.get(id)?.version).toBe('1.0');expect(bv.contents.get(id)?.version).toBe('1.0')
+    av.close();c.lifecycle.retire(av.view)
+    const next=binding(a)
+    expect(c.needsBoundary(a,game)).toBe(true)
+    await c.prepareBoundary(next.view,game)
+    expect(await c.lifecycle.prepare(next.view,game)).toBe('active')
+    expect(next.contents.get(id)?.version).toBe('1.1')
+    expect(c.lifecycle.allowNavigation(bv.view,game)).toBe(true);expect(bv.contents.get(id)?.version).toBe('1.0')
+    const revoke=c.command({kind:'setAccount',id,accountId:b,enabled:false})
+    expect(closed).toEqual([b]);expect(bv.contents.size).toBe(0);expect(next.contents.size).toBe(1)
+    expect((await revoke).status).toBe('ok')
+    expect(await c.lifecycle.prepare(binding(b).view,game)).toBe('plain')
+    next.close();c.lifecycle.retire(next.view)
   })
 })

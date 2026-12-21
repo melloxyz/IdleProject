@@ -23,15 +23,22 @@ type LiveView = {
   muted: boolean
   zoomFactor: number
   browserExtension?: {manager:BrowserExtensionLifecycle;binding:BrowserViewBinding}
+  browserExtensionOpening?:boolean
 }
 
 const live = new Map<string, LiveView>()
+type BrowserOpenBoundary=Readonly<{needsBoundary(accountId:string,url:string):boolean;prepareBoundary(binding:BrowserViewBinding,url:string):Promise<void>}>
 let browserExtensionLifecycle:BrowserExtensionLifecycle|null=null
+let browserOpenBoundary:BrowserOpenBoundary|null=null
 const blockedBrowserAccounts=new Set<string>()
+// Native destruction can settle asynchronously after a view leaves the map.
+// Keep only weak ownership so repeated invalidation can safely request close.
+const retiringBrowserDocuments=new WeakMap<BrowserViewBinding,WebContents>()
 /** Main-only binding; no production registry is configured until separately reviewed. */
-export function setBrowserExtensionLifecycle(manager:BrowserExtensionLifecycle|null):void {
+export function setBrowserExtensionLifecycle(manager:BrowserExtensionLifecycle|null,boundary:BrowserOpenBoundary|null=null):void {
   if(live.size||browserExtensionLifecycle&&!browserExtensionLifecycle.idle())throw Error('Browser extension sessions still owned')
-  browserExtensionLifecycle=manager
+  if(boundary&&!manager)throw Error('Browser extension boundary requires lifecycle')
+  browserExtensionLifecycle=manager;browserOpenBoundary=boundary
   blockedBrowserAccounts.clear()
 }
 const knownCacheSessions = new Map<string, Session>()
@@ -94,7 +101,7 @@ function loadFailed(accountId: string, code?: number): void {
 }
 
 function navigationAllowed(item:LiveView,url:string):boolean {
-  if(item.crashed)return false
+  if(item.crashed||item.browserExtensionOpening)return false
   const ext=item.browserExtension
   return !ext||ext.manager.allowNavigation(ext.binding,url)
 }
@@ -160,7 +167,7 @@ function attachSessionHandlers(account: Account, contents: WebContents): void {
   const ext=item?.browserExtension
   configureGameContents(contents, account.name, () => chromeWindow,false,ext&&item?{
     allowMainNavigation:url=>navigationAllowed(item,url),
-    allowPopup:()=>!item.crashed&&ext.manager.allowPopup(ext.binding)
+    allowPopup:()=>!item.crashed&&!item.browserExtensionOpening&&ext.manager.allowPopup(ext.binding)
   }:undefined)
   if(ext&&item){
     const audit=()=>{
@@ -252,14 +259,22 @@ function createView(account: Account, initialUrl?: string): LiveView {
       item.browserExtension={manager,binding}
       attachSessionHandlers(account,view.webContents)
       if(!isWebUrl(firstUrl))throw Error('Invalid browser extension target')
-      if(!manager.needsPreparation(account.id,firstUrl)){
-        if(!navigationAllowed(item,firstUrl))throw Error('Unexpected occupied browser extension session')
-        else loadGame(account.id,view.webContents,firstUrl)
-      }else void manager.prepare(binding,firstUrl).then(result=>{
+      const prepare=()=>{
         if(live.get(account.id)!==item||view.webContents.isDestroyed())return
-        if(result==='blocked'||!navigationAllowed(item,firstUrl)){blockBrowserExtension(item);return}
-        loadGame(account.id,view.webContents,firstUrl)
-      }).catch(()=>blockBrowserExtension(item))
+        item.browserExtensionOpening=false
+        if(!manager.needsPreparation(account.id,firstUrl)){
+          if(!navigationAllowed(item,firstUrl))throw Error('Unexpected occupied browser extension session')
+          loadGame(account.id,view.webContents,firstUrl)
+        }else void manager.prepare(binding,firstUrl).then(result=>{
+          if(live.get(account.id)!==item||view.webContents.isDestroyed())return
+          if(result==='blocked'||!navigationAllowed(item,firstUrl)){blockBrowserExtension(item);return}
+          loadGame(account.id,view.webContents,firstUrl)
+        }).catch(()=>blockBrowserExtension(item))
+      }
+      if(browserOpenBoundary?.needsBoundary(account.id,firstUrl)){
+        item.browserExtensionOpening=true
+        void browserOpenBoundary.prepareBoundary(binding,firstUrl).then(prepare).catch(()=>blockBrowserExtension(item))
+      }else prepare()
     }else{
       attachSessionHandlers(account,view.webContents)
       if(manager&&ses.extensions.getAllExtensions().length)throw Error('Unexpected extension in legacy partition')
@@ -280,6 +295,9 @@ function destroyView(accountId: string): void {
   if (!item) {
     return
   }
+  const contents=item.view.webContents
+  const binding=item.browserExtension?.binding
+  if(binding&&contents&&!contents.isDestroyed())retiringBrowserDocuments.set(binding,contents)
   retireBrowserExtension(item)
   live.delete(accountId)
   onSessionChanged?.(accountId)
@@ -290,9 +308,29 @@ function destroyView(accountId: string): void {
   if (chromeWindow && !chromeWindow.isDestroyed()) {
     chromeWindow.contentView.removeChildView(item.view)
   }
-  const contents=item.view.webContents
   if (contents&&!contents.isDestroyed()) {
     contents.close({ waitForBeforeUnload: false })
+  }
+}
+
+/** Synchronously request teardown of the exact native document. Suppress
+ * automatic recreation until a deliberate account close/reopen or restart. */
+export function retireBrowserExtensionDocument(binding:BrowserViewBinding):void {
+  const item=live.get(binding.accountId)
+  if(item?.browserExtension?.binding!==binding){
+    if(!binding.isAlive())return
+    const prior=retiringBrowserDocuments.get(binding)
+    if(!prior||prior.isDestroyed())throw Error('Stale browser extension document')
+    prior.close({waitForBeforeUnload:false});return
+  }
+  blockedBrowserAccounts.add(binding.accountId)
+  item.crashed=true
+  const contents=item.view.webContents
+  if(contents&&!contents.isDestroyed())retiringBrowserDocuments.set(binding,contents)
+  try{setVisible(item,false);destroyView(binding.accountId)}finally{
+    // Even a detach/callback failure must request destruction of the captured
+    // document; the coordinator separately handles fatal teardown and quarantine.
+    if(contents&&!contents.isDestroyed())contents.close({waitForBeforeUnload:false})
   }
 }
 
@@ -559,12 +597,14 @@ export async function wipeRemovedAccountSession(accountId:string):Promise<void>{
   if(results.some(r=>r.status==='rejected'))throw new Error('Session cleanup failed')
 }
 
-export async function flushAll(): Promise<void> {
+export async function flushAll(includeClosed=false): Promise<void> {
   const sessions = new Set(
     [...live.values()]
       .filter((item) => !item.view.webContents.isDestroyed())
       .map((item) => item.view.webContents.session)
   )
+  // A coordinator may already have destroyed its managed views on shutdown.
+  if(includeClosed)for(const ses of knownCacheSessions.values())sessions.add(ses)
   await Promise.all(
     [...sessions].map(async (ses) => {
       ses.flushStorageData()

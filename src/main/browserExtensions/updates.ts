@@ -1,4 +1,5 @@
 import {lstat,mkdir,open,realpath,unlink} from 'node:fs/promises'
+import {closeSync,fsyncSync,lstatSync,openSync,realpathSync,writeFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {createHash,type KeyObject} from 'node:crypto'
 import {compareVersions,isBrowserDigest,isBrowserExtensionId,parseDescriptor,type BrowserDescriptor} from '@shared/browserExtensions/contract'
@@ -82,6 +83,7 @@ export class BrowserExtensionUpdates{
   }
   private get file(){return join(this.root,'reviewed-index.json')}
   private get marker(){return join(this.root,'index.pending')}
+  private get fatalMarker(){return join(this.root,'authority.fatal')}
   private get packages(){return join(this.root,'packages')}
   private get allowLoopback(){return this.options.allowLoopback===true}
   static async open(root:string,options:Options):Promise<BrowserExtensionUpdates>{
@@ -89,7 +91,7 @@ export class BrowserExtensionUpdates{
     if(!updates.source)return updates
     try{
       await directory(updates.root)
-      if(await exists(updates.marker))return updates.block()
+      if(await exists(updates.marker)||await exists(updates.fatalMarker))return updates.block()
       const bytes=await cached(updates.file)
       if(bytes){
         // Verify signatures even for expired high-water marks; expired data
@@ -101,6 +103,22 @@ export class BrowserExtensionUpdates{
     return updates
   }
   private block():this{this.unavailable=true;return this}
+  /** Rare main-only emergency path: if a native document cannot be destroyed,
+   * block the next process before requesting immediate exit. Never clear this
+   * marker automatically. A disk failure still blocks this process. */
+  blockForFatalTeardown():boolean{
+    this.block()
+    if(!this.source)return true
+    let fd:number|undefined
+    try{
+      const stat=lstatSync(this.root)
+      if(!stat.isDirectory()||stat.isSymbolicLink()||!samePath(realpathSync(this.root),this.root))return false
+      fd=openSync(this.fatalMarker,'wx',0o600)
+      writeFileSync(fd,'Browser extension native teardown failed; reviewed recovery required\\n')
+      fsyncSync(fd);return true
+    }catch(error){return (error as NodeJS.ErrnoException)?.code==='EEXIST'}
+    finally{if(fd!==undefined)try{closeSync(fd)}catch{/* marker remains */}}
+  }
   snapshot():Readonly<{configured:boolean;blocked:boolean;fresh:boolean;revision:number|null}>{
     return Object.freeze({configured:!!this.source,blocked:this.unavailable,fresh:!this.unavailable&&!!this.index&&browserIndexFresh(this.index,this.now()),revision:this.index?.revision??null})
   }
@@ -182,7 +200,7 @@ export class BrowserExtensionUpdates{
   /** Explicit main-owned scheduler. Startup checks immediately; the service's
    * own 24h/60s limits remain authoritative. Wake at signed expiry even during
    * an in-flight fetch, without waiting for the next daily check. */
-  startScheduler():()=>void{
+  startScheduler(onChecked?:(result:UpdateCheck)=>void):()=>void{
     if(!this.source||this.unavailable)return ()=>undefined
     if(!this.options.onAuthorityChanged)throw Error('Browser extension scheduler requires runtime invalidation')
     if(this.stopScheduler)return this.stopScheduler
@@ -210,7 +228,10 @@ export class BrowserExtensionUpdates{
         }
       }else notifiedRevision=null
       schedule()
-      if(!stopped)void this.check().then(schedule,schedule)
+      if(!stopped)void this.check().then(result=>{
+        schedule()
+        if(!stopped)onChecked?.(result)
+      },schedule)
     }
     this.stopScheduler=stop;this.reschedule=schedule
     tick()

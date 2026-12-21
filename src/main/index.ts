@@ -8,7 +8,7 @@ import { CatalogImages } from './catalog/images'
 import { planCatalogLaunch, validateCatalogLaunch } from '@shared/catalog/launch'
 import { LaunchReceipts, validLaunchId } from '@shared/catalog/launchReceipts'
 import { newId } from '@shared/ids'
-import { BrowserWindow, Menu, app, clipboard, dialog, ipcMain, nativeImage, protocol, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { BrowserWindow, Menu, app, clipboard, dialog, ipcMain, nativeImage, powerMonitor, protocol, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { realpath, writeFile } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
 import { canLaunchAtStartup, portableDataPath } from '@shared/portable'
@@ -41,6 +41,7 @@ import { verifyIsolation } from './isolationVerify'
 import {guardBrowserExtensionVerify,verifyBrowserExtensions} from './browserExtensions/nativeVerify'
 import {verifyBrowserExtensionUpdate,type NativeUpdatePhase} from './browserExtensions/nativeUpdateVerify'
 import {parseCommand as parseBrowserCommand,type BrowserCommandResult} from '@shared/browserExtensions/contract'
+import {BrowserExtensionCoordinator,type BrowserCoordinatorConfig} from './browserExtensions/coordinator'
 import { verifyExtensionRegistry } from './extensions/registryVerify'
 import { verifyExtensionIsolation } from './extensions/isolationVerify'
 import { verifyCapabilityBroker } from './extensions/brokerVerify'
@@ -89,6 +90,8 @@ import {
   forgetAllCacheSessions,
   navigate,
   restartView,
+  retireBrowserExtensionDocument,
+  setBrowserExtensionLifecycle,
   setChromeWindow,
   setViewCallbacks,
   stageChromeEditable,
@@ -207,6 +210,10 @@ function showDiagnostic(key:MessageKey,event:DiagnosticEvent):void {
   dialog.showErrorBox('IdleProject',t(snapshot.locale,key)+' ('+diagnosticDefinition(event)?.id+')')
 }
 let extensionCenter: ExtensionCenter | undefined
+// A reviewed production channel/key/root must be separately owner-approved.
+// Deliberately no environment, renderer, workspace or Mods-derived configuration.
+const browserExtensionConfiguration:BrowserCoordinatorConfig|null=null
+let browserCoordinator:BrowserExtensionCoordinator|null=null
 let marketplace:MarketplaceCatalogService|undefined
 let marketplaceTrustState:string|null=null
 let saveTimer: NodeJS.Timeout | null = null
@@ -397,6 +404,17 @@ function applyDispatchEffects(action: WorkspaceAction, before: WorkspaceSnapshot
   if (before.accounts !== snapshot.accounts && action.type !== 'account/touch') for (const id of Object.keys(before.accounts)) {
     if (!Object.hasOwn(snapshot.accounts,id)) forgetCacheSession(id)
     if (Object.hasOwn(snapshot.accounts,id) && before.accounts[id].homeUrl !== snapshot.accounts[id].homeUrl) void extensionCenter?.revokeAccount(id).catch(()=>{recordDiagnostic('session-clear-failed');sendIssue('session-clear-failed')})
+  }
+  if(browserCoordinator&&action.type!=='account/touch'&&(before.accounts!==snapshot.accounts||before.tabs!==snapshot.tabs)){
+    // Home or tab-origin changes revoke persisted grants before syncViews can
+    // consume the new identity. Deletion cleanup is awaited by dispatch.
+    for(const [id,prior] of Object.entries(before.accounts)){
+      const next=snapshot.accounts[id]
+      if(!next)continue
+      const oldBase=before.tabs.find(tab=>tab.id===prior.tabId)?.baseUrl,newBase=snapshot.tabs.find(tab=>tab.id===next.tabId)?.baseUrl
+      if(prior.homeUrl!==next.homeUrl||prior.tabId!==next.tabId||oldBase!==newBase)void browserCoordinator.revokeAccount(id).catch(()=>{recordDiagnostic('session-clear-failed');sendIssue('session-clear-failed')})
+    }
+    browserCoordinator.revalidate()
   }
   // Destructive renderer actions await cleanup after native view disposal in dispatch.
 }
@@ -717,11 +735,13 @@ function registerIpc(): void {
     if(validateExtensionCommand(command)&&command.kind!=='list'&&!window.isDestroyed()&&!window.webContents.isCrashed())window.webContents.send('idleproject:extensionChanged')
     return result
   },1)
-  // The independent IPC name is reserved, strictly validated and inert. No
-  // renderer-supplied source, root, file or native session can be accepted.
-  trustedHandle('idleproject:browserExtensionCommand', (command):BrowserCommandResult => {
-    try{parseBrowserCommand(command)}catch{return rejectPayload()}
-    return {status:'unconfigured',entries:[]}
+  // Independent trusted shell channel. Production remains unconfigured.
+  trustedHandle('idleproject:browserExtensionCommand', async(command):Promise<BrowserCommandResult> => {
+    let parsed:ReturnType<typeof parseBrowserCommand>
+    try{parsed=parseBrowserCommand(command)}catch{return rejectPayload()}
+    if(!browserCoordinator)return {status:'unconfigured',entries:[]}
+    if(!workspaceReady||importing||quitPending||updatePreparing||pendingRemovals.size||pendingSessionClears.size||cacheMaintenance.busy)throw Error('Workspace is busy')
+    return browserCoordinator.command(parsed)
   },1)
   trustedHandle('idleproject:getState', () => snapshot)
   trustedHandle('idleproject:openDiagnostics', () => openDiagnostics())
@@ -741,7 +761,12 @@ function registerIpc(): void {
     // Await both storage and consent cleanup rather than acknowledge prematurely.
     const saved=persistCurrent().catch(error=>{reportSaveFailure();throw error})
     const cleared=Promise.allSettled(ids.map(async id=>{
-      const results=await Promise.allSettled([extensionCenter?.revokeAccount(id),wipeRemovedAccountSession(id)])
+      const wipe=async()=>{
+        await browserCoordinator?.revokeAccount(id)
+        await browserCoordinator?.waitForRelease(id)
+        await wipeRemovedAccountSession(id)
+      }
+      const results=await Promise.allSettled([extensionCenter?.revokeAccount(id),wipe()])
       if(results.some(r=>r.status==='rejected'))throw new Error('Session cleanup failed')
     })).then(results=>{
       if(results.some(r=>r.status==='rejected')){recordDiagnostic('session-clear-failed');sendIssue('session-clear-failed');throw new Error('Session cleanup failed')}
@@ -791,7 +816,7 @@ function registerIpc(): void {
     if (cacheMaintenance.reserved(accountId) || pendingSessionClears.has(accountId)) throw new Error('Account session is busy')
     cacheMaintenance.invalidateAccount(accountId)
     pendingSessionClears.add(accountId)
-    try { await extensionCenter?.revokeAccount(accountId); await clearAccountSession(accountId) } catch { recordDiagnostic('session-clear-failed'); sendIssue('session-clear-failed'); throw new Error('Session clear failed') }
+    try { await browserCoordinator?.revokeAccount(accountId); await browserCoordinator?.waitForRelease(accountId); await extensionCenter?.revokeAccount(accountId); await clearAccountSession(accountId) } catch { recordDiagnostic('session-clear-failed'); sendIssue('session-clear-failed'); throw new Error('Session clear failed') }
     finally { pendingSessionClears.delete(accountId) }
   }, 1)
   ipcMain.on('idleproject:reportStage', (event, ...args: unknown[]) => {
@@ -854,6 +879,8 @@ function registerIpc(): void {
       supportReview.invalidate()
       importing = true
       try {
+        await browserCoordinator?.revokeAll()
+        await browserCoordinator?.waitForRelease()
         await extensionCenter?.revokeAll()
         cancelSaveTimer()
         // Retain local machine preferences; an imported document cannot change OS startup settings.
@@ -953,6 +980,8 @@ function registerIpc(): void {
 async function settleInheritedProfile(): Promise<void> {
   await completeLegacyProfileTransition(snapshot, async id => {
     if (!extensionCenter) throw Error('Extension center unavailable during profile transition')
+    await browserCoordinator?.revokeAccount(id)
+    await browserCoordinator?.waitForRelease(id)
     await extensionCenter.revokeAccount(id)
     await wipeRemovedAccountSession(id)
   })
@@ -1079,6 +1108,18 @@ async function startPrimary(): Promise<void> {
 
   const loaded = await loadSnapshot()
   snapshot = loaded.snapshot
+  browserCoordinator=await BrowserExtensionCoordinator.open(browserExtensionConfiguration,{
+    getAccount:id=>{const account=snapshot.accounts[id],tab=snapshot.tabs.find(t=>t.id===account?.tabId);return account&&tab?{account,tab}:null},
+    closeDocument:retireBrowserExtensionDocument,
+    // If native teardown cannot be requested, never leave foreign scripts in a
+    // stale live page. This is a fatal, fail-closed runtime condition.
+    onFatal:durableBlock=>{
+      recordDiagnostic('extension-failed')
+      if(!durableBlock)console.error('Browser extension emergency marker unavailable')
+      app.exit(1)
+    }
+  })
+  if(browserCoordinator)setBrowserExtensionLifecycle(browserCoordinator.lifecycle,browserCoordinator)
   await settleInheritedProfile()
   if (loaded.source === 'backup') {
     recordDiagnostic('workspace-backup-recovered')
@@ -1117,6 +1158,12 @@ async function startPrimary(): Promise<void> {
   registerIpc()
   createWindow()
   syncViews(snapshot)
+  if(browserCoordinator){
+    browserCoordinator.start()
+    const wake=()=>browserCoordinator?.wake()
+    powerMonitor.on('resume',wake)
+    app.once('will-quit',()=>powerMonitor.removeListener('resume',wake))
+  }
   mainWindow?.webContents.once('did-finish-load', () => {
     startUpdater({
       isPackaged: app.isPackaged,
@@ -1137,10 +1184,12 @@ async function startPrimary(): Promise<void> {
         supportReview.invalidate()
         quitPending = true
         extensionCenter?.invalidateAll()
+        browserCoordinator?.pause()
         cancelRecovery()
         cancelSaveTimer()
+        await browserCoordinator?.waitForRelease()
         await persistCurrent()
-        await flushAll()
+        await flushAll(!!browserCoordinator)
         await Promise.race([flushDiagnostics(), new Promise(resolve => setTimeout(resolve, 1500))])
         quitFlushed = true
       },
@@ -1149,6 +1198,7 @@ async function startPrimary(): Promise<void> {
         updatePreparing = false
         quitPending = false
         quitFlushed = false
+        browserCoordinator?.resume()
         scheduleSave()
       },
       onQuitForUpdate: () => {
@@ -1200,6 +1250,7 @@ if (!gotTheLock) {
     supportReview.invalidate()
     quitPending = true
     extensionCenter?.invalidateAll()
+    browserCoordinator?.pause()
     cancelRecovery()
     cancelSaveTimer()
     void (async () => {
@@ -1207,8 +1258,9 @@ if (!gotTheLock) {
         try {
           await cacheMaintenance.waitForIdle()
           await Promise.allSettled([...pendingRemovals])
+          await browserCoordinator?.waitForRelease()
           await persistCurrent()
-          await flushAll()
+          await flushAll(!!browserCoordinator)
           if (verifying) {
             await writeFile(join(app.getPath('userData'), 'isolation-result.json'), JSON.stringify({ ok: true, portable, shutdown: true, version: app.getVersion() }))
           }
@@ -1230,6 +1282,7 @@ if (!gotTheLock) {
     })().catch(() => {
       recordDiagnostic('shutdown-failed')
       quitPending = false
+      browserCoordinator?.resume()
       showDiagnostic('runtimeShutdownFailed','shutdown-failed')
     })
   })

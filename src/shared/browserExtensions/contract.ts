@@ -222,11 +222,15 @@ export function effectiveStatus(state: Readonly<{
   return state.native
 }
 
-// The production bridge remains deliberately unconfigured until the runtime
-// integration gate and a separately approved reviewed source are complete.
-export type BrowserCommandResult = Readonly<{status:'unconfigured';entries:readonly []}>
+// Main-owned reviewed metadata and preferences only; no package paths, keys,
+// session objects or raw game data cross the independent IPC boundary.
+export type BrowserEntryStatus = Readonly<{descriptor:BrowserDescriptor;globalEnabled:boolean;reviewed:boolean;stagedVersion:string|null;
+  grants:readonly Readonly<{accountId:string;policyDigest:string;native:BrowserNativeState}>[]}>
+export type BrowserCommandResult = Readonly<{status:'unconfigured';entries:readonly []}>|
+  Readonly<{status:'ok'|'busy'|'error'|'blocked';entries:readonly BrowserEntryStatus[]}>
 export type BrowserCommand =
-  | Readonly<{kind: 'list' | 'checkUpdates'}>
+  | Readonly<{kind: 'list'}>
+  | Readonly<{kind: 'checkUpdates'}>
   | Readonly<{kind: 'install' | 'uninstall'; id: string}>
   | Readonly<{kind: 'setGlobal'; id: string; enabled: boolean}>
   | Readonly<{kind: 'setAccount'; id: string; accountId: string; enabled: false}>

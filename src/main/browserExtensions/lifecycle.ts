@@ -1,5 +1,5 @@
 import {resolve} from 'node:path'
-import {isBrowserAccountId,matchesScope,parseDescriptor,type BrowserDescriptor} from '@shared/browserExtensions/contract'
+import {isBrowserAccountId,matchesScope,parseDescriptor,type BrowserDescriptor,type BrowserNativeState} from '@shared/browserExtensions/contract'
 
 export type NativeExtensionInfo=Readonly<{id:string;version:string;path:string}>
 export type NativeExtensionSession={
@@ -196,6 +196,12 @@ export class BrowserExtensionLifecycle {
     }
     if(teardownFailed)throw Error('Browser extension document teardown incomplete')
     return invalid.map(slot=>slot.binding.accountId)
+  }
+  nativeStatus(accountId:string,id:string):BrowserNativeState{
+    const slot=this.slots.get(accountId)
+    if(!slot||!slot.descriptors.some(d=>d.id===id))return 'inactive'
+    if(slot.status==='preparing')return 'pending'
+    return slot.status==='active'&&this.allowNavigation(slot.binding,slot.target)?'active':'blocked'
   }
   canReleaseAccount(accountId:string):boolean{
     const slot=this.slots.get(accountId)
