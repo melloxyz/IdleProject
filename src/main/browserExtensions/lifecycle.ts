@@ -181,6 +181,22 @@ export class BrowserExtensionLifecycle {
     this.prune(slot)
     return safe&&!slot.pending
   }
+  /** Recheck owned slots when the main authority changes. The caller must
+   * request document destruction synchronously, not merely hide the view.
+   * The account remains quarantined until native destruction actually settles. */
+  retireUnauthorized(closeDocument:(binding:BrowserViewBinding)=>void):readonly string[]{
+    const invalid=[...this.slots.values()].filter(slot=>slot.status==='preparing'?!this.valid(slot):
+      slot.status==='active'?!this.allowNavigation(slot.binding,slot.target):this.alive(slot.binding))
+    // Invalidate every affected slot before any caller-controlled teardown.
+    for(const slot of invalid)this.retire(slot.binding)
+    let teardownFailed=false
+    for(const slot of invalid){
+      try{closeDocument(slot.binding)}catch{teardownFailed=true}
+      this.prune(slot)
+    }
+    if(teardownFailed)throw Error('Browser extension document teardown incomplete')
+    return invalid.map(slot=>slot.binding.accountId)
+  }
   canReleaseAccount(accountId:string):boolean{
     const slot=this.slots.get(accountId)
     if(slot)this.prune(slot)

@@ -11,7 +11,7 @@ const missing=(e:unknown)=>(e as NodeJS.ErrnoException)?.code==='ENOENT'
 const hash=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex')
 const samePath=(a:string,b:string)=>process.platform==='win32'?resolve(a).toLowerCase()===resolve(b).toLowerCase():resolve(a)===resolve(b)
 type Source=Readonly<{baseUrl:string;key:KeyObject}>
-type Options=Readonly<{source:Source|null;engineMajor:number;now?:()=>number;fetcher?:typeof fetch;allowLoopback?:boolean}>
+type Options=Readonly<{source:Source|null;engineMajor:number;now?:()=>number;fetcher?:typeof fetch;allowLoopback?:boolean;onAuthorityChanged?:()=>void}>
 export type UpdateCheck='unconfigured'|'fresh'|'unchanged'|'rate-limited'|'unavailable'|'blocked'
 function canonicalBase(value:string,allowLoopback:boolean):string{
   if(typeof value!=='string'||value.length>512||!/^https?:\/\/[a-z0-9.-]+(?::[0-9]+)?\/(?:[a-zA-Z0-9_-]+\/)+$/.test(value))return fail()
@@ -61,12 +61,15 @@ async function cached(path:string):Promise<Buffer|null>{
  * revocation/recreation. This service never opens game sessions. */
 export class BrowserExtensionUpdates{
   private index:BrowserUpdateIndex|null=null
+  private pendingIndex:BrowserUpdateIndex|null=null
   private diskDigest:string|null=null
   private unavailable=false
   private checking:Promise<UpdateCheck>|null=null
   private staging:Promise<BrowserDescriptor>|null=null
   private lastAttempt:number|null=null
   private lastSuccess:number|null=null
+  private stopScheduler:(()=>void)|null=null
+  private reschedule:(()=>void)|null=null
   private readonly now:()=>number
   private readonly fetcher:typeof fetch
   private readonly source:Source|null
@@ -102,10 +105,16 @@ export class BrowserExtensionUpdates{
     return Object.freeze({configured:!!this.source,blocked:this.unavailable,fresh:!this.unavailable&&!!this.index&&browserIndexFresh(this.index,this.now()),revision:this.index?.revision??null})
   }
   isReviewed(raw:BrowserDescriptor):boolean{
-    try{return !this.unavailable&&!!this.source&&!!reviewedBrowserRelease(this.index,parseDescriptor(raw,this.allowLoopback),this.options.engineMajor,this.now())}catch{return false}
+    try{
+      if(this.unavailable||!this.source)return false
+      const descriptor=parseDescriptor(raw,this.allowLoopback),now=this.now()
+      const reviewed=(index:BrowserUpdateIndex|null)=>!!reviewedBrowserRelease(index,descriptor,this.options.engineMajor,now)
+      // Authenticated removals take effect immediately. Additions wait for disk.
+      return reviewed(this.index)&&(!this.pendingIndex||reviewed(this.pendingIndex))
+    }catch{return false}
   }
   latest(id:string):BrowserDescriptor|null{
-    if(this.unavailable||!this.source||!isBrowserExtensionId(id))return null
+    if(this.unavailable||this.pendingIndex||!this.source||!isBrowserExtensionId(id))return null
     return latestBrowserRelease(this.index,id,this.options.engineMajor,this.now())?.descriptor??null
   }
   /** Explicitly reviewed data compatibility is required; no automatic downgrade
@@ -134,27 +143,78 @@ export class BrowserExtensionUpdates{
         next=authenticateBrowserIndex(bytes,source.key,this.allowLoopback)
         acceptance=acceptBrowserIndex(this.index,next,this.now())
       }catch{return 'unavailable'}
-      // Keep the prior valid signed index on transport/signature errors. Immediately
-      // stop authorizing activation during a new authenticated index transaction.
-      if(acceptance==='new')this.unavailable=true
+      // Transport errors preserve prior trust. During an authenticated transaction
+      // existing contexts retain only the intersection of prior and next trust.
+      // Main must retire invalidated documents synchronously, before disk awaits.
       try{
+        if(acceptance==='new'){
+          this.pendingIndex=next
+          try{this.options.onAuthorityChanged?.()}catch{
+            // Runtime teardown failure blocks all authority for this process, but
+            // must not discard an authenticated revocation before persistence.
+            this.block()
+            try{this.options.onAuthorityChanged?.()}catch{/* blocked until restart */}
+          }
+        }
         await directory(this.root)
         const before=await cached(this.file)
         if((before?hash(before):null)!==this.diskDigest||await exists(this.marker))return fail()
         if(acceptance==='same'){this.lastSuccess=this.now();return 'unchanged'}
         const marker=await open(this.marker,'wx',0o600)
         try{await marker.writeFile('Browser extension index mutation pending\n');await marker.sync()}finally{await marker.close()}
-        // Invalidate trust during the authenticated transaction, before any more
-        // asynchronous package work. There is no safe fallback on write failure.
-        this.index=next
+        // No additions become trusted until the exact index is durably committed.
         await atomicWrite(this.file,bytes)
         this.diskDigest=hash(bytes)
         await unlink(this.marker)
-        this.unavailable=false;this.lastSuccess=this.now()
-        return 'fresh'
-      }catch{this.block();return 'blocked'}
+        this.index=next;this.pendingIndex=null;this.lastSuccess=this.now()
+        this.reschedule?.()
+        return this.unavailable?'blocked':'fresh'
+      }catch{
+        this.block();this.pendingIndex=null
+        // A failed durable transaction invalidates every context. A callback
+        // failure must not restore trust or turn this into a successful check.
+        try{this.options.onAuthorityChanged?.()}catch{/* remains blocked */}
+        return 'blocked'
+      }
     })().finally(()=>{this.checking=null})
     return this.checking
+  }
+  /** Explicit main-owned scheduler. Startup checks immediately; the service's
+   * own 24h/60s limits remain authoritative. Wake at signed expiry even during
+   * an in-flight fetch, without waiting for the next daily check. */
+  startScheduler():()=>void{
+    if(!this.source||this.unavailable)return ()=>undefined
+    if(!this.options.onAuthorityChanged)throw Error('Browser extension scheduler requires runtime invalidation')
+    if(this.stopScheduler)return this.stopScheduler
+    let timer:ReturnType<typeof setTimeout>|undefined,stopped=false,notifiedRevision:number|null=null
+    const stop=()=>{
+      if(stopped)return
+      stopped=true;if(timer)clearTimeout(timer)
+      this.stopScheduler=null;this.reschedule=null
+    }
+    const schedule=()=>{
+      if(timer)clearTimeout(timer)
+      if(stopped)return
+      if(this.unavailable){stop();return}
+      const now=this.now(),index=this.index
+      const delay=index&&browserIndexFresh(index,now)?Math.min(60_000,(index.expiresAt-now)*1000):60_000
+      timer=setTimeout(tick,delay);timer.unref?.()
+    }
+    const tick=()=>{
+      if(stopped)return
+      const index=this.index
+      if(index&&!browserIndexFresh(index,this.now())){
+        if(notifiedRevision!==index.revision){
+          notifiedRevision=index.revision
+          try{this.options.onAuthorityChanged?.()}catch{this.block()}
+        }
+      }else notifiedRevision=null
+      schedule()
+      if(!stopped)void this.check().then(schedule,schedule)
+    }
+    this.stopScheduler=stop;this.reschedule=schedule
+    tick()
+    return stop
   }
   /** Stage, but never register/activate, the highest currently reviewed version.
    * Immutable digest directories are shared across accounts. */

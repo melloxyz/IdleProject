@@ -64,6 +64,9 @@ describe('separate atomic browser extension registry',()=>{
     const revision=r.revision, pending=r.revokeAccount(A)
     expect(r.revision).toBeGreaterThan(revision)
     expect(r.desired(descriptor.id,A,game)).toBeNull()
+    expect(r.desiredPinned(descriptor,A,game)).toBeNull()
+    expect(r.desiredPinned(descriptor,B,game)?.id).toBe(descriptor.id)
+    expect(r.desired(descriptor.id,B,game)?.id).toBe(descriptor.id)
     await pending
     expect(r.desired(descriptor.id,B,game)?.id).toBe(descriptor.id)
     expect(r.desired(descriptor.id,A,game)).toBeNull()

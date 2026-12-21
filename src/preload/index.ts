@@ -11,6 +11,7 @@ const api: IdleProjectAPI = {
   marketplaceInstall: request => ipcRenderer.invoke('idleproject:marketplaceInstall',request),
   marketplaceCommand: command => ipcRenderer.invoke('idleproject:marketplaceCommand', command),
   extensionCommand: command => ipcRenderer.invoke('idleproject:extensionCommand', command),
+  browserExtensionCommand: command => ipcRenderer.invoke('idleproject:browserExtensionCommand', command),
   onExtensionChanged: handler => {
     const listen=()=>handler()
     ipcRenderer.on('idleproject:extensionChanged',listen)

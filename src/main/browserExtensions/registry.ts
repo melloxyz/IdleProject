@@ -16,6 +16,8 @@ type Grant=Readonly<{accountId:string;gameId:string;origin:string;policyDigest:s
 type Entry=Readonly<{descriptor:BrowserDescriptor;globalEnabled:boolean;grants:readonly Grant[]}>
 type RegistryState=Readonly<{format:1;entries:readonly Entry[]}>
 type RegistrySnapshot=Readonly<{blocked:boolean;busy:boolean;revision:number;entries:readonly Entry[]}>
+type MutationScope=Readonly<{id?:string;accountId?:string}>
+type PendingMutation=Readonly<{scope:MutationScope;authority:boolean}>
 type RegistryOptions=Readonly<{
   isReviewed:(descriptor:BrowserDescriptor)=>boolean
   // Main-only reviewed update authority; absent means no promotion.
@@ -74,7 +76,7 @@ export class BrowserExtensionRegistry {
   private state:RegistryState=empty()
   private unavailable=false
   private pending=0
-  private pendingAuthority=0
+  private readonly pendingMutations=new Set<PendingMutation>()
   private generation=0
   private diskDigest:string|null=null
   private tail:Promise<unknown>=Promise.resolve()
@@ -111,9 +113,10 @@ export class BrowserExtensionRegistry {
   private replace(entry:Entry):RegistryState{return {format:1,entries:this.state.entries.map(e=>e.descriptor.id===entry.descriptor.id?entry:e)}}
   /** Generation changes before any async effect; manager must re-check after
    * every native await and revoke loaded contexts on mutations. */
-  private mutate(change:()=>RegistryState|Promise<RegistryState>,authority=true):Promise<void>{
+  private mutate(change:()=>RegistryState|Promise<RegistryState>,scope:MutationScope={},authority=true):Promise<void>{
     this.generation++;this.pending++
-    if(authority)this.pendingAuthority++
+    const mutation:PendingMutation={scope,authority}
+    this.pendingMutations.add(mutation)
     const run=this.tail.then(async()=>{
       if(this.unavailable)return invalid()
       const next=parseState(await change(),this.allowLoopback),json=JSON.stringify(next)
@@ -130,7 +133,7 @@ export class BrowserExtensionRegistry {
         await unlink(this.marker)
         this.state=next
       }catch{this.block();return invalid()}
-    }).finally(()=>{this.pending--;if(authority)this.pendingAuthority--})
+    }).finally(()=>{this.pending--;this.pendingMutations.delete(mutation)})
     this.tail=run.catch(()=>undefined)
     return run
   }
@@ -141,7 +144,7 @@ export class BrowserExtensionRegistry {
       await verifyBrowserPackage(join(this.root,'packages'),descriptor,this.allowLoopback)
       if(!this.reviewed(descriptor))return invalid()
       return {format:1,entries:[...this.state.entries,{descriptor,globalEnabled:false,grants:[]}]}
-    })
+    },{id:raw.id})
   }
   /** Called at a safe account reopen boundary, never merely on download. Keep
    * previous acknowledgements, which only authorize an identical fingerprint. */
@@ -153,14 +156,14 @@ export class BrowserExtensionRegistry {
       await verifyBrowserPackage(join(this.root,'packages'),next,this.allowLoopback)
       if(!trusted())return invalid()
       return this.replace({...entry,descriptor:next})
-    },false)
+    },{id:raw.id},false)
   }
   setGlobal(id:string,enabled:boolean):Promise<void>{
     return this.mutate(()=>{
       const e=this.entry(id)
       if(typeof enabled!=='boolean'||(enabled&&!this.reviewed(e.descriptor)))return invalid()
       return this.replace({...e,globalEnabled:enabled})
-    })
+    },{id})
   }
   setAccount(id:string,accountId:string,enabled:boolean,acknowledgedPolicyDigest?:string):Promise<void>{
     return this.mutate(()=>{
@@ -174,34 +177,40 @@ export class BrowserExtensionRegistry {
         grants=[...grants,{accountId,gameId:d.gameId,origin:d.scope.origin,policyDigest:d.policyDigest}]
       }else if(acknowledgedPolicyDigest!==undefined)return invalid()
       return this.replace({...e,grants})
-    })
+    },{id,accountId})
   }
   revokeAccount(accountId:string):Promise<void>{
     return this.mutate(()=>{
       if(!isBrowserAccountId(accountId))return invalid()
       return {format:1,entries:this.state.entries.map(e=>({...e,grants:e.grants.filter(g=>g.accountId!==accountId)}))}
-    })
+    },{accountId})
   }
   revokeAll():Promise<void>{return this.mutate(()=>({format:1,entries:this.state.entries.map(e=>({...e,grants:[]}))}))}
   uninstall(id:string):Promise<void>{
     return this.mutate(()=>{
       this.entry(id)
       return {format:1,entries:this.state.entries.filter(e=>e.descriptor.id!==id)}
-    })
+    },{id})
+  }
+  /** Unrelated grants remain usable during scoped durable transactions. A
+   * failed write still blocks the entire registry, including pinned contexts. */
+  private mutationAffects(id:string,accountId:string,pinned:boolean):boolean{
+    return [...this.pendingMutations].some(({scope,authority})=>(!pinned||authority)&&
+      (scope.id===undefined||scope.id===id)&&(scope.accountId===undefined||scope.accountId===accountId))
   }
   /** Return desired authorized scope, not proof of native activation. */
   desired(id:string,accountId:string,liveUrl:string):BrowserDescriptor|null{
-    if(this.unavailable||this.pending||!isBrowserExtensionId(id)||!isBrowserAccountId(accountId))return null
+    if(this.unavailable||!isBrowserExtensionId(id)||!isBrowserAccountId(accountId)||this.mutationAffects(id,accountId,false))return null
     const e=this.state.entries.find(entry=>entry.descriptor.id===id)
     return e?this.authorized(e,e.descriptor,accountId,liveUrl):null
   }
   /** Only a main-owned live slot (or explicitly reviewed rollback selection) may
    * supply a pinned descriptor. Never expose this as an IPC argument. */
   desiredPinned(raw:BrowserDescriptor,accountId:string,liveUrl:string):BrowserDescriptor|null{
-    if(this.unavailable||this.pendingAuthority||!isBrowserAccountId(accountId))return null
+    if(this.unavailable||!isBrowserAccountId(accountId))return null
     try{
       const d=parseDescriptor(raw,this.allowLoopback),e=this.state.entries.find(entry=>entry.descriptor.id===d.id)
-      if(!e||d.gameId!==e.descriptor.gameId||d.scope.origin!==e.descriptor.scope.origin||
+      if(this.mutationAffects(d.id,accountId,true)||!e||d.gameId!==e.descriptor.gameId||d.scope.origin!==e.descriptor.scope.origin||
          compareVersions(d.version,e.descriptor.version)>0)return null
       return this.authorized(e,d,accountId,liveUrl)
     }catch{return null}

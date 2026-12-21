@@ -40,6 +40,7 @@ import { attachAccountLoop, bindAccountLoop } from './accountLoop'
 import { verifyIsolation } from './isolationVerify'
 import {guardBrowserExtensionVerify,verifyBrowserExtensions} from './browserExtensions/nativeVerify'
 import {verifyBrowserExtensionUpdate,type NativeUpdatePhase} from './browserExtensions/nativeUpdateVerify'
+import {parseCommand as parseBrowserCommand,type BrowserCommandResult} from '@shared/browserExtensions/contract'
 import { verifyExtensionRegistry } from './extensions/registryVerify'
 import { verifyExtensionIsolation } from './extensions/isolationVerify'
 import { verifyCapabilityBroker } from './extensions/brokerVerify'
@@ -715,6 +716,12 @@ function registerIpc(): void {
     if(diagnostic)recordDiagnostic(diagnostic)
     if(validateExtensionCommand(command)&&command.kind!=='list'&&!window.isDestroyed()&&!window.webContents.isCrashed())window.webContents.send('idleproject:extensionChanged')
     return result
+  },1)
+  // The independent IPC name is reserved, strictly validated and inert. No
+  // renderer-supplied source, root, file or native session can be accepted.
+  trustedHandle('idleproject:browserExtensionCommand', (command):BrowserCommandResult => {
+    try{parseBrowserCommand(command)}catch{return rejectPayload()}
+    return {status:'unconfigured',entries:[]}
   },1)
   trustedHandle('idleproject:getState', () => snapshot)
   trustedHandle('idleproject:openDiagnostics', () => openDiagnostics())

@@ -140,6 +140,23 @@ export async function verifyBrowserExtensionUpdate(phase:NativeUpdatePhase):Prom
       b.status='running';syncViews(snapshot)
       const updatedB=await waitView(b,'1.1.0','B');await site(updatedB,'B',true)
       assert(u.rollbackCandidate(next)?.digest===before.digest,'reviewed rollback candidate')
+      const pending=registry.setAccount(id,a.id,false)
+      const retired=manager.retireUnauthorized(binding=>{
+        assert(binding.accountId===a.id,'unrelated account retired')
+        a.status='closed';syncViews(snapshot)
+      })
+      // Registry mutation is still queued; A must be retired and B unchanged
+      // before awaiting persistence. Never treat unload alone as teardown.
+      assert(retired.length===1&&retired[0]===a.id&&!liveViews().has(a.id)&&liveViews().get(b.id)?.view.webContents===updatedB,'targeted synchronous retirement')
+      await pending;await until(()=>updatedA.isDestroyed()&&manager.canReleaseAccount(a.id),'A revoked native document')
+      assert(updatedB.session.extensions.getAllExtensions()[0].version==='1.1.0','unrelated native B lost extension')
+      a.status='running';syncViews(snapshot)
+      await until(()=>{const wc=liveViews().get(a.id)?.view.webContents;return !!wc&&!wc.isDestroyed()&&wc.getURL()===a.url&&!wc.isLoadingMainFrame()},'A plain reopen')
+      const plainA=liveViews().get(a.id)!.view.webContents
+      assert(plainA.session.extensions.getAllExtensions().length===0,'revoked A retained extension')
+      await site(plainA,'A',true)
+      await waitView(b,'1.1.0','B')
+      console.log('BE1 targeted native revocation before durable await; neighboring B remains active')
     }
     assert(requests===2&&!badRequest,'anonymous exact feed and package requests')
     await flushAll()

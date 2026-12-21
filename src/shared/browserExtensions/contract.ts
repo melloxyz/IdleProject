@@ -222,6 +222,9 @@ export function effectiveStatus(state: Readonly<{
   return state.native
 }
 
+// The production bridge remains deliberately unconfigured until the runtime
+// integration gate and a separately approved reviewed source are complete.
+export type BrowserCommandResult = Readonly<{status:'unconfigured';entries:readonly []}>
 export type BrowserCommand =
   | Readonly<{kind: 'list' | 'checkUpdates'}>
   | Readonly<{kind: 'install' | 'uninstall'; id: string}>

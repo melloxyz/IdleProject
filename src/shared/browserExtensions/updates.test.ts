@@ -130,6 +130,22 @@ describe('BE1 verified update staging and preferences',()=>{
     expect(r.desiredPinned(d2,a,game)).toBeNull()
     expect((await f.registry()).desired(id,a,game)?.digest).toBe(d3.digest)
   })
+  it('notifies synchronously with the intersection of durable and next authenticated trust',async()=>{
+    const f=await fixture(),observed:Array<{old:boolean;newer:boolean;latest:string|null}>=[]
+    const u=await BrowserExtensionUpdates.open(f.root,{...f.options,onAuthorityChanged:()=>{
+      observed.push({old:u.isReviewed(d1),newer:u.isReviewed(d2),latest:u.latest(id)?.digest??null})
+    }})
+    await u.check()
+    observed.length=0
+    f.advance(61);f.setFeed(index2)
+    expect(await u.check(true)).toBe('fresh')
+    expect(observed[0]).toEqual({old:true,newer:false,latest:null})
+    expect(u.isReviewed(d2)).toBe(true)
+    observed.length=0
+    f.advance(61);f.setFeed(wire([v1.release,v2.release],3,[d1.digest]))
+    expect(await u.check(true)).toBe('fresh')
+    expect(observed[0]).toEqual({old:false,newer:true,latest:null})
+  })
   it('keeps last valid trust on bad transport, expires offline and persists monotonic revocation',async()=>{
     const f=await fixture(),u=f.service
     await u.check();await u.stageLatest(id)
@@ -142,6 +158,80 @@ describe('BE1 verified update staging and preferences',()=>{
     expect(await u.check(true)).toBe('unavailable');expect(u.isReviewed(d2)).toBe(true)
     f.advance(86400*8);expect(u.isReviewed(d2)).toBe(false);expect(u.latest(id)).toBeNull()
     expect((await f.open()).snapshot().revision).toBe(2)
+  })
+  it('schedules startup and expiry, preserves the daily cadence, and stops idempotently',async()=>{
+    const f=await fixture(),observed:boolean[]=[]
+    f.setFeed(wire([v1.release],1,[],{expiresAt:now+125}))
+    const u=await BrowserExtensionUpdates.open(f.root,{...f.options,onAuthorityChanged:()=>{observed.push(u.isReviewed(d1))}})
+    vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
+    let stop:()=>void=()=>undefined
+    try{
+      stop=u.startScheduler()
+      expect(u.startScheduler()).toBe(stop)
+      expect(await u.check()).toBe('fresh')
+      expect(u.isReviewed(d1)).toBe(true)
+      observed.length=0
+      f.advance(120);await vi.advanceTimersByTimeAsync(120_000)
+      expect(f.fetcher).toHaveBeenCalledTimes(1)
+      expect(observed).toEqual([])
+      f.advance(5);await vi.advanceTimersByTimeAsync(5000)
+      expect(observed).toEqual([false])
+      expect(u.isReviewed(d1)).toBe(false)
+      expect(f.fetcher).toHaveBeenCalledTimes(1)
+      stop();stop()
+      f.advance(86_400);await vi.advanceTimersByTimeAsync(86_400_000)
+      expect(f.fetcher).toHaveBeenCalledTimes(1)
+      const absent=await BrowserExtensionUpdates.open(join(f.root,'inert'),{...f.options,source:null})
+      absent.startScheduler()()
+      expect(vi.getTimerCount()).toBe(0)
+    }finally{stop();vi.useRealTimers()}
+  })
+  it('notifies all invalidations on a failed authenticated durable transaction',async()=>{
+    const f=await fixture(),observed:boolean[]=[]
+    const u=await BrowserExtensionUpdates.open(f.root,{...f.options,onAuthorityChanged:()=>{observed.push(u.isReviewed(d1))}})
+    await u.check();observed.length=0
+    await writeFile(join(f.root,'index.pending'),'unfinished')
+    f.setFeed(index2);f.advance(61)
+    expect(await u.check(true)).toBe('blocked')
+    expect(observed).toEqual([true,false])
+    expect(u.isReviewed(d1)).toBe(false)
+    expect(u.snapshot().blocked).toBe(true)
+  })
+  it('persists an authenticated revocation even if immediate document teardown throws',async()=>{
+    const f=await fixture();let failTeardown=false,notifications=0
+    const u=await BrowserExtensionUpdates.open(f.root,{...f.options,onAuthorityChanged:()=>{
+      notifications++
+      if(failTeardown)throw Error('document teardown failed')
+    }})
+    await u.check();notifications=0;failTeardown=true
+    f.setFeed(wire([v1.release,v2.release],2,[d1.digest]));f.advance(61)
+    expect(await u.check(true)).toBe('blocked')
+    expect(notifications).toBe(2)
+    expect(u.isReviewed(d1)).toBe(false);expect(u.isReviewed(d2)).toBe(false)
+    const reopened=await f.open()
+    expect(reopened.snapshot().revision).toBe(2)
+    expect(reopened.isReviewed(d1)).toBe(false);expect(reopened.isReviewed(d2)).toBe(true)
+  })
+  it('does not publish a staged package after same-process authenticated revocation',async()=>{
+    const f=await fixture()
+    let begin!:()=>void,release!:()=>void
+    const begun=new Promise<void>(resolve=>{begin=resolve}),gate=new Promise<void>(resolve=>{release=resolve})
+    const fetcher:typeof fetch=async(url,init)=>{
+      if(String(url).includes('/packages/')){begin();await gate}
+      return f.fetcher(url,init)
+    }
+    const u=await BrowserExtensionUpdates.open(f.root,{...f.options,fetcher})
+    await u.check()
+    const staged=u.stageLatest(id)
+    const denied=expect(staged).rejects.toThrow()
+    await begun
+    try{
+      f.setFeed(wire([v1.release,v2.release],2,[d1.digest]));f.advance(61)
+      expect(await u.check(true)).toBe('fresh')
+    }finally{release()}
+    await denied
+    await expect(u.verifyForActivation(d1)).rejects.toThrow()
+    await expect(readFile(join(f.root,'packages',d1.digest,'files','fixture.js'))).rejects.toMatchObject({code:'ENOENT'})
   })
   it('rejects wrong bytes, unexpected files and durable unfinished index journal without silently falling back',async()=>{
     const f=await fixture(),u=f.service

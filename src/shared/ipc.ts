@@ -2,6 +2,7 @@ import type {MarketplaceInstallRequest} from './marketplace/request'
 import type { MarketplaceCommand, MarketplaceView } from './marketplace/view'
 import type { WorkspaceAction } from './workspace'
 import type { ExtensionCommand, CenterResult } from './extensions/center'
+import type { BrowserCommand, BrowserCommandResult } from './browserExtensions/contract'
 import type { CompanionCommand, CompanionResult } from './extensions/companion'
 import type { CatalogLaunchRequest } from './catalog/launch'
 import type { MetricsPayload, NavigationState, StageReport, WorkspaceSnapshot } from './types'
@@ -29,6 +30,7 @@ export type IdleProjectAPI = {
   marketplaceInstall: (request:MarketplaceInstallRequest) => Promise<CenterResult>
   marketplaceCommand: (command: MarketplaceCommand) => Promise<MarketplaceView>
   extensionCommand: (command: ExtensionCommand) => Promise<CenterResult>
+  browserExtensionCommand: (command: BrowserCommand) => Promise<BrowserCommandResult>
   onExtensionChanged: (handler: () => void) => () => void
   getCatalogSnapshot: () => Promise<CatalogSnapshot>
   refreshCatalog: (mode: CatalogRefreshMode) => Promise<CatalogSnapshot>
