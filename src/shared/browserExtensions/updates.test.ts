@@ -1,11 +1,12 @@
 import {createHash,generateKeyPairSync,sign} from 'node:crypto'
-import {mkdtemp,mkdir,rm,readFile,writeFile} from 'node:fs/promises'
+import {mkdtemp,mkdir,rm,readFile,writeFile,rename,symlink,lstat} from 'node:fs/promises'
+import {createServer,type Server} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach,describe,expect,it,vi} from 'vitest'
 import {parseManifest,parseScope,type BrowserDescriptor,type BrowserDisclosure} from './contract'
 import {browserExtensionIdFromKey,browserPolicyDigest} from '../../main/browserExtensions/packages'
-import {acceptBrowserIndex,authenticateBrowserIndex,latestBrowserRelease,reviewedBrowserRelease,type ReviewedRelease} from '../../main/browserExtensions/updateTrust'
+import {acceptBrowserIndex,authenticateBrowserIndex,latestBrowserRelease,reviewedBrowserRelease,browserUpdateLimits,type ReviewedRelease} from '../../main/browserExtensions/updateTrust'
 import {BrowserExtensionUpdates} from '../../main/browserExtensions/updates'
 import {BrowserExtensionRegistry} from '../../main/browserExtensions/registry'
 import {BrowserExtensionCoordinator} from '../../main/browserExtensions/coordinator'
@@ -26,6 +27,7 @@ function pkg(version:string,notice:BrowserDisclosure=disclosure,rollbackDigest:s
 }
 const v1=pkg('1.0'),v2=pkg('1.1',disclosure,v1.release.descriptor.digest)
 const v3=pkg('1.2',{status:'identified',transfers:[{endpoint:'https://metrics.example/report',categories:['synthetic stats']}]})
+const v4=pkg('1.3')
 const d1=v1.release.descriptor,d2=v2.release.descriptor,d3=v3.release.descriptor
 function wire(releases:ReviewedRelease[],revision=1,revokedDigests:string[]=[],patch:Record<string,unknown>={},privateKey=signing.privateKey,signatureDomain=domain){
   const payload=Buffer.from(JSON.stringify({schemaVersion:1,revision,issuedAt:now,expiresAt:now+86400*7,releases,revokedDigests,...patch}))
@@ -43,7 +45,7 @@ async function fixture(){
     expect(init?.signal).toBeDefined()
     if(offline)throw Error('offline')
     if(url===base+'index.json')return new Response(Uint8Array.from(feed))
-    const p=[v1,v2,v3].find(p=>url===base+'packages/'+p.release.descriptor.digest+'.json')
+    const p=[v1,v2,v3,v4].find(p=>url===base+'packages/'+p.release.descriptor.digest+'.json')
     return p?new Response(Uint8Array.from(bodyOverride??p.bytes)):new Response(null,{status:404})
   })
   const options={source:{baseUrl:base,key:signing.publicKey},engineMajor:45,now:()=>clock,fetcher}
@@ -470,5 +472,112 @@ describe('BE1 main-owned browser extension coordinator',()=>{
     const other=c.command({kind:'setAccount',id,accountId:b,enabled:false}),destructive=c.revokeAccount(b)
     await Promise.all([other,destructive])
     expect(events).toEqual(['close '+a,'reopen '+a,'close '+b,'cancel '+b])
+  })
+})
+
+describe('BE1 real anonymous loopback transport',()=>{
+  type Mode='ok'|'redirect'|'large-header'|'large-stream'|'status'|'hang-headers'|'hang-body'
+  async function transport(){
+    const f=await fixture()
+    let mode:Mode='ok',clock=now,feed:Buffer=index1,redirectHits=0,invalidHeaders=0
+    const redirect=createServer((_req,res)=>{redirectHits++;res.writeHead(200);res.end('forbidden')})
+    const listen=async(server:Server)=>{
+      await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)})
+      const addr=server.address()
+      if(!addr||typeof addr==='string')throw Error('Missing fixture address')
+      return 'http://127.0.0.1:'+addr.port
+    }
+    const remote=await listen(redirect)
+    const server=createServer((req,res)=>{
+      if(req.method!=='GET'||req.headers.cookie||req.headers.authorization||req.headers.referer)invalidHeaders++
+      const isIndex=req.url==='/extensions/index.json'
+      const pkg=[v1,v2,v3].find(p=>req.url==='/extensions/packages/'+p.release.descriptor.digest+'.json')
+      if(!isIndex&&!pkg){res.writeHead(404);res.end();return}
+      const data=isIndex?feed:pkg!.bytes,max=isIndex?browserUpdateLimits.wireBytes:pkg!.release.descriptor.bytes
+      if(mode==='redirect'){res.writeHead(302,{location:remote+'/forbidden'});res.end();return}
+      if(mode==='status'){res.writeHead(503);res.end();return}
+      if(mode==='large-header'){res.writeHead(200,{'content-length':max+1});res.flushHeaders();return}
+      if(mode==='large-stream'){res.writeHead(200,{'transfer-encoding':'chunked'});res.write(Buffer.alloc(max));res.end(Buffer.from('x'));return}
+      if(mode==='hang-headers')return
+      if(mode==='hang-body'){res.writeHead(200,{'transfer-encoding':'chunked'});res.write('{');return}
+      res.writeHead(200,{'content-length':data.length,'content-type':'application/json'});res.end(data)
+    })
+    const origin=await listen(server)
+    const u=await BrowserExtensionUpdates.open(f.root,{source:{baseUrl:origin+'/extensions/',key:signing.publicKey},engineMajor:45,now:()=>clock,allowLoopback:true})
+    return {f,u,setMode:(value:Mode)=>{mode=value},advance:()=>{clock+=61},setFeed:(value:Buffer)=>{feed=value},
+      verify:()=>{expect(redirectHits).toBe(0);expect(invalidHeaders).toBe(0)},
+      close:()=>Promise.all([server,redirect].map(s=>new Promise<void>(resolve=>{s.close(()=>resolve());s.closeAllConnections()})))}
+  }
+  it('rejects actual HTTP redirect, error status, oversized headers and chunked overrun without replacing signed trust',async()=>{
+    const t=await transport()
+    try{
+      expect(await t.u.check()).toBe('fresh')
+      await t.u.stageLatest(id)
+      const before=await readFile(join(t.f.root,'reviewed-index.json'))
+      t.setFeed(index2)
+      for(const mode of ['redirect','status','large-header','large-stream'] as const){
+        t.setMode(mode);t.advance()
+        expect(await t.u.check(true)).toBe('unavailable')
+        expect(t.u.isReviewed(d1)).toBe(true);expect(t.u.isReviewed(d2)).toBe(false)
+        expect(await readFile(join(t.f.root,'reviewed-index.json'))).toEqual(before)
+      }
+      t.setMode('ok');t.advance();expect(await t.u.check(true)).toBe('fresh')
+      for(const mode of ['redirect','large-header','large-stream'] as const){
+        t.setMode(mode)
+        await expect(t.u.stageLatest(id,d1)).rejects.toThrow()
+        await expect(readFile(join(t.f.root,'packages',d2.digest,'bundle.json'))).rejects.toMatchObject({code:'ENOENT'})
+        expect(await t.u.verifyForActivation(d1)).toContain(d1.digest)
+      }
+      t.setMode('ok');expect((await t.u.stageLatest(id,d1)).digest).toBe(d2.digest)
+      t.verify()
+    }finally{await t.close()}
+  },20000)
+  it('aborts actual stalled headers and an unfinished streaming package at the existing 10s transport deadline',async()=>{
+    const t=await transport()
+    try{
+      expect(await t.u.check()).toBe('fresh');await t.u.stageLatest(id)
+      t.setMode('hang-headers');t.advance()
+      const headerStart=performance.now()
+      expect(await t.u.check(true)).toBe('unavailable')
+      expect(performance.now()-headerStart).toBeGreaterThanOrEqual(9000)
+      expect(t.u.isReviewed(d1)).toBe(true)
+      t.setFeed(index2);t.setMode('ok');t.advance();expect(await t.u.check(true)).toBe('fresh')
+      t.setMode('hang-body')
+      const bodyStart=performance.now()
+      await expect(t.u.stageLatest(id,d1)).rejects.toThrow()
+      expect(performance.now()-bodyStart).toBeGreaterThanOrEqual(9000)
+      await expect(readFile(join(t.f.root,'packages',d2.digest,'bundle.json'))).rejects.toMatchObject({code:'ENOENT'})
+      expect(await t.u.verifyForActivation(d1)).toContain(d1.digest)
+      t.setMode('ok');expect((await t.u.stageLatest(id,d1)).digest).toBe(d2.digest)
+      t.verify()
+    }finally{await t.close()}
+  },30000)
+})
+describe('BE1 bounded cache maintenance',()=>{
+  it('never follows a junction/symlink replacing a signed digest directory',async()=>{
+    const f=await fixture(),u=f.service
+    await u.check();await u.stageLatest(id)
+    f.setFeed(index2);f.advance(61);await u.check(true);await u.stageLatest(id,d1)
+    const path=join(f.root,'packages',d1.digest),outside=join(f.root,'sentinel')
+    await rename(path,outside)
+    await symlink(outside,path,process.platform==='win32'?'junction':'dir')
+    expect(await u.pruneUnused(()=>new Set())).toBe(0)
+    expect((await lstat(path)).isSymbolicLink()).toBe(true)
+    expect(await readFile(join(outside,'files','fixture.js'),'utf8')).toBe('// version 1.0')
+    expect(await u.verifyForActivation(d2)).toContain(d2.digest)
+  })
+  it('limits each pass to two historical trees and interlocks concurrent staging and checking',async()=>{
+    const f=await fixture(),u=f.service
+    await u.check();await u.stageLatest(id)
+    f.setFeed(index2);f.advance(61);await u.check(true);await u.stageLatest(id,d1)
+    f.setFeed(index3);f.advance(61);await u.check(true);await u.stageLatest(id,d2)
+    f.setFeed(wire([v1.release,v2.release,v3.release,v4.release],4));f.advance(61);await u.check(true);await u.stageLatest(id,d3)
+    const cleanup=u.pruneUnused(()=>new Set())
+    expect(await u.check(true)).toBe('rate-limited')
+    await expect(u.stageLatest(id)).rejects.toThrow()
+    expect(await cleanup).toBe(2)
+    expect(await u.pruneUnused(()=>new Set())).toBe(1)
+    for(const d of [d1,d2,d3])await expect(readFile(join(f.root,'packages',d.digest,'bundle.json'))).rejects.toMatchObject({code:'ENOENT'})
+    expect(await u.verifyForActivation(v4.release.descriptor)).toContain(v4.release.descriptor.digest)
   })
 })

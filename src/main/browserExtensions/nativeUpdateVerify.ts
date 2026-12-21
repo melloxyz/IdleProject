@@ -149,6 +149,7 @@ export async function verifyBrowserExtensionUpdate(phase:NativeUpdatePhase):Prom
     });syncViews(snapshot)
     const wa=await waitView(a,'1.0.0',prior?'A':''),wb=await waitView(b,'1.0.0',prior?'B':'')
     assert(wa.session!==wb.session&&session.defaultSession.extensions.getAllExtensions().length===0,'distinct partitions')
+    const accountASession=wa.session,accountBSession=wb.session
     await site(wa,'A',!!prior);await site(wb,'B',!!prior)
     if(phase==='check'){
       const before=(await c.command({kind:'list'})).entries[0]
@@ -196,15 +197,56 @@ export async function verifyBrowserExtensionUpdate(phase:NativeUpdatePhase):Prom
       assert(liveViews().get(b.id)?.view.webContents===updatedB,'B unchanged by ordinary preference reopen')
       console.log('BE1 coordinator scheduled signed staging, natural reopen, targeted native revocation before durable await; neighboring B remains active')
       console.log('BE1 voluntary disable automatically reopens exact A after durable settlement; pop-out/pop-in and storage preserved')
-      await c.revokeAccount(b.id);await until(()=>updatedB.isDestroyed()&&manager.canReleaseAccount(b.id),'B destructive revocation')
-      syncViews(snapshot);assert(!liveViews().has(b.id)&&liveViews().get(a.id)?.view.webContents===plainA,'destructive revoke must not recreate')
+      // OAuth-shaped local popup: never a real login, no credential entry.
+      const opened:BrowserWindow[]=[]
+      plainA.once('did-create-window',popup=>opened.push(popup))
+      const authUrl=origin+'/auth/fixture'
+      assert(await plainA.executeJavaScript('window.open('+JSON.stringify(authUrl)+',"synthetic-auth")!==null'),'plain A popup denied')
+      await until(()=>!!opened[0]&&!opened[0].isDestroyed()&&opened[0].webContents.getURL()===authUrl&&!opened[0].webContents.isLoadingMainFrame(),'synthetic auth popup after disable')
+      const popup=opened[0]
+      assert(popup.webContents.session===plainA.session&&popup.webContents.session!==updatedB.session&&popup.webContents.session.extensions.getAllExtensions().length===0,'auth popup partition or extension leak')
+      await site(popup.webContents,'A',true)
+      popup.destroy()
+      console.log('BE1 synthetic auth popup restored after disable, exact A session, no extension')
+      const natural=async(account:Account,old:WebContents)=>{
+        account.status='closed';syncViews(snapshot);await until(()=>old.isDestroyed()&&manager.canReleaseAccount(account.id),'explicit natural reopen')
+        account.status='running';syncViews(snapshot)
+        return waitView(account,'1.1.0',account.name)
+      }
+      const plain=async(account:Account,old:WebContents)=>{
+        await until(()=>{const wc=liveViews().get(account.id)?.view.webContents;return old.isDestroyed()&&!!wc&&!wc.isDestroyed()&&wc.getURL()===account.url&&!wc.isLoadingMainFrame()},'durable plain preference reopen')
+        const wc=liveViews().get(account.id)!.view.webContents
+        assert(wc!==old&&wc.session===(account.id===a.id?accountASession:accountBSession)&&wc.session.extensions.getAllExtensions().length===0,'plain replacement partition')
+        await site(wc,account.name,true);return wc
+      }
+      assert((await c.command({kind:'setAccount',id,accountId:a.id,enabled:true,acknowledgedPolicyDigest:promoted.descriptor.policyDigest})).status==='ok','A regrant')
+      const activeA=await natural(a,plainA)
+      const globalOff=c.command({kind:'setGlobal',id,enabled:false})
+      assert(!liveViews().has(a.id)&&!liveViews().has(b.id),'global off must retire both synchronously')
+      assert((await globalOff).status==='ok','global off durable')
+      const globalA=await plain(a,activeA),globalB=await plain(b,updatedB)
+      console.log('BE1 global disable automatically reopens both exact accounts with isolated persistent storage')
+      assert((await c.command({kind:'setGlobal',id,enabled:true})).status==='ok','global reenable')
+      const reenabledB=await natural(b,globalB)
+      assert(liveViews().get(a.id)?.view.webContents===globalA&&globalA.session.extensions.getAllExtensions().length===0,'global enable must not change A document')
+      const uninstall=c.command({kind:'uninstall',id})
+      assert(!liveViews().has(b.id)&&liveViews().get(a.id)?.view.webContents===globalA,'uninstall only retires affected B')
+      assert((await uninstall).status==='ok','durable uninstall')
+      const uninstalledB=await plain(b,reenabledB)
+      console.log('BE1 uninstall reopens only affected B; A remains same plain document')
+      assert((await c.command({kind:'install',id})).status==='ok','reinstall from reviewed cache')
+      assert((await c.command({kind:'setGlobal',id,enabled:true})).status==='ok','reinstall global enable')
+      assert((await c.command({kind:'setAccount',id,accountId:b.id,enabled:true,acknowledgedPolicyDigest:promoted.descriptor.policyDigest})).status==='ok','reinstall B grant')
+      const finalB=await natural(b,uninstalledB)
+      await c.revokeAccount(b.id);await until(()=>finalB.isDestroyed()&&manager.canReleaseAccount(b.id),'B destructive revocation')
+      syncViews(snapshot);assert(!liveViews().has(b.id)&&liveViews().get(a.id)?.view.webContents===globalA,'destructive revoke must not recreate')
       console.log('BE1 destructive revocation does not auto-reopen')
     }
     assert(requests===(phase==='check'?3:2)&&!badRequest,'anonymous exact feed and package requests')
     await flushAll()
     c.pause();destroyAllViews();await until(()=>manager.idle(),'all native update views retired');setBrowserExtensionLifecycle(null)
     if(proof)await writeFile(join(dirname(profile),'update-seed.json'),JSON.stringify(proof),{flag:'wx'})
-    const result={ok:true,phase,engine:process.versions.electron,accountIsolation:true,persistentSite:true,persistentExtension:true,anonymousRequests:requests,version:phase==='seed'?'1.0.0':'1.1.0',independentReopen:phase==='check',signedRollback:phase==='check'&&injectedFailure,ownedCleanup:phase==='check',preferenceReopen:phase==='check'}
+    const result={ok:true,phase,engine:process.versions.electron,accountIsolation:true,persistentSite:true,persistentExtension:true,anonymousRequests:requests,version:phase==='seed'?'1.0.0':'1.1.0',independentReopen:phase==='check',signedRollback:phase==='check'&&injectedFailure,ownedCleanup:phase==='check',preferenceReopen:phase==='check',authPopup:phase==='check',globalUninstall:phase==='check'}
     await writeFile(join(profile,'browser-extension-update-'+phase+'.json'),JSON.stringify(result),{flag:'wx'})
     console.log('BE1 update native: '+JSON.stringify(result))
   }finally{

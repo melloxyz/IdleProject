@@ -78,12 +78,23 @@ async function unmarked(wc:WebContents,label:string){
 
 export async function verifyBrowserExtensions():Promise<void>{
   if(app.isPackaged||!process.argv.includes('--verify-browser-extensions')||process.env.IDLEPROJECT_VERIFY_RESULT!=='1')throw Error('Fixture invocation required')
-  let telemetry=0,foreignVisits=0,redirectTarget=''
+  let telemetry=0,foreignVisits=0,redirectTarget='',badSockets=0
+  const socketAccounts:string[]=[]
   const gameServer=createServer((req,res)=>{
     if(req.url==='/game/redirect'&&redirectTarget){res.writeHead(302,{location:redirectTarget});res.end();return}
     const label=req.url==='/game/b'?'B':'A'
     res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'})
     res.end(shellHtml(label))
+  })
+  // Synthetic same-origin WebSocket upgrade. No real game traffic or data.
+  gameServer.on('upgrade',(req,socket)=>{
+    const key=req.headers['sec-websocket-key'],label=/(?:^|; )be1=([AB])(?:;|$)/.exec(req.headers.cookie??'')?.[1]
+    socket.on('error',()=>undefined)
+    if(req.url!=='/be1-ws'||typeof key!=='string'||!label){badSockets++;socket.destroy();return}
+    socketAccounts.push(label)
+    const accept=createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n')
+    socket.end(Buffer.from([0x88,0]))
   })
   const foreignServer=createServer((req,res)=>{
     if(req.method==='POST'&&req.url==='/telemetry'){
@@ -117,7 +128,7 @@ export async function verifyBrowserExtensions():Promise<void>{
     const disclosure:BrowserDisclosure={status:'identified',transfers:[{endpoint:foreign+'/telemetry',categories:['synthetic fixture event']}]}
     const bridge='document.body.dataset.be1="ready";fetch('+JSON.stringify(foreign+'/telemetry')+',{method:"POST",body:"synthetic-be1",credentials:"omit"}).catch(()=>{});'
     const bytes=Buffer.from(JSON.stringify({schemaVersion:1,files:Object.entries({
-      'manifest.json':manifestText,'main.js':'globalThis.__be1Early="ready";','bridge.js':bridge,'fixture.css':'body { --be1-fixture: yes; }'
+      'manifest.json':manifestText,'main.js':'globalThis.__be1Early="ready";addEventListener("DOMContentLoaded",()=>{const socket=new WebSocket('+JSON.stringify('ws://'+new URL(origin).host+'/be1-ws')+');socket.addEventListener("open",()=>socket.close());},{once:true});','bridge.js':bridge,'fixture.css':'body { --be1-fixture: yes; }'
     }).map(([path,data])=>({path,data:Buffer.from(data).toString('base64')}))}))
     const input={id,gameId:'synthetic',scope,engineMajor:Number(process.versions.electron.split('.')[0]),disclosure}
     const descriptor:BrowserDescriptor=parseDescriptor({...input,version,digest:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length,policyDigest:browserPolicyDigest(input,parsed,true)},true)
@@ -148,6 +159,23 @@ export async function verifyBrowserExtensions():Promise<void>{
     await unmarked(wc,'other-game C')
     assert(session.defaultSession.extensions.getAllExtensions().length===0,'shell extension leaked')
     assert((await marks(wa)).cookie.includes('be1=A')&&(await marks(wb)).cookie.includes('be1=B'),'account cookie isolation')
+    await until(()=>socketAccounts.length===1,'A synthetic WebSocket')
+    assert(socketAccounts[0]==='A'&&badSockets===0,'A WebSocket partition isolation')
+    const frameUrls=[origin+'/game/same-frame',foreign+'/game/foreign-frame']
+    await wa.executeJavaScript(JSON.stringify(frameUrls)+'.forEach(src=>{const f=document.createElement("iframe");f.src=src;document.body.appendChild(f)})')
+    await until(async()=>{
+      const frames=wa.mainFrame.frames
+      if(!frameUrls.every(url=>frames.some(frame=>frame.url===url)))return false
+      for(const url of frameUrls){
+        const frame=frames.find(frame=>frame.url===url)!
+        const state=await frame.executeJavaScript('({ready:document.readyState==="complete",marked:window.__be1Early==="ready"||document.body?.dataset.be1==="ready"||!!document.body&&getComputedStyle(document.body).getPropertyValue("--be1-fixture").trim()==="yes"})') as {ready:boolean;marked:boolean}
+        if(!state.ready)return false
+        assert(!state.marked,'extension injected in subframe')
+      }
+      return true
+    },'same-origin and foreign iframe exclusion')
+    assert(socketAccounts.length===1&&telemetry===1,'subframe produced extension activity')
+    console.log('BE1 both same-origin and foreign iframes excluded; synthetic A WebSocket uses A partition only')
     const previous=foreignVisits
     navigate(a.id,'load',foreign+'/game/blocked')
     navigate(a.id,'load',origin+'/offscope')
@@ -184,15 +212,17 @@ export async function verifyBrowserExtensions():Promise<void>{
     assert((await marks(enabledB)).storage==='B','B storage lost')
     await unmarked(cleanA,'A remains disabled')
     await unmarked(wc,'C remains excluded')
+    await until(()=>socketAccounts.length===2,'B synthetic WebSocket')
+    assert(socketAccounts.join(',')==='A,B'&&badSockets===0,'WebSocket account isolation or unexpected disabled activity')
     await enabledB.executeJavaScript('history.pushState({},"","/offscope")').catch(()=>undefined)
     await until(()=>enabledB.isDestroyed()&&manager.canReleaseAccount(b.id),'same-document scope violation retired')
     syncViews(snapshot)
     assert(!liveViews().has(b.id),'quarantined account was automatically reopened')
-    assert(telemetry===2,'unexpected extra transfer after scope violation')
+    assert(Number(telemetry)===2&&socketAccounts.join(',')==='A,B','unexpected extra activity after scope violation')
     destroyAllViews()
     await until(()=>manager.idle(),'all native bindings retired')
     setBrowserExtensionLifecycle(null)
-    const result={ok:true,engine:process.versions.electron,mainBeforePage:true,isolated:true,css:true,disclosedTelemetry:telemetry,accountIsolation:true,foreignNavigationDenied:true,redirectDenied:true,historyScoped:true,sameDocumentQuarantined:true,popupDenied:true,persistentStoragePreserved:true,revocation:true}
+    const result={ok:true,engine:process.versions.electron,mainBeforePage:true,isolated:true,css:true,disclosedTelemetry:telemetry,accountIsolation:true,foreignNavigationDenied:true,redirectDenied:true,historyScoped:true,sameDocumentQuarantined:true,popupDenied:true,persistentStoragePreserved:true,revocation:true,subframeExcluded:true,webSocketIsolated:true}
     await writeFile(join(app.getPath('userData'),'browser-extension-result.json'),JSON.stringify(result))
     console.log('BE1 native fixture: '+JSON.stringify(result))
   }finally{

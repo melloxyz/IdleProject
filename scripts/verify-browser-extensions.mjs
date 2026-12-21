@@ -23,7 +23,7 @@ try{
     const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',resolve)})
     if(timedOut||code!==0)throw Error('Browser extension fixture exit: '+code+' timeout='+timedOut)
     const result=JSON.parse(await readFile(join(profile,'browser-extension-result.json'),'utf8'))
-    for(const key of ['ok','mainBeforePage','isolated','css','accountIsolation','foreignNavigationDenied','redirectDenied','historyScoped','sameDocumentQuarantined','popupDenied','persistentStoragePreserved','revocation'])if(result[key]!==true)throw Error('Missing native evidence: '+key)
+    for(const key of ['ok','mainBeforePage','isolated','css','accountIsolation','foreignNavigationDenied','redirectDenied','historyScoped','sameDocumentQuarantined','popupDenied','persistentStoragePreserved','revocation','subframeExcluded','webSocketIsolated'])if(result[key]!==true)throw Error('Missing native evidence: '+key)
     if(result.disclosedTelemetry!==2)throw Error('Unexpected fixture transfer count')
     console.log(JSON.stringify(result))
     ok=true
