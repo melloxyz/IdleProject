@@ -63,7 +63,19 @@ export async function measureCompanionSustained({win,run,state,until,pcClick,ope
       for(let i=0;i<125;i++){
         await wait(1000)
         const payload=collectMetrics(liveViews(),metricOptions)
-        assert.ok(payload.measurement?.coverage.cpuComplete!==false && payload.aggregate.cpu!==null && payload.aggregate.memoryBytes!==null,'Incomplete Companion measurement')
+        const { measurement, aggregate } = payload
+        if (measurement.coverage.cpuComplete === false || aggregate.cpu === null || aggregate.memoryBytes === null) {
+          const diagnostic = {
+            phase: name,
+            sample: i + 1,
+            state: measurement.state,
+            gap: measurement.gap,
+            coverage: measurement.coverage,
+            missingCpuTypes: measurement.processes.filter(row => row.cpu === null).map(row => row.type),
+            aggregateAvailable: { cpu: aggregate.cpu !== null, memory: aggregate.memoryBytes !== null }
+          }
+          assert.fail('Incomplete Companion measurement: ' + JSON.stringify(diagnostic))
+        }
         win.webContents.send('idleproject:metrics',payload)
         const t0=performance.now()
         const snapshot=await state()
