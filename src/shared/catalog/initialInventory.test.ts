@@ -7,8 +7,21 @@ import { validateCatalogPublication,assertCatalogRevision } from './publication'
 import { categoryLabel } from './hubView'
 import { LOCALES } from '../types'
 import { IMAGE_LIMIT } from '../../main/catalog/disk'
+import { gameAccountPolicy } from '../gameAccountPolicy'
 
 describe('publishable catalog inventory',()=>{
+  it('features the three official games with separate referral URLs and known local policies',()=>{
+    const catalog=parseCatalog(readFileSync('catalog/games.json','utf8'))
+    expect(catalog.entries.map(entry=>[entry.id,entry.enabled,entry.featuredOrder])).toEqual([
+      ['pokeidle-io',true,1],['pokeafk-io',true,2],['idle-poke-moon',true,3]
+    ])
+    for (const entry of catalog.entries) {
+      expect(new URL(entry.canonicalUrl).search).toBe('')
+      expect(entry.referral?.url).not.toBe(entry.canonicalUrl)
+      expect(gameAccountPolicy(entry.canonicalUrl)?.terms).toBeTruthy()
+    }
+    expect(catalog.entries[2].referral?.url).toBe('https://idlepokemoon.com.br/login?ref=SP7LFLU')
+  })
   it('validates every reviewed listing and actual bundled raster, independently of inventory size or referral choices',()=>{
     const root=realpathSync('catalog/assets')
     const next=parseCatalog(readFileSync('catalog/games.json','utf8'))

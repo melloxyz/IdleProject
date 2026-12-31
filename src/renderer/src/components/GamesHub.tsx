@@ -8,6 +8,7 @@ import { ArtworkQueue } from '@shared/catalog/artworkQueue'
 import { catalogSections, hubCategoryKeys, hubText, categoryLabel } from '@shared/catalog/hubView'
 import { localizedText } from '@shared/catalog/search'
 import { matchCatalogTabs } from '@shared/catalog/matching'
+import { gameAccountPolicy } from '@shared/gameAccountPolicy'
 import type { CatalogEntry } from '@shared/catalog/types'
 import type { CatalogSnapshot, CatalogRefreshMode } from '@shared/catalog/status'
 import type { Locale } from '@shared/types'
@@ -78,6 +79,7 @@ function Artwork({ entry, eager = false, locale }: { entry: CatalogEntry; eager?
 function GameDetails({ entry, revision, locale, onBack, match }: { entry: CatalogEntry; revision: number; locale: Locale; onBack: () => void; match: ReturnType<typeof matchCatalogTabs> }) {
   const h = (key: Parameters<typeof hubText>[1]) => hubText(locale,key)
   const hasReferral = Boolean(entry.referral)
+  const policy = gameAccountPolicy(entry.canonicalUrl)
   const launch = (referral: boolean) => useAppStore.getState().setDialog({id:'catalog-launch',entry,revision,referral})
   return <section data-game-details aria-label={h('details')} className="flex min-w-0 flex-col gap-5">
     <div className="flex items-center justify-between gap-2">
@@ -102,6 +104,11 @@ function GameDetails({ entry, revision, locale, onBack, match }: { entry: Catalo
           <p className="break-words text-sm leading-relaxed text-muted">{localizedText(entry.description,locale)}</p>
         </div>
         {entry.tags.length ? <div className="flex flex-wrap gap-1.5" aria-label={h('gameTags')}>{entry.tags.map(tag=><span key={tag} className="rounded-md bg-field px-2 py-1 text-[11px] text-muted">{tag}</span>)}</div> : null}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" data-primary-game-link onClick={()=>launch(false)} className="flex min-h-10 items-center justify-center gap-2 rounded-xl bg-foreground px-4 text-sm font-semibold text-background transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-ink"><Play className="size-4 shrink-0" aria-hidden="true"/>{h('playOfficial')}</button>
+          {policy ? <a data-game-terms href={policy.terms} target="_blank" rel="noopener noreferrer" className="flex min-h-10 items-center justify-center gap-2 rounded-xl border border-hairline px-3 text-center text-sm font-medium hover:bg-canvas focus-visible:outline-2 focus-visible:outline-ink">{h('gameTerms')}<ArrowUpRight className="size-4 shrink-0" aria-hidden="true"/></a> : null}
+          {hasReferral ? <button type="button" data-referral-game-link onClick={()=>launch(true)} className="min-h-10 rounded-xl border border-hairline px-3 text-sm font-medium hover:bg-canvas focus-visible:outline-2 focus-visible:outline-ink">{h('supportAction')}</button> : null}
+        </div>
       </div>
     </div>
     <div className="hub-detail-panels">
@@ -114,8 +121,6 @@ function GameDetails({ entry, revision, locale, onBack, match }: { entry: Catalo
           </div>
         </div>
         {entry.referral ? <p className="break-words text-xs leading-relaxed text-muted">{localizedText(entry.referral.disclosure,locale)}</p> : null}
-        <button type="button" data-primary-game-link onClick={()=>launch(hasReferral)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-foreground px-4 py-3 text-center text-sm font-semibold text-background transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-ink"><Play className="size-4 shrink-0" aria-hidden="true"/>{h(hasReferral?'supportAction':'visit')}</button>
-        {hasReferral ? <button type="button" data-official-game-link onClick={()=>launch(false)} className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-center text-xs font-medium text-muted underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ink">{h('launchNoReferral')}</button> : null}
         {match.visible.length || match.archived.length ? <button type="button" data-existing-game-link onClick={()=>useAppStore.getState().setDialog({id:'catalog-open',entry,revision})} className="flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-hairline px-3 py-2 text-sm font-medium transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-ink"><Library className="size-4" aria-hidden="true"/>{h('workspaceOpen')}</button>:null}
         <p className="text-center text-[11px] leading-relaxed text-muted">{h('launchNotice')}</p>
         {entry.referral ? <details className="border-t border-hairline pt-3 text-xs"><summary className="cursor-pointer font-medium text-muted">{h('supportDisclosure')}</summary><p className="mt-2 break-all select-text text-muted">{entry.referral.url}</p></details> : null}
@@ -124,6 +129,12 @@ function GameDetails({ entry, revision, locale, onBack, match }: { entry: Catalo
       <section data-game-info aria-label={h('gameInfo')} className="min-w-0 rounded-2xl border border-hairline p-5">
         <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold"><Info className="size-4" aria-hidden="true"/>{h('gameInfo')}</h3>
         <dl className="space-y-3 text-xs">
+          {policy ? <div data-game-account-policy>
+            <dt className="mb-1 font-medium">{h('gameAccountPolicy')}</dt>
+            <dd className="text-muted">{h(policy.accountLimit === undefined ? 'gameSessionPolicy' : 'gameConfiguredPolicy')
+              .replace('{sessions}', String(policy.limit)).replace('{accounts}', String(policy.accountLimit))}</dd>
+            {policy.singlePage ? <dd className="mt-1 text-muted">{h('gameSinglePage')}</dd> : null}
+          </div> : null}
           <div><dt className="mb-1 font-medium">{h('official')}</dt><dd className="break-all select-text text-muted">{entry.canonicalUrl}</dd></div>
           <div className="border-t border-hairline pt-3"><dt className="mb-1 font-medium">{h('reviewed')}</dt><dd className="text-muted">{entry.reviewedAt}</dd></div>
           <div className="border-t border-hairline pt-3"><dt className="mb-1 font-medium">{h('source')}</dt>{entry.sources.map(source=><dd key={source} className="mt-1 break-all select-text text-muted">{source}</dd>)}</div>
@@ -221,14 +232,14 @@ export function GamesHub() {
         </div>
         {sections.partners.length > 0 ? <section aria-label={h('partners')}><div className="mb-3"><h2 className="flex items-center gap-2 text-sm font-semibold"><Handshake className="size-4" />{h('partners')}</h2><p className="mt-1 text-xs text-muted">{h('partnerInfo')}</p></div><div className="hub-grid">{sections.partners.map(entry=><GameCard key={entry.id} entry={entry} locale={locale} match={match(entry)} onOpen={()=>openDetails(entry)} />)}</div></section> : null}
         {sections.featured.length > 0 ? <section><h2 className="mb-3 flex items-center gap-2 text-sm font-semibold"><Star className="size-4" />{h('featured')}</h2><div className="hub-grid">{sections.featured.map(entry=><GameCard key={entry.id} entry={entry} locale={locale} match={match(entry)} onOpen={()=>openDetails(entry)} />)}</div></section> : null}
-        <section aria-label={h('all')}>
+        {(!sections.all.length || sections.all.length > sections.featured.length) ? <section aria-label={h('all')}>
           <h2 className="mb-3 text-sm font-semibold">{h('all')} <span className="ml-1 font-normal text-muted">{sections.all.length}</span></h2>
           {sections.all.length ? <div className="hub-grid">{sections.all.map(entry=><GameCard key={entry.id} entry={entry} locale={locale} match={match(entry)} onOpen={()=>openDetails(entry)} />)}</div> :
             <div className="flex min-h-52 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-hairline px-5 text-center">
               <Gamepad2 className="size-9 text-muted" /><p className="text-sm font-medium">{busy && !data ? h('loading') : !data ? h('catalogUnavailable') : query || effectiveCategory ? h('noResults') : h('empty')}</p>
               <p className="text-xs text-muted">{h('manualHint')}</p><Button size="sm" variant="secondary" onPress={manual}><Plus className="size-4" />{h('manual')}</Button>
             </div>}
-        </section>
+        </section> : null}
         <CommunityPanel locale={locale}/>
       </>}
     </div>
@@ -262,7 +273,6 @@ function GameCard({entry,locale,match,onOpen}:{entry:CatalogEntry;locale:Locale;
     <Artwork key={entry.id+JSON.stringify(entry.image)} entry={entry} locale={locale}/>
     <div className="space-y-1.5 px-1 py-2">
       <p className="truncate text-sm font-semibold">{entry.name}</p>
-      {entry.referral ? <span className="inline-flex rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium text-muted">{hubText(locale,'referralBadge')}</span> : null}
       {entry.partner ? <span className="inline-flex rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium text-muted">{hubText(locale,entry.partner.paid?'sponsored':'partner')}</span> : null}
       <p className="flex items-center gap-1 truncate text-xs text-muted"><Globe className="size-3 shrink-0" />{new URL(entry.canonicalUrl).hostname}</p>
       <p className="line-clamp-2 break-words text-xs text-muted">{localizedText(entry.description,locale)}</p>
