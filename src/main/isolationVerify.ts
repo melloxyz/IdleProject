@@ -1,5 +1,8 @@
+import assert from 'node:assert/strict'
 import { BrowserWindow, app, session } from 'electron'
 import { partitionForAccount } from '@shared/partition'
+import { guardGameSession } from './gameSessionPolicy'
+import { configureGameContents } from './securityPolicy'
 
 function htmlPage(): Response {
   const body = `<!doctype html>
@@ -38,6 +41,57 @@ async function loadIsolated(accountId: string): Promise<BrowserWindow> {
   })
   await win.loadURL('idleproject-iso://probe/')
   return win
+}
+
+async function verifyGameSessionLimits(): Promise<void> {
+  const moon = 'https://idlepokemoon.com.br/login'
+  const afk = 'https://pokeafk.io/'
+  const redirect = 'https://fixture.invalid/redirect'
+  const windows: BrowserWindow[] = []
+  const denials: string[] = []
+  let moonResponses = 0
+
+  function create(accountId: string): BrowserWindow {
+    const ses = session.fromPartition(partitionForAccount(accountId))
+    ses.protocol.handle('https', ({ url }) => {
+      if (url === redirect) return Response.redirect(moon)
+      if (url === moon) moonResponses++
+      return new Response('<title>Session policy fixture</title>', { headers: { 'content-type': 'text/html' } })
+    })
+    const win = new BrowserWindow({
+      show: false,
+      webPreferences: { session: ses, sandbox: true, nodeIntegration: false, contextIsolation: true }
+    })
+    windows.push(win)
+    const allow = guardGameSession(accountId, win.webContents, error => denials.push(error.kind))
+    configureGameContents(win.webContents, 'Session policy fixture', () => win, allow)
+    return win
+  }
+
+  try {
+    const first = create('verify-limit-a')
+    const second = create('verify-limit-b')
+    const third = create('verify-limit-c')
+    const fourth = create('verify-limit-d')
+    await Promise.all([first.loadURL(moon), second.loadURL(moon), third.loadURL(moon)])
+    assert.equal(moonResponses, 3)
+    await assert.rejects(fourth.loadURL(moon))
+    assert.deepEqual(denials, ['sessions'])
+    await assert.rejects(fourth.loadURL(redirect))
+    assert.equal(denials.at(-1), 'sessions')
+    assert.equal(moonResponses, 3)
+
+    await first.loadURL(afk)
+    const deniedPopup: unknown = await first.webContents.executeJavaScript(
+      `window.open(${JSON.stringify(afk)}) === null`, true
+    )
+    assert.equal(deniedPopup, true)
+    assert.equal(denials.at(-1), 'page')
+    await fourth.loadURL(moon)
+    assert.equal(moonResponses, 4)
+  } finally {
+    for (const win of windows) if (!win.isDestroyed()) win.destroy()
+  }
 }
 
 export async function verifyIsolation(): Promise<number> {
@@ -79,6 +133,8 @@ export async function verifyIsolation(): Promise<number> {
     console.error('storage isolation failed', { readA, readB })
     return 1
   }
+
+  await verifyGameSessionLimits()
 
   console.log(
     JSON.stringify(

@@ -12,16 +12,22 @@ export function configureSessionPolicy(ses: Session, game: boolean): void {
 }
 
 /** Apply to game views and recursively to their popups, never to the privileged shell. */
-export function configureGameContents(contents: WebContents, title: string, parent: () => BrowserWindow | null, popup = false): void {
+export function configureGameContents(
+  contents: WebContents,
+  title: string,
+  parent: () => BrowserWindow | null,
+  allow: (target: WebContents, url: string, opening?: boolean) => boolean,
+  popup = false
+): void {
   contents.on('will-frame-navigate', (event) => {
-    if (!isGameNavigation(event.url, popup, !event.isMainFrame)) event.preventDefault()
+    if (!isGameNavigation(event.url, popup, !event.isMainFrame) || (event.isMainFrame && !allow(contents, event.url))) event.preventDefault()
   })
   contents.on('will-redirect', (event) => {
-    if (!isGameNavigation(event.url, popup, !event.isMainFrame)) event.preventDefault()
+    if (!isGameNavigation(event.url, popup, !event.isMainFrame) || (event.isMainFrame && !allow(contents, event.url))) event.preventDefault()
   })
   contents.on('will-attach-webview', (event) => event.preventDefault())
   contents.setWindowOpenHandler((details) => {
-    if (!isGameNavigation(details.url, true)) return { action: 'deny' }
+    if (!isGameNavigation(details.url, true) || !allow(contents, details.url, true)) return { action: 'deny' }
     return {
       action: 'allow',
       overrideBrowserWindowOptions: {
@@ -41,7 +47,14 @@ export function configureGameContents(contents: WebContents, title: string, pare
       }
     }
   })
-  contents.on('did-create-window', (window) => {
-    configureGameContents(window.webContents, title, parent, true)
+  contents.on('did-create-window', (window, details) => {
+    if (!allow(window.webContents, details.url)) {
+      window.destroy()
+      return
+    }
+    configureGameContents(window.webContents, title, parent, allow, true)
+    const close = () => { if (!window.isDestroyed()) window.destroy() }
+    contents.once('destroyed', close)
+    window.once('closed', () => contents.removeListener('destroyed', close))
   })
 }

@@ -8,6 +8,8 @@ import { recordDiagnostic } from './diagnostics'
 import { configureGameContents, configureSessionPolicy } from './securityPolicy'
 import type { Account, NavigationState, Rect, StageReport, WorkspaceSnapshot } from '@shared/types'
 import { attachAccountLoop } from './accountLoop'
+import { GameAccountLimit } from '@shared/gameAccountPolicy'
+import { checkGameSession, guardGameSession, reserveGameSession } from './gameSessionPolicy'
 
 type LiveView = {
   accountId: string
@@ -75,6 +77,7 @@ let onCrash: ((accountId: string) => void) | null = null
 let onLoadFailure: ((accountId: string) => void) | null = null
 let onLoadSuccess: ((accountId: string) => void) | null = null
 let onSessionChanged: ((accountId: string, url?: string) => void) | null = null
+let onGameLimit: ((limit: GameAccountLimit) => void) | null = null
 
 function loadFailed(accountId: string, code?: number): void {
   recordDiagnostic('game-load-failed', code)
@@ -82,6 +85,7 @@ function loadFailed(accountId: string, code?: number): void {
 }
 
 function loadGame(accountId: string, contents: WebContents, url: string): void {
+  reserveGameSession(accountId, contents, url)
   void contents.loadURL(url).catch((error: unknown) => {
     if (!contents.isDestroyed() && typeof (error as { errno?: unknown })?.errno !== 'number') loadFailed(accountId)
   })
@@ -120,7 +124,8 @@ function touch(accountId: string): void {
 }
 
 function attachSessionHandlers(account: Account, contents: WebContents): void {
-  configureGameContents(contents, account.name, () => chromeWindow)
+  const allow = guardGameSession(account.id, contents, error => onGameLimit?.(error))
+  configureGameContents(contents, account.name, () => chromeWindow, allow)
 
   const current=()=>live.get(account.id)?.view.webContents===contents && !contents.isDestroyed()
   contents.on('did-start-navigation', details => { if(details.isMainFrame && current()) onSessionChanged?.(account.id) })
@@ -157,6 +162,8 @@ function attachSessionHandlers(account: Account, contents: WebContents): void {
 }
 
 function createView(account: Account, initialUrl?: string): LiveView {
+  const firstUrl = initialUrl ?? account.url
+  checkGameSession(account.id, firstUrl)
   const ses = session.fromPartition(partitionForAccount(account.id), { cache: true })
   rememberCacheSession(account.id, ses)
   configureSessionPolicy(ses, true)
@@ -193,7 +200,6 @@ function createView(account: Account, initialUrl?: string): LiveView {
       zoomFactor: account.zoomFactor
     }
     live.set(account.id, item)
-    const firstUrl=initialUrl ?? account.url
     if (isWebUrl(firstUrl)) loadGame(account.id, view.webContents, firstUrl)
     return item
   } catch(error) {
@@ -233,6 +239,7 @@ export function setViewCallbacks(callbacks: {
   loadFailure?: (accountId: string) => void
   loadSuccess?: (accountId: string) => void
   sessionChanged?: (accountId: string, url?: string) => void
+  gameLimit?: (limit: GameAccountLimit) => void
 }): void {
   onNavigation = callbacks.navigation ?? null
   onActivity = callbacks.activity ?? null
@@ -240,6 +247,7 @@ export function setViewCallbacks(callbacks: {
   onLoadFailure = callbacks.loadFailure ?? null
   onLoadSuccess = callbacks.loadSuccess ?? null
   onSessionChanged = callbacks.sessionChanged ?? null
+  onGameLimit = callbacks.gameLimit ?? null
 }
 
 export function liveViews(): Map<string, LiveView> {
@@ -284,10 +292,11 @@ export function applyStage(report: StageReport): void {
   }
 }
 
-export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap<string,string>, launchTarget?: string): string | undefined {
+export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap<string,string>, launchTarget?: string): { failed?: string; blocked: string[] } {
   let failed: string | undefined
+  const blocked: string[] = []
   if (!chromeWindow || chromeWindow.isDestroyed()) {
-    return
+    return { blocked }
   }
   const wanted = new Set(
     Object.values(snapshot.accounts)
@@ -316,6 +325,11 @@ export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap
           try { chromeWindow.contentView.removeChildView(item.view) }
           finally { if(!item.view.webContents.isDestroyed()) item.view.webContents.close({waitForBeforeUnload:false}) }
         }
+        if (error instanceof GameAccountLimit) {
+          blocked.push(account.id)
+          onGameLimit?.(error)
+          continue
+        }
         if(account.id!==launchTarget) throw error
         failed=account.id
         continue
@@ -343,7 +357,7 @@ export function syncViews(snapshot: WorkspaceSnapshot, initialUrls?: ReadonlyMap
   if (latestStage) {
     applyStage(latestStage)
   }
-  return failed
+  return { failed, blocked }
 }
 
 export function restartView(account: Account): void {
@@ -357,28 +371,35 @@ export function restartView(account: Account): void {
   if (latestStage) applyStage(latestStage)
 }
 
-export function navigate(accountId: string, command: 'back' | 'forward' | 'reload' | 'home' | 'load', url?: string): void {
+export function navigate(accountId: string, command: 'back' | 'forward' | 'reload' | 'home' | 'load', url?: string): boolean {
   const item = live.get(accountId)
   if (!item || item.crashed || item.view.webContents.isDestroyed()) {
-    return
+    return false
   }
   const contents = item.view.webContents
-  if (command === 'back' && contents.navigationHistory.canGoBack()) {
-    contents.navigationHistory.goBack()
-    return
-  }
-  if (command === 'forward' && contents.navigationHistory.canGoForward()) {
-    contents.navigationHistory.goForward()
-    return
-  }
-  if (command === 'reload') {
-    contents.reload()
-    return
-  }
-  if (command === 'home' || command === 'load') {
-    if (url && isWebUrl(url)) {
+  const history = contents.navigationHistory
+  try {
+    if (command === 'reload') {
+      const current = contents.getURL()
+      if (!isWebUrl(current)) return false
+      reserveGameSession(accountId, contents, current)
+      contents.reload()
+    } else if (command === 'back' || command === 'forward') {
+      const offset = command === 'back' ? -1 : 1
+      if (!history.canGoToOffset(offset)) return false
+      const target = history.getEntryAtIndex(history.getActiveIndex() + offset)
+      if (!target || !isWebUrl(target.url)) return false
+      reserveGameSession(accountId, contents, target.url)
+      history.goToOffset(offset)
+    } else {
+      if (!url || !isWebUrl(url)) return false
       loadGame(accountId, contents, url)
     }
+    return true
+  } catch (error) {
+    if (!(error instanceof GameAccountLimit)) throw error
+    onGameLimit?.(error)
+    return false
   }
 }
 

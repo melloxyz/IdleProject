@@ -36,6 +36,7 @@ import type { UpdateCommand } from '@shared/updateStatus'
 import type { WorkspaceSnapshot } from '@shared/types'
 import { normalizeUrl } from '@shared/urls'
 import { accountIdsToWipe, applyAction, emptySnapshot, exportGameList, exportMetadata, gameListImportActions, type WorkspaceAction } from '@shared/workspace'
+import { GameAccountLimit } from '@shared/gameAccountPolicy'
 import { attachAccountLoop, bindAccountLoop } from './accountLoop'
 import { verifyIsolation } from './isolationVerify'
 import { verifyExtensionRegistry } from './extensions/registryVerify'
@@ -198,6 +199,22 @@ let snapshot: WorkspaceSnapshot = emptySnapshot()
 function showDiagnostic(key:MessageKey,event:DiagnosticEvent):void {
   dialog.showErrorBox('IdleProject',t(snapshot.locale,key)+' ('+diagnosticDefinition(event)?.id+')')
 }
+let gameLimitDialog = false
+function showGameLimit(error: GameAccountLimit): void {
+  const window = mainWindow
+  if (verifying || gameLimitDialog || !window || window.isDestroyed()) return
+  const { game, kind, count } = error
+  const locale = snapshot.locale
+  const message = t(locale, kind === 'page' ? 'gameProfileLimit' : 'gameAccountLimit')
+    .replace('{game}', game.name).replace('{count}', String(count)).replace('{limit}', String(error.limit))
+  gameLimitDialog = true
+  void dialog.showMessageBox(window, {
+    type: 'info', title: 'IdleProject', message,
+    buttons: [t(locale, 'cancel'), t(locale, 'gameLimitTerms')], defaultId: 0, cancelId: 0
+  }).then(({ response }) => {
+    if (response === 1) return shell.openExternal(game.terms)
+  }).catch(() => recordDiagnostic('external-open-failed')).finally(() => { gameLimitDialog = false })
+}
 let extensionCenter: ExtensionCenter | undefined
 let marketplace:MarketplaceCatalogService|undefined
 let marketplaceTrustState:string|null=null
@@ -304,7 +321,8 @@ function recoverGame(id: string): void {
     const account = snapshot.accounts[id]
     if (quitPending || account?.status !== 'running' || liveViews().get(id) !== failed) return
     if (importing) { gameTimers.set(id, setTimeout(retry, 250)); return }
-    try { restartView(account) } catch {
+    try { restartView(account) } catch (error) {
+      if (error instanceof GameAccountLimit) showGameLimit(error)
       recordDiagnostic('game-retry-exhausted')
       commit({ type: 'account/setStatus', id, status: 'closed' })
       sendIssue('game-retry-exhausted')
@@ -318,6 +336,7 @@ function installViewCallbacks(): void {
   const economy=new EconomyDefaults()
   const economyContents=new Map<string,WebContents>()
   setViewCallbacks({
+    gameLimit: showGameLimit,
     sessionChanged: (id,url) => {
       extensionCenter?.sessionChanged(id,url)
       const prior=economyContents.get(id)
@@ -395,7 +414,8 @@ function applyDispatchEffects(action: WorkspaceAction, before: WorkspaceSnapshot
 
 function afterSnapshotWrite(initialUrls?: ReadonlyMap<string,string>, launchTarget?: string): void {
   pruneRecovery()
-  const failed = syncViews(snapshot,initialUrls,launchTarget)
+  const { failed, blocked } = syncViews(snapshot,initialUrls,launchTarget)
+  for (const id of blocked) snapshot = applyAction(snapshot, { type: 'account/setStatus', id, status: 'closed' })
   if (failed) {
     // Preserve the account and its partition, but make its closed state explicit.
     snapshot=applyAction(snapshot,{type:'account/setStatus',id:failed,status:'closed'})
@@ -412,29 +432,29 @@ function commitAll(actions: WorkspaceAction[], initialUrls?: ReadonlyMap<string,
   if (actions.length === 0 || importing || quitPending) {
     return snapshot
   }
+  let proposed = snapshot
+  const changes: Array<{ action: WorkspaceAction; next: WorkspaceSnapshot }> = []
+  for (const action of actions) {
+    if (action.type === 'prefs/launchAtStartup' && !canLaunchAtStartup(portable)) continue
+    const next = applyAction(proposed, action)
+    if (next !== proposed) changes.push({ action, next })
+    proposed = next
+  }
   const reserved = cacheMaintenance.reservedId()
   if (reserved) {
-    let proposed = snapshot
-    for (const action of actions) {
-      if (action.type === 'prefs/launchAtStartup' && !canLaunchAtStartup(portable)) continue
-      proposed = applyAction(proposed,action)
-    }
     const account = snapshot.accounts[reserved]
     const beforeTab = snapshot.tabs.find(tab => tab.id === account?.tabId)
     const afterTab = proposed.tabs.find(tab => tab.id === account?.tabId)
     if (proposed.accounts[reserved] !== account || beforeTab?.name !== afterTab?.name) throw new CacheBusyError('Account cache maintenance is busy')
   }
-  const initial = snapshot
+  if (changes.length === 0) return snapshot
   let needsNativeSync = false
-  for (const action of actions) {
-    if (action.type === 'prefs/launchAtStartup' && !canLaunchAtStartup(portable)) continue
+  for (const { action, next } of changes) {
     const before = snapshot
-    snapshot = applyAction(snapshot, action)
-    if (snapshot === before) continue
+    snapshot = next
     applyDispatchEffects(action, before)
     if (action.type !== 'account/touch' && action.type !== 'window/bounds') needsNativeSync = true
   }
-  if (snapshot === initial) return snapshot
   if (needsNativeSync) afterSnapshotWrite(initialUrls,launchTarget)
   else { broadcast(); scheduleSave() }
   return snapshot
@@ -682,14 +702,17 @@ function registerIpc(): void {
     if (!validateCatalogLaunch(request) || !validLaunchId(confirmation)) rejectPayload()
     const catalog=(await catalogEngine.snapshot()).catalog
     if (importing || quitPending || updatePreparing || !workspaceReady || !mainWindow || mainWindow.isDestroyed()) throw new Error('Workspace is busy')
-    launchReceipts.run(confirmation,request,()=>{
+    try { launchReceipts.run(confirmation,request,()=>{
       const plan=planCatalogLaunch(snapshot,catalog,request,{tabId:newId(),accountId:newId()})
       if (!plan) rejectPayload()
       const start=plan.actions.find(action=>action.type==='account/setStatus' && action.status==='running')
       const target=start?.type==='account/setStatus'?start.id:undefined
       // Commit once; only a newly created native view receives the initial referral.
       commitAll(plan.actions,plan.accountId===null?undefined:new Map([[plan.accountId,plan.initialUrl]]),target)
-    })
+    }) } catch (error) {
+      if (!(error instanceof GameAccountLimit)) throw error
+      showGameLimit(error)
+    }
     return snapshot
   },2)
   trustedHandle('idleproject:companionCommand', command => {
@@ -719,7 +742,13 @@ function registerIpc(): void {
   }, 1)
   trustedHandle('idleproject:dispatch', async (action) => {
     if (!validateAction(action, snapshot)) rejectPayload()
-    if(action.type!=='tab/delete'&&action.type!=='account/delete')return commit(action)
+    if (action.type !== 'tab/delete' && action.type !== 'account/delete') {
+      try { return commit(action) } catch (error) {
+        if (!(error instanceof GameAccountLimit)) throw error
+        showGameLimit(error)
+        return snapshot
+      }
+    }
     if(importing||quitPending||updatePreparing)throw new Error('Workspace is busy')
     const ids=accountIdsToWipe(snapshot,action)
     commit(action)
@@ -752,8 +781,14 @@ function registerIpc(): void {
     }
     if (command.kind === 'load') {
       const url = normalizeUrl(command.url)
-      commit({ type: 'account/setUrl', id: command.accountId, url })
-      navigate(command.accountId, 'load', url)
+      const action = { type: 'account/setUrl', id: command.accountId, url } as const
+      try {
+        applyAction(snapshot, action)
+        if (snapshot.accounts[command.accountId]?.status === 'closed' || navigate(command.accountId, 'load', url)) commit(action)
+      } catch (error) {
+        if (!(error instanceof GameAccountLimit)) throw error
+        showGameLimit(error)
+      }
       return
     }
     if (command.kind === 'home') {
@@ -856,7 +891,11 @@ function registerIpc(): void {
         importing = false
         if (quitAfterImport) { quitAfterImport = false; app.quit() }
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof GameAccountLimit) {
+        showGameLimit(error)
+        return false
+      }
       recordDiagnostic('workspace-import-failed')
       showDiagnostic('runtimeWorkspaceImportFailed','workspace-import-failed')
       return false
@@ -1098,7 +1137,7 @@ async function startPrimary(): Promise<void> {
 
   registerIpc()
   createWindow()
-  syncViews(snapshot)
+  afterSnapshotWrite()
   mainWindow?.webContents.once('did-finish-load', () => {
     startUpdater({
       isPackaged: app.isPackaged,
@@ -1225,7 +1264,7 @@ if (!gotTheLock) {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow()
-      syncViews(snapshot)
+      afterSnapshotWrite()
     }
   })
 }
