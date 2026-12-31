@@ -11,7 +11,9 @@ overrides:
   'brace-expansion@2': 2.1.7
   'source-map-js@1': 1.2.2
   'cross-spawn@7': 7.1.1
-  'app-builder-lib>tar': 8.0.2
+  'app-builder-lib>tar': 8.1.5
+  'js-yaml@4': 4.3.3
+  'cacheable-request>http-cache-semantics': 4.3.0
   'app-builder-lib>minimatch': 11.0.8
   '@electron/universal>minimatch': 11.0.8
-  'node-gyp>tar': 8.0.2
+  'node-gyp>tar': 8.1.5

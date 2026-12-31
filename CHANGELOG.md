@@ -4,6 +4,15 @@ All notable project changes are recorded here. Versioning follows semantic versi
 
 ## [Unreleased]
 
+## [0.4.39] - 2026-12-31
+
+### Changed
+- Feature PokeIdle.io, pokeAFK.io and Idle Poke Moon in the Official Catalog, with separate actions to play, read the game terms and support IdleProject through a referral.
+- Apply each game's local account and session limits while preserving existing profiles and allowing games to be added by URL.
+
+### Security
+- Update packaging dependencies to address high-severity advisories.
+
 ## [0.4.38] - 2026-12-19
 
 ### Added

@@ -1,4 +1,5 @@
 import { newId } from './ids'
+import { checkConfiguredAccounts } from './gameAccountPolicy'
 import { clampZoom, defaultFreeBounds } from './layout'
 import {
   ACCOUNT_COLORS,
@@ -449,6 +450,7 @@ function reduceWorkspace(snapshot: WorkspaceSnapshot, action: WorkspaceAction): 
         poppedOut: false,
         freeBounds: null
       }
+      checkConfiguredAccounts(snapshot, account)
       return {
         ...snapshot,
         accounts: { ...snapshot.accounts, [id]: account },
@@ -506,8 +508,13 @@ function reduceWorkspace(snapshot: WorkspaceSnapshot, action: WorkspaceAction): 
         snapshot.lastRunningAccountIds.filter((id) => snapshot.accounts[id]?.status === 'closed'),
         { status: 'running' }
       )
-    case 'account/setUrl':
-      return replaceAccount(snapshot, action.id, { url: normalizeUrl(action.url) })
+    case 'account/setUrl': {
+      const account = snapshot.accounts[action.id]
+      if (!account) return snapshot
+      const url = normalizeUrl(action.url)
+      checkConfiguredAccounts(snapshot, { ...account, url })
+      return replaceAccount(snapshot, action.id, { url })
+    }
     case 'account/setMuted':
       return replaceAccount(snapshot, action.id, { muted: action.muted })
     case 'account/setZoom':
@@ -792,6 +799,7 @@ export function gameListImportActions(
 
 export function snapshotFromImport(raw: unknown): WorkspaceSnapshot {
   const imported = parseSnapshot(raw)
+  checkConfiguredAccounts(imported)
   return {
     ...imported,
     lastRunningAccountIds: [],

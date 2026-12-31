@@ -21,6 +21,18 @@ const bundle:GameCatalog={schemaVersion:1,revision:4,entries:[initial]}
 const update:GameCatalog={schemaVersion:1,revision:5,entries:[initial,nextEntry,withCover]}
 const assetUrl=CATALOG_REMOTE_URL.replace('catalog/games.json','catalog/assets/fixture-covered.png')
 describe('maintainer catalog-only publication lifecycle',()=>{
+  it('uses a newer bundle instead of replaying removed listings from cache or an older remote catalog',async()=>{
+    const root=await mkdtemp(join(tmpdir(),'idle-catalog-stale-cache-'))
+    try {
+      const disk=new CatalogDisk(root)
+      await disk.save({raw:JSON.stringify(bundle),etag:'"old"',checkedAt:1000})
+      const replacement={...update,entries:[nextEntry]}
+      const request=vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify(bundle)))
+      const engine=new CatalogEngine(JSON.stringify(replacement),disk,etag=>requestCatalog(etag,request),()=>2000)
+      expect(await engine.snapshot()).toMatchObject({source:'bundled',catalog:replacement})
+      expect(await engine.refresh(true)).toMatchObject({error:'stale',catalog:replacement})
+    } finally {await rm(root,{recursive:true,force:true})}
+  })
   it('discovers added games on the same client, fetches authorized cover, persists offline and rolls back at higher revision without touching workspace',async()=>{
     const root=await mkdtemp(join(tmpdir(),'idle-gh6-publication-'))
     try {
